@@ -379,6 +379,9 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   float k = cm == 2 ? 1.f : 1 - std::exp(-dt * (cm == 4 ? 7.f : 5.5f)); cp = cp * (1 - k) + tmp * k;
   V3 t2 = p + fwdV * look; float k2 = cm == 2 ? 1.f : 1 - std::exp(-dt * 9.f); cl = cl * (1 - k2) + t2 * k2;
   camPos = cp; camLook = cl;
+  if (S.state == 1) for (int it = 0; it < 6; it++) {   // keep the camera out of buildings: slide it back toward the ship
+    bool in = false; for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (camPos.x > b.x0 - .6f && camPos.x < b.x1 + .6f && camPos.y > b.y0 - .6f && camPos.y < b.y1 + .6f && camPos.z > b.z0 - .6f && camPos.z < b.z1 + .6f) { in = true; break; } if (in) break; }
+    if (!in) break; camPos = p + (camPos - p) * .6f; }
   if (S.shake > .001f) { float sh = S.shake * .7f; camPos.x += (frand() - .5f) * sh; camPos.y += (frand() - .5f) * sh; camPos.z += (frand() - .5f) * sh; }
   camFwd = (camLook - camPos).norm();
   float fov = std::min(112.f, fovBase + (vel.len() - 36) * .4f); if (std::fabs(fov - camFov) > .05f) camFov = lerpf(camFov, fov, std::min(1.f, dt * 4));

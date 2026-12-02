@@ -47,3 +47,5 @@ void gameFrame(float rawDt) {
   renderScene();
   drawUI();
 }
+
+void gameAudioMix(short* out, int n) { audioMix(out, n); }

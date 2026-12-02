@@ -18,7 +18,7 @@ static void sWhoosh() { noiseHit(500, 3200, .35f, .35f, true); }
 static inline float rn() { return (float)((int32_t)mulberry(aSeed)) / 2147483648.f; }
 static inline float lpCoef(float fc) { return 1.f - std::exp(-2.f * PI_ * fc / AR); }
 
-void gameAudioMix(short* out, int n) {
+static void audioMix(short* out, int n) {
   std::lock_guard<std::mutex> lk(audMx);
   float eg = aEngOn > .5f ? .09f : 0, ef = aEngFreq, wg = aWind;
   float kE = lpCoef(380.f), kW1 = lpCoef(1400.f), kW2 = lpCoef(500.f);
