@@ -36,6 +36,8 @@ static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
 static Rect rLeverHit() { return {SW - 10 * U, 19 * U, 10 * U, 48 * U}; }
 static Rect rGear() { return {SW - 11 * U, 10.5f * U, 8 * U, 6.5f * U}; }
 static Rect rBack() { return {SW - 24 * U, 3 * U, 20 * U, 8 * U}; }
+static Rect rSizeM() { return {4 * U, SH - 37 * U, 9 * U, 9 * U}; }
+static Rect rSizeP() { return {26 * U, SH - 37 * U, 9 * U, 9 * U}; }
 static Rect rBuy() { return {SW - 44 * U, SH - 38 * U, 40 * U, 10 * U}; }
 static Rect rCard(int i) { float w = 14 * U, gap = 1.2f * U, tot = RK_N * w + (RK_N - 1) * gap, x0 = (SW - tot) / 2; return {x0 + i * (w + gap), SH - 24 * U, w, 21 * U}; }
 static Rect rSetRow(int i) { int col = i / 6, row = i % 6; float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 2 * U), 17 * U + row * 11 * U, w, 9 * U}; }
@@ -167,6 +169,11 @@ static void drawHangar() {
   y += 2 * U; const char* bn[3] = {"SPEED", "HANDLING", "HULL"};
   for (int i = 0; i < 3; i++) { drawText(bn[i], 4 * U, y, 1.8f * U, rgba(C_HAZE, 1)); for (int k = 0; k < 5; k++) fillRect(18 * U + k * 3.2f * U, y + .2f * U, 2.6f * U, 1.6f * U, rgba(k < R.st[i] ? C_AMBER : C_HUD, k < R.st[i] ? 1.f : .18f)); y += 3.6f * U; }
   drawBtn(rBack(), "BACK", C_CONC);
+  { drawText("SIZE", 4 * U, SH - 41.5f * U, 1.8f * U, rgba(C_HAZE, 1)); drawBtn(rSizeM(), "-", C_CONC, SAVE.size <= 50); drawBtn(rSizeP(), "+", C_CONC, SAVE.size >= 200);
+    drawText((std::to_string(SAVE.size) + "%").c_str(), 19.5f * U, SH - 34 * U, 2.6f * U, rgba(C_AMBER, 1), 1);
+    float px = U * 1.5f * SAVE.size / 100.f, cx = SW * .64f, ty = SH * .46f - 5 * px; uint32_t body = RK[S.hSel].body, acc = RK[S.hSel].acc;   // size preview (same rocket icon, scaled)
+    fillRect(cx - px, ty, 2 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 1.5f * px, 3 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 3 * px, 3 * px, 4 * px, rgba(body, 1)); fillRect(cx - px * .6f, ty + 4 * px, 1.2f * px, 1.5f * px, rgba(0x28405a, 1));
+    fillRect(cx - 2.5f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx + 1.3f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx - px, ty + 7 * px, 2 * px, 1.5f * px, rgba(0x2a2d31, 1)); fillRect(cx - .6f * px, ty + 8.5f * px, 1.2f * px, 1.6f * px, rgba(0xff9620, 1)); }
   for (int i = 0; i < RK_N; i++) { Rect r = rCard(i); bool sel = i == S.hSel; chunkBox(r, sel ? 0x3c2800 : C_INK, sel ? .85f : .8f, sel ? C_AMBER : C_HUD, sel ? 1.f : .3f);
     // icon: little rocket from rects
     float cx = r.x + r.w / 2, ty = r.y + 2 * U, px = U * .55f; uint32_t body = RK[i].body, acc = RK[i].acc;
@@ -217,6 +224,8 @@ static void handleTouch(int action, int id, float x, float y) {
     if (action != 0) return;
     if (inRect(rBack(), x, y)) { closeHangar(); return; }
     for (int i = 0; i < RK_N; i++) if (inRect(rCard(i), x, y)) { S.hSel = i; applyLookNow(i); }
+    if (inRect(rSizeM(), x, y)) { SAVE.size = std::max(50, SAVE.size - 10); saveGame(); return; }
+    if (inRect(rSizeP(), x, y)) { SAVE.size = std::min(200, SAVE.size + 10); saveGame(); return; }
     if (inRect(rBuy(), x, y)) { const Rocket& R = RK[S.hSel]; if (!(SAVE.owned & (1u << S.hSel))) { if (SAVE.coins < R.cost) return; SAVE.coins -= R.cost; SAVE.owned |= 1u << S.hSel; } SAVE.rocket = S.hSel; saveGame(); }
     return;
   }
