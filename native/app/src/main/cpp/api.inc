@@ -1,0 +1,49 @@
+// ---- public API (game.h)
+static void forgetGl() {   // the EGL context is gone: drop every GL id without deleting
+  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.vbo = 0; for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.vbo = 0; }
+  clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
+  for (int t = 0; t < 3; t++) for (int l = 0; l < 2; l++) cityMesh[t][l] = Mesh(); cityBuilt = false;
+  for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
+  tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); shipA = Mesh(); shipR = Mesh(); flameMesh = Mesh(); cubeMesh = Mesh(); shipLookIdx = -1;
+  for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
+  curMapIdx = -1;
+}
+void gameSetSavePath(const char* path) { savePath = path ? path : ""; loadGame(); initRows(); }
+void gameGlInit(int w, int h) {
+  SW = w; SH = h; U = SH / 100.0f;
+  initGfx();
+  { std::vector<Vert> v; emitCol(v, V3(-.5f, -.5f, -.5f), V3(.5f, .5f, .5f), 0xffffff); cubeMesh = makeMesh(v); }
+  glReady = true; initRows();
+  if (S.state == 1 || S.state == 2) { S.state = 0; S.pause = false; settingsOpen = false; }
+  applyLookNow(SAVE.rocket); shipVisible = false; previewLevel(); resizeFbo();
+}
+void gameGlLost() { glReady = false; gfxLost(); forgetGl(); }
+void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
+bool gameBack() {
+  if (settingsOpen) { toggleSettings(false); return true; }
+  if (S.state == 3) { closeHangar(); return true; }
+  if (S.state == 1) { toggleSettings(true); return true; }
+  if (S.state == 2) { S.state = 0; shipVisible = false; previewLevel(); return true; }
+  return false;
+}
+void gameTouch(int action, int id, float x, float y) { if (glReady) handleTouch(action, id, x, y); }
+void gameFrame(float rawDt) {
+  if (!glReady) return;
+  float dt = std::min(.05f, rawDt);
+  if (S.state == 1 && !S.pause) perfTick(rawDt);
+  S.t += dt; bool paused = S.pause || settingsOpen;
+  if (!paused) {
+    if (S.state == 1) { updatePlay(dt); updateClones(dt); }
+    else if (S.state == 2) S.deadT -= dt;
+    else if (S.state == 3) { shipPitch = .15f; shipYaw = S.t * .9f; shipBodyRoll = std::sin(S.t) * .15f; flameLen = (1 + .22f * std::sin(S.t * 55)) * RK[S.hSel].flame; S.boostOn = false; S.warpT = 0; }
+    updateTargets(dt); updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); updateDebris(dt);
+    S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14); ambient(dt);
+    flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
+  }
+  bool on = S.state == 1 && !S.pause; aEngOn = on ? 1.f : 0.f; float sp = vel.len(); aEngFreq = 48 + sp * 1.5f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f;
+  if (S.state == 0 || S.state == 4) updateCamera(dt, 0); else if (S.state == 3) updateCamera(dt, 1); else if (!paused || S.state == 1) updateCamera(dt, 2);
+  static float cullT = 0; cullT += dt; if (cullT > .25f) { cullT = 0; distCull(); }
+  static int fpsN = 0; static float fpsT = 0; fpsN++; fpsT += dt; if (fpsT >= .5f) { S.fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
+  renderScene();
+  drawUI();
+}

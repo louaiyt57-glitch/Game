@@ -1,0 +1,468 @@
+// ---- rendering engine: shaders, meshes, procedural pixel textures, particles, low-res FBO
+struct Vert { float x, y, z, nx, ny, nz, u, v; uint8_t r, g, b, a; };
+struct Mesh {
+  GLuint vbo = 0; int n = 0; V3 c; float r = 0;
+  void release() { if (vbo) glDeleteBuffers(1, &vbo); vbo = 0; n = 0; }
+};
+static bool glReady = false;
+static std::vector<GLuint> deadBufs;
+
+static GLuint compile(GLenum type, const char* src) {
+  GLuint s = glCreateShader(type); glShaderSource(s, 1, &src, nullptr); glCompileShader(s);
+  GLint ok = 0; glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+  if (!ok) { char log[512]; glGetShaderInfoLog(s, 512, nullptr, log); std::fprintf(stderr, "shader error: %s\n", log); }
+  return s;
+}
+static GLuint makeProg(const char* vs, const char* fs) {
+  GLuint p = glCreateProgram(); glAttachShader(p, compile(GL_VERTEX_SHADER, vs)); glAttachShader(p, compile(GL_FRAGMENT_SHADER, fs));
+  glLinkProgram(p); return p;
+}
+
+// ---------- world shader: per-fragment hemisphere + sun + 2 point lights + exp2 fog
+static const char* WVS =
+  "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
+  "uniform mat4 u_vp;uniform mat4 u_model;\n"
+  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;\n"
+  "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;}\n";
+static const char* WFS =
+  "precision mediump float;\n"
+  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
+  "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
+  "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
+  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;\n"
+  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;\n"
+  "void main(){\n"
+  " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
+  " vec3 col;\n"
+  " if(u_unlit>.5){col=alb+u_emis;}else{\n"
+  "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;\n"
+  "  vec3 l=mix(u_hemiG,u_hemiS,n.y*.5+.5)+u_sunC*max(dot(n,u_sunD),0.0);\n"
+  "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
+  "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
+  "  col=alb*l+u_emis;}\n"
+  " float dep=dot(v_pos-u_cam,u_camF);float f=1.0-exp(-u_fogD*u_fogD*dep*dep);\n"
+  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,u_fogC,clamp(f,0.0,1.0)),u_alpha);}\n";
+
+// ---------- particle shader (CPU billboards)
+static const char* PVS =
+  "attribute vec3 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform vec3 u_cam;uniform vec3 u_camF;\n"
+  "varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
+  "void main(){v_uv=a_uv;v_col=a_col;v_dep=dot(a_pos-u_cam,u_camF);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
+static const char* PFS =
+  "precision mediump float;uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
+  "void main(){float a=v_col.a*texture2D(u_tex,v_uv).a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb,u_fogC,f),a);}\n";
+
+// ---------- sky shader (no fog, no depth)
+static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;void main(){v_uv=a_uv;gl_Position=u_vp*vec4(a_pos,1.0);}\n";
+static const char* SFS = "precision mediump float;uniform sampler2D u_tex;varying vec2 v_uv;void main(){gl_FragColor=vec4(texture2D(u_tex,v_uv).rgb,1.0);}\n";
+
+// ---------- 2D shader (pixel coordinates), also used for the final upscale blit
+static const char* UVS = "attribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform vec2 u_scr;varying vec2 v_uv;varying vec4 v_col;\n"
+  "void main(){v_uv=a_uv;v_col=a_col;gl_Position=vec4(a_pos.x/u_scr.x*2.0-1.0,1.0-a_pos.y/u_scr.y*2.0,0.0,1.0);}\n";
+static const char* UFS = "precision mediump float;uniform sampler2D u_tex;uniform float u_mode;varying vec2 v_uv;varying vec4 v_col;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*vec4(1.0,1.0,1.0,t.a);else gl_FragColor=vec4(t.rgb,1.0);}\n";
+
+static GLuint progW = 0, progP = 0, progS = 0, progU = 0;
+static GLint wU[40];
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF"};
+
+// scene environment (set per map, per frame)
+struct Env {
+  V3 fogC, hemiS, hemiG, sunC, sunD; float fogD = .004f;
+  V3 plc0, plc1; V3 pl0, pl1; float pr0 = 160, pr1 = 34; float pi0 = 0, pi1 = .6f;
+};
+static Env env;
+static M4 gVP; static V3 gCam, gCamF; static float gFov = 62;
+
+static Mesh makeMesh(const std::vector<Vert>& v) {
+  Mesh m; if (v.empty()) return m;
+  glGenBuffers(1, &m.vbo); glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+  glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(Vert), v.data(), GL_STATIC_DRAW);
+  m.n = (int)v.size();
+  V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+  for (auto& q : v) { lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); lo.z = std::min(lo.z, q.z); hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); hi.z = std::max(hi.z, q.z); }
+  m.c = (lo + hi) * .5f; m.r = (hi - lo).len() * .5f;
+  return m;
+}
+
+// ---------- materials
+struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; };
+
+static void setMat(const Mat& m) {
+  glUniform1f(wU[U_USETEX], m.tex ? 1.f : 0.f);
+  if (m.tex) glBindTexture(GL_TEXTURE_2D, m.tex);
+  glUniform1f(wU[U_USEVC], m.vc ? 1.f : 0.f);
+  glUniform3f(wU[U_TINT], m.tint.x, m.tint.y, m.tint.z);
+  glUniform3f(wU[U_EMIS], m.emis.x, m.emis.y, m.emis.z);
+  glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f);
+  if (m.blendAdd) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); }
+  else if (m.blend) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+  else glDisable(GL_BLEND);
+  glDepthMask(m.depthWrite ? GL_TRUE : GL_FALSE);
+}
+static int drawCalls = 0;
+static void drawMesh(const Mesh& m, const M4& model) {
+  if (!m.vbo || !m.n) return;
+  glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0);
+  glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)12);
+  glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
+  glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vert), (void*)32);
+  glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, model.m);
+  glDrawArrays(GL_TRIANGLES, 0, m.n); drawCalls++;
+}
+// frustum test of a bounding sphere (world space)
+static bool sphereVisible(V3 c, float r) {
+  V3 d = c - gCam; float z = d.dot(gCamF);
+  if (z < -r) return false;
+  return true;   // plane test refined in drawWorld using clip coordinates
+}
+static bool clipVisible(V3 c, float r) {
+  const float* m = gVP.m;
+  float x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13];
+  float w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15];
+  float rr = r * 1.0f * std::max(std::fabs(m[0]) + std::fabs(m[4]) + std::fabs(m[8]), std::fabs(m[5]) + std::fabs(m[9]) + std::fabs(m[1]));
+  if (w < -r) return false;
+  float lim = w + rr * 1.7f;
+  return x > -lim && x < lim && y > -lim && y < lim;
+}
+
+// ---------- procedural pixel textures
+struct Canvas {
+  int S; std::vector<uint8_t> px;
+  explicit Canvas(int s) : S(s), px((size_t)s * s * 4, 0) {}
+  void rect(int x, int y, int w, int h, uint32_t rgb, float a) {
+    for (int j = y; j < y + h; j++) for (int i = x; i < x + w; i++) {
+      int xx = ((i % S) + S) % S, yy = ((j % S) + S) % S; uint8_t* p = &px[((size_t)yy * S + xx) * 4];
+      float c[3]; unpackRGB(rgb, c);
+      for (int k = 0; k < 3; k++) p[k] = (uint8_t)(p[k] * (1 - a) + c[k] * 255 * a + .5f);
+      p[3] = 255;
+    }
+  }
+};
+static GLuint makeTex(int w, int h, const uint8_t* px, bool repeat, bool mip, bool linear = false) {
+  GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t);
+  glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, px);
+  if (mip) { glGenerateMipmap(GL_TEXTURE_2D); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST_MIPMAP_LINEAR); }
+  else glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, linear ? GL_LINEAR : GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+  return t;
+}
+static void freeTex(GLuint& t) { if (t) glDeleteTextures(1, &t); t = 0; }
+static inline uint32_t H(const char* s) { return parseHex(s); }
+
+static GLuint texWall(uint32_t base, uint32_t seed, uint32_t lit, uint32_t dk) {
+  Canvas c(32); Rng r(seed);
+  c.rect(0, 0, 32, 32, base, 1);
+  for (int i = 0; i < 90; i++) { bool a = r() < .5f; int x = (int)(r() * 32), y = (int)(r() * 32); c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .12f : .07f); }
+  for (int cy = 0; cy < 4; cy++) for (int cx = 0; cx < 4; cx++) {
+    int x = cx * 8, y = cy * 8; float q = r();
+    c.rect(x + 1, y + 1, 6, 6, 0, .5f);
+    uint32_t pane = q < .1f ? lit : q < .22f ? 0x05070a : dk;
+    c.rect(x + 2, y + 2, 4, 4, pane, 1);
+    if (q >= .22f && q < .5f) { c.rect(x + 2, y + 2, 1, 1, 0xc8d7e6, .55f); c.rect(x + 3, y + 3, 1, 1, 0xc8d7e6, .55f); }
+    if (q >= .5f && q < .62f) c.rect(x + 2, y + 2, 4, 2, 0xd2c8aa, .5f);
+    c.rect(x + 4, y + 2, 1, 4, 0, .45f);
+    c.rect(x + 1, y + 7, 6, 1, 0xffffff, .18f);
+    if (q > .88f) { c.rect(x, y + 5, 8, 1, 0x141416, .8f); c.rect(x, y + 7, 8, 1, 0x141416, .8f); }
+  }
+  for (int k = 0; k < 4; k++) c.rect(0, k * 8, 32, 1, 0, .3f);
+  for (int i = 0; i < 2; i++) c.rect((int)(r() * 32), 0, 1, 32, 0x0a0806, .2f);
+  return makeTex(32, 32, c.px.data(), true, true);
+}
+static GLuint texConc(uint32_t base) {
+  Canvas c(32); Rng r(77); c.rect(0, 0, 32, 32, base, 1);
+  for (int i = 0; i < 120; i++) { bool a = r() < .5f; int x = (int)(r() * 32), y = (int)(r() * 32); c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .16f : .09f); }
+  for (int x = 4; x < 32; x += 16) for (int y = 4; y < 32; y += 16) c.rect(x, y, 2, 2, 0, .5f);
+  c.rect(0, 0, 32, 1, 0, .3f); c.rect(0, 16, 32, 1, 0, .3f);
+  return makeTex(32, 32, c.px.data(), true, true);
+}
+static GLuint texHazard() {
+  Canvas c(32);
+  for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) c.rect(x, y, 1, 1, ((x + y) >> 2) & 1 ? 0xffb21e : 0x17130c, 1);
+  return makeTex(32, 32, c.px.data(), true, true);
+}
+static GLuint texBlock(int kind) {   // 0 grass 1 dirt 2 stone 3 plank 4 log 5 leaf 6 cobble
+  static const uint32_t P[7][4] = {{0x5f9e3b, 0x4f8a2f, 0x70b046, 0x3f7a26}, {0x8a6240, 0x76502f, 0x9b7350, 0x684628}, {0x8c8c8c, 0x797979, 0x9d9d9d, 0x686868},
+    {0xb48b52, 0x9e7842, 0xc49c62, 0x8c6a38}, {0x5c4428, 0x4a3520, 0x6c502e, 0x3b2a18}, {0x2f7d2a, 0x3a9333, 0x256b22, 0x46a83c}, {0x7f7f7f, 0x6b6b6b, 0x919191, 0x5a5a5a}};
+  static const int klen[7] = {5, 4, 5, 5, 3, 4, 6};
+  Canvas c(32); Rng r(klen[kind] * 91 + 7);
+  for (int y = 0; y < 32; y += 2) for (int x = 0; x < 32; x += 2) c.rect(x, y, 2, 2, P[kind][(int)(r() * 4)], 1);
+  c.rect(0, 0, 32, 1, 0, .28f); c.rect(0, 0, 1, 32, 0, .28f); c.rect(0, 16, 32, 1, 0, .28f); c.rect(16, 0, 1, 32, 0, .28f);
+  if (kind == 3) { c.rect(0, 8, 32, 1, 0, .3f); c.rect(0, 24, 32, 1, 0, .3f); }
+  return makeTex(32, 32, c.px.data(), true, true);
+}
+static GLuint texGround(uint32_t base, int gk) {   // gk: 0 plain,1 grass,2 sand,3 snow,4 lava,5 road
+  Canvas c(64); Rng r(5);
+  if (gk == 1) { static const uint32_t P[4] = {0x5d9c3a, 0x4f8a2f, 0x6fb044, 0x478326}; for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x += 4) c.rect(x, y, 4, 4, P[(int)(r() * 4)], 1); }
+  else if (gk == 5) {
+    c.rect(0, 0, 64, 64, base, 1);
+    for (int i = 0; i < 400; i++) { bool a = r() < .5f; int x = (int)(r() * 64), y = (int)(r() * 64); c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .25f : .05f); }
+    for (int x = 0; x < 64; x += 16) { c.rect(x, 31, 8, 2, 0xebc850, .75f); c.rect(31, x, 2, 8, 0xebc850, .75f); }
+  } else {
+    c.rect(0, 0, 64, 64, base, 1);
+    for (int i = 0; i < 500; i++) { bool a = r() < .5f; int x = (int)(r() * 64), y = (int)(r() * 64);
+      if (gk == 3) c.rect(x, y, 1, 1, a ? 0x3c506e : 0xffffff, a ? .18f : .5f); else c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .2f : .06f); }
+    if (gk == 2) for (int y = 6; y < 64; y += 14) for (int x = 0; x < 64; x++) if (((x + y) % 9) < 4) c.rect(x, y + ((x >> 3) & 1), 1, 1, 0x78501e, .25f);
+    if (gk == 4) for (int i = 0; i < 4; i++) { int x = (int)(r() * 64), y = (int)(r() * 64); for (int k = 0; k < 12; k++) { c.rect(x & 63, y & 63, 1, 1, 0xff6e14, .9f); x += (int)(r() * 3) - 1; y += (int)(r() * 3) - 1 + (k & 1); } }
+    else if (gk != 3) for (int i = 0; i < 4; i++) { int x = (int)(r() * 64), y = (int)(r() * 64); for (int k = 0; k < 14; k++) { c.rect(x & 63, y & 63, 1, 1, 0, .5f); x += (int)(r() * 3) - 1; y += (int)(r() * 3) - 1 + (k & 1); } }
+    for (int i = 0; i < 3; i++) { int x = (int)(r() * 64), y = (int)(r() * 64), w = 5 + (int)(r() * 8); c.rect(x, y, w, 4, 0, .18f); }
+  }
+  return makeTex(64, 64, c.px.data(), true, true);
+}
+static GLuint texSoft() {
+  uint8_t px[8 * 8 * 4]; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { bool on = std::hypot(x - 3.5f, y - 3.5f) < 3.7f; uint8_t* p = px + (y * 8 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = on ? 255 : 0; }
+  return makeTex(8, 8, px, false, false);
+}
+static GLuint texRing() {
+  static uint8_t px[32 * 32 * 4]; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { float d = std::hypot(x - 15.5f, y - 15.5f); uint8_t* p = px + (y * 32 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (d > 12.5f && d < 15.5f) ? 255 : 0; }
+  return makeTex(32, 32, px, false, false);
+}
+static GLuint texWhite() { uint8_t px[4] = {255, 255, 255, 255}; return makeTex(1, 1, px, false, false); }
+static GLuint texFont() {
+  std::vector<uint8_t> px((size_t)FNT_CW * FNT_COLS * FNT_CH * 6 * 4);
+  for (int i = 0; i < FNT_CW * FNT_COLS * FNT_CH * 6; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; px[i * 4 + 3] = FNT_PX[i]; }
+  return makeTex(FNT_CW * FNT_COLS, FNT_CH * 6, px.data(), false, false);
+}
+// sky: 18 hard colour bands (vertical 1x18 texture sampled with NEAREST)
+static GLuint texSky(const uint32_t* stops) {
+  static const float pos[5] = {0, .42f, .5f, .54f, 1};
+  uint8_t px[18 * 4];
+  for (int i = 0; i < 18; i++) {
+    float t = (i + .5f) / 18.f; int k = 0; while (k < 3 && t > pos[k + 1]) k++;
+    float f = clampf((t - pos[k]) / (pos[k + 1] - pos[k]), 0, 1); float a[3], b[3]; unpackRGB(stops[k], a); unpackRGB(stops[k + 1], b);
+    for (int q = 0; q < 3; q++) px[i * 4 + q] = (uint8_t)(lerpf(a[q], b[q], f) * 255 + .5f); px[i * 4 + 3] = 255;
+  }
+  return makeTex(1, 18, px, false, false);
+}
+
+// ---------- shared meshes
+static Mesh skyMesh, groundMesh;
+static GLuint tSoft, tRing, tWhite, tFont;
+static GLuint tSky = 0;
+
+static void pushTri(std::vector<Vert>& o, V3 a, V3 b, V3 c, uint32_t col, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float u2 = 0, float v2 = 0) {
+  V3 n = (b - a).cross(c - a).norm();
+  uint8_t r = (col >> 16) & 255, g = (col >> 8) & 255, bb = col & 255;
+  o.push_back({a.x, a.y, a.z, n.x, n.y, n.z, u0, v0, r, g, bb, 255});
+  o.push_back({b.x, b.y, b.z, n.x, n.y, n.z, u1, v1, r, g, bb, 255});
+  o.push_back({c.x, c.y, c.z, n.x, n.y, n.z, u2, v2, r, g, bb, 255});
+}
+static const float TILE = 16;
+// textured box (faces tiled every TILE units like the web version)
+static void emitBox(std::vector<Vert>& o, float w, float h, float d, float x, float y, float z) {
+  float x0 = x - w / 2, x1 = x + w / 2, y0 = y - h / 2, y1 = y + h / 2, z0 = z - d / 2, z1 = z + d / 2;
+  auto quad = [&](V3 a, V3 b, V3 c, V3 e, float su, float sv) {   // a-b horizontal edge, a-e vertical edge
+    pushTri(o, a, b, c, 0xffffff, 0, 0, su, 0, su, sv); pushTri(o, a, c, e, 0xffffff, 0, 0, su, sv, 0, sv);
+  };
+  // v runs downward so the texture's top row sits at the top of the wall
+  quad({x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}, w / TILE, -h / TILE);
+  quad({x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}, w / TILE, -h / TILE);
+  quad({x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}, d / TILE, -h / TILE);
+  quad({x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}, d / TILE, -h / TILE);
+  quad({x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}, w / TILE, d / TILE);
+  quad({x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}, w / TILE, d / TILE);
+}
+// gable / hip roof used by towns (matches roofGeo of the web version)
+static void emitRoof(std::vector<Vert>& o, float w, float h, float d, float x, float y, float z) {
+  V3 A(-w / 2, 0, d / 2), B(w / 2, 0, d / 2), C(w / 2, h, 0), D(-w / 2, h, 0), E(w / 2, 0, -d / 2), F(-w / 2, 0, -d / 2), G(-w / 2, h, 0), Hh(w / 2, h, 0);
+  V3 tr[6][3] = {{A, B, C}, {A, C, D}, {E, F, G}, {E, G, Hh}, {B, E, Hh}, {F, A, D}};
+  for (auto& t : tr) {
+    V3 p[3]; float uv[3][2];
+    for (int k = 0; k < 3; k++) { p[k] = t[k] + V3(x, y, z); uv[k][0] = (t[k].x + t[k].z) / 8; uv[k][1] = t[k].y / 6; }
+    pushTri(o, p[0], p[1], p[2], 0xffffff, uv[0][0], uv[0][1], uv[1][0], uv[1][1], uv[2][0], uv[2][1]);
+  }
+}
+static void emitCol(std::vector<Vert>& o, V3 lo, V3 hi, uint32_t col) {   // untextured coloured box from min/max
+  V3 a(lo.x, lo.y, lo.z), b(hi.x, lo.y, lo.z), c(hi.x, hi.y, lo.z), d(lo.x, hi.y, lo.z), e(lo.x, lo.y, hi.z), f(hi.x, lo.y, hi.z), g(hi.x, hi.y, hi.z), hh(lo.x, hi.y, hi.z);
+  auto q = [&](V3 p0, V3 p1, V3 p2, V3 p3) { pushTri(o, p0, p1, p2, col); pushTri(o, p0, p2, p3, col); };
+  q(e, f, g, hh); q(b, a, d, c); q(f, b, c, g); q(a, e, hh, d); q(hh, g, c, d); q(a, b, f, e);
+}
+// lathe (surface of revolution about +Y) with flat shading, optional vertex colour
+static void emitLathe(std::vector<Vert>& o, const std::vector<std::pair<float, float>>& prof, int seg, uint32_t col, float yoff = 0, float sx = 1, float sy = 1) {
+  for (size_t i = 0; i + 1 < prof.size(); i++) for (int s = 0; s < seg; s++) {
+    float a0 = s * 2 * PI_ / seg, a1 = (s + 1) * 2 * PI_ / seg;
+    auto P = [&](size_t k, float a) { return V3(std::sin(a) * prof[k].first * sx, prof[k].second * sy + yoff, std::cos(a) * prof[k].first * sx); };
+    V3 p00 = P(i, a0), p01 = P(i, a1), p10 = P(i + 1, a0), p11 = P(i + 1, a1);
+    pushTri(o, p00, p10, p11, col); pushTri(o, p00, p11, p01, col);
+  }
+}
+static void emitCyl(std::vector<Vert>& o, float r0, float r1, float h, int seg, uint32_t col, bool caps, const M4& xf, bool open = false) {
+  auto T = [&](V3 p) { return V3(xf.m[0] * p.x + xf.m[4] * p.y + xf.m[8] * p.z + xf.m[12], xf.m[1] * p.x + xf.m[5] * p.y + xf.m[9] * p.z + xf.m[13], xf.m[2] * p.x + xf.m[6] * p.y + xf.m[10] * p.z + xf.m[14]); };
+  for (int s = 0; s < seg; s++) {
+    float a0 = s * 2 * PI_ / seg, a1 = (s + 1) * 2 * PI_ / seg;
+    V3 t0(std::sin(a0) * r1, h / 2, std::cos(a0) * r1), t1(std::sin(a1) * r1, h / 2, std::cos(a1) * r1), b0(std::sin(a0) * r0, -h / 2, std::cos(a0) * r0), b1(std::sin(a1) * r0, -h / 2, std::cos(a1) * r0);
+    pushTri(o, T(b0), T(t0), T(t1), col); pushTri(o, T(b0), T(t1), T(b1), col);
+    if (caps && !open) { pushTri(o, T(V3(0, h / 2, 0)), T(t1), T(t0), col); pushTri(o, T(V3(0, -h / 2, 0)), T(b0), T(b1), col); }
+  }
+}
+static void emitTorus(std::vector<Vert>& o, float R, float r, int rs, int ts) {
+  for (int i = 0; i < ts; i++) for (int j = 0; j < rs; j++) {
+    auto P = [&](int a, int b) { float u = a * 2 * PI_ / ts, v = b * 2 * PI_ / rs; return V3((R + r * std::cos(v)) * std::cos(u), (R + r * std::cos(v)) * std::sin(u), r * std::sin(v)); };
+    V3 a = P(i, j), b = P(i + 1, j), c = P(i + 1, j + 1), d = P(i, j + 1); pushTri(o, a, b, c, 0xffffff); pushTri(o, a, c, d, 0xffffff);
+  }
+}
+
+// ---------- particles (CPU billboards in a dynamic VBO)
+struct PVert { float x, y, z, u, v; uint8_t r, g, b, a; };
+struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1; V3 c0, c1; };
+struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
+struct Pool {
+  std::vector<Particle> p; int cap = 0; bool add = true; GLuint tex = 0; GLuint vbo = 0; std::vector<PVert> buf;
+  void init(int n, bool additive) { cap = n; add = additive; p.clear(); p.reserve(n); }
+  void emit(V3 pos, float vx, float vy, float vz, const PEmit& o) {
+    if ((int)p.size() >= cap) return;
+    Particle q; q.pos = pos; q.vel = {vx, vy, vz}; q.life = q.max = o.life; q.s0 = o.s0; q.s1 = o.s1; q.g = o.g; q.drag = o.drag; q.a = o.a; q.c0 = rgbV(o.c0); q.c1 = rgbV(o.c1); p.push_back(q);
+  }
+  void update(float dt) {
+    size_t w = 0;
+    for (size_t i = 0; i < p.size(); i++) {
+      Particle& q = p[i]; q.life -= dt; if (q.life <= 0) continue;
+      q.vel.y += q.g * dt; q.vel = q.vel * std::max(0.f, 1 - q.drag * dt); q.pos += q.vel * dt;
+      p[w++] = q;
+    }
+    p.resize(w);
+  }
+  void draw(V3 right, V3 up) {
+    if (p.empty()) return;
+    buf.clear();
+    for (auto& q : p) {
+      float t = 1 - q.life / q.max, s = lerpf(q.s0, q.s1, t) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (1 - t);
+      V3 c = q.c0 * (1 - t) + q.c1 * t;
+      uint8_t R = (uint8_t)(clampf(c.x, 0, 1) * 255), G = (uint8_t)(clampf(c.y, 0, 1) * 255), B = (uint8_t)(clampf(c.z, 0, 1) * 255), A = (uint8_t)(clampf(a, 0, 1) * 255);
+      V3 r = right * s, u = up * s; V3 a0 = q.pos - r - u, a1 = q.pos + r - u, a2 = q.pos + r + u, a3 = q.pos - r + u;
+      buf.push_back({a0.x, a0.y, a0.z, 0, 1, R, G, B, A}); buf.push_back({a1.x, a1.y, a1.z, 1, 1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, 1, 0, R, G, B, A});
+      buf.push_back({a0.x, a0.y, a0.z, 0, 1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, 1, 0, R, G, B, A}); buf.push_back({a3.x, a3.y, a3.z, 0, 0, R, G, B, A});
+    }
+    if (!vbo) glGenBuffers(1, &vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferData(GL_ARRAY_BUFFER, buf.size() * sizeof(PVert), buf.data(), GL_STREAM_DRAW);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12);
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glBlendFunc(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    glDrawArrays(GL_TRIANGLES, 0, (int)buf.size()); drawCalls++;
+  }
+  void lost() { vbo = 0; tex = 0; }
+};
+static Pool pFire, pSmoke, pRing;
+
+// ---------- low-res framebuffer
+static GLuint fbo = 0, fbTex = 0, fbDepth = 0; static int fbW = 0, fbH = 0;
+static int SW = 800, SH = 400;
+static void setupFbo(int w, int h) {
+  if (fbo && w == fbW && h == fbH) return;
+  if (fbo) { glDeleteFramebuffers(1, &fbo); glDeleteTextures(1, &fbTex); glDeleteRenderbuffers(1, &fbDepth); }
+  fbW = w; fbH = h;
+  glGenTextures(1, &fbTex); glBindTexture(GL_TEXTURE_2D, fbTex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glGenRenderbuffers(1, &fbDepth); glBindRenderbuffer(GL_RENDERBUFFER, fbDepth); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+  glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbTex, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbDepth);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+// ---------- 2D drawing (pixel coordinates, origin top-left)
+struct UVert { float x, y, u, v; uint8_t r, g, b, a; };
+static std::vector<UVert> uvRect, uvText;
+static inline uint32_t rgba(uint32_t rgb, float a) { return (rgb & 0xffffff) | ((uint32_t)(clampf(a, 0, 1) * 255) << 24); }
+static void pushQ(std::vector<UVert>& o, float x0, float y0, float x1, float y1, float u0, float v0, float u1, float v1, uint32_t c) {
+  uint8_t r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255, a = (c >> 24) & 255;
+  o.push_back({x0, y0, u0, v0, r, g, b, a}); o.push_back({x1, y0, u1, v0, r, g, b, a}); o.push_back({x1, y1, u1, v1, r, g, b, a});
+  o.push_back({x0, y0, u0, v0, r, g, b, a}); o.push_back({x1, y1, u1, v1, r, g, b, a}); o.push_back({x0, y1, u0, v1, r, g, b, a});
+}
+static void fillRect(float x, float y, float w, float h, uint32_t c) { pushQ(uvRect, x, y, x + w, y + h, 0, 0, 1, 1, c); }
+static void fillQuad(V3 a, V3 b, V3 c, V3 d, uint32_t col) {
+  uint8_t r = (col >> 16) & 255, g = (col >> 8) & 255, bb = col & 255, al = (col >> 24) & 255;
+  uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({b.x, b.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al});
+  uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al}); uvRect.push_back({d.x, d.y, 0, 0, r, g, bb, al});
+}
+static float textW(const char* s, float px) {   // px = glyph cell height in screen pixels
+  float k = px / 16.f, w = 0; for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = 63; w += FNT_ADV[c - 32] * k; } return w;
+}
+// align: 0 left, 1 centre, 2 right
+static void drawText(const char* s, float x, float y, float px, uint32_t col, int align = 0, bool shadow = true) {
+  float w = textW(s, px); if (align == 1) x -= w / 2; else if (align == 2) x -= w;
+  for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
+    float cx = x + (pass == 0 ? px * .12f : 0), cy = y + (pass == 0 ? px * .12f : 0); uint32_t c = pass == 0 ? ((col & 0xff000000) | 0) : col;
+    for (const char* p = s; *p; p++) {
+      int ch = (unsigned char)*p; if (ch < 32 || ch > 126) ch = 63; int i = ch - 32;
+      float k = px / 16.f, tx = (i % FNT_COLS) * (float)FNT_CW, ty = (i / FNT_COLS) * (float)FNT_CH;
+      float tw = FNT_CW * FNT_COLS, th = FNT_CH * 6;
+      pushQ(uvText, cx, cy, cx + FNT_CW * k, cy + FNT_CH * k, tx / tw, ty / th, (tx + FNT_CW) / tw, (ty + FNT_CH) / th, c);
+      cx += FNT_ADV[i] * k;
+    }
+  }
+}
+static GLuint uvbo = 0;
+static void flushBatch(std::vector<UVert>& b, GLuint tex) {
+  if (b.empty()) return;
+  if (!uvbo) glGenBuffers(1, &uvbo);
+  glBindBuffer(GL_ARRAY_BUFFER, uvbo); glBufferData(GL_ARRAY_BUFFER, b.size() * sizeof(UVert), b.data(), GL_STREAM_DRAW);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UVert), (void*)0);
+  glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(UVert), (void*)8);
+  glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(UVert), (void*)16);
+  glBindTexture(GL_TEXTURE_2D, tex); glDrawArrays(GL_TRIANGLES, 0, (int)b.size()); b.clear();
+}
+// UI layers: rects and text are drawn in separate passes; ui code calls uiLayer() to push the current rects+text.
+static void uiLayer() {
+  glUseProgram(progU);
+  GLint su = glGetUniformLocation(progU, "u_scr"), sm = glGetUniformLocation(progU, "u_mode"), st = glGetUniformLocation(progU, "u_tex");
+  glUniform2f(su, (float)SW, (float)SH); glUniform1i(st, 0); glActiveTexture(GL_TEXTURE0);
+  glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glUniform1f(sm, 0);
+  glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
+  flushBatch(uvRect, tWhite); flushBatch(uvText, tFont);
+}
+static void blitFbo() {
+  glUseProgram(progU);
+  glUniform2f(glGetUniformLocation(progU, "u_scr"), (float)SW, (float)SH); glUniform1i(glGetUniformLocation(progU, "u_tex"), 0);
+  glUniform1f(glGetUniformLocation(progU, "u_mode"), 1);
+  glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
+  glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
+  std::vector<UVert> q; pushQ(q, 0, 0, (float)SW, (float)SH, 0, 1, 1, 0, 0xffffffff);
+  flushBatch(q, fbTex);
+}
+
+static void initGfx() {
+  progW = makeProg(WVS, WFS); progP = makeProg(PVS, PFS); progS = makeProg(SVS, SFS); progU = makeProg(UVS, UFS);
+  for (GLuint p : {progW, progP, progS, progU}) { glBindAttribLocation(p, 0, p == progU ? "a_pos" : "a_pos"); }
+  // attribute locations must be bound before linking: relink with fixed layout
+  GLuint progs[4] = {progW, progP, progS, progU};
+  for (int i = 0; i < 4; i++) {
+    GLuint p = progs[i];
+    glBindAttribLocation(p, 0, "a_pos");
+    if (i == 0) { glBindAttribLocation(p, 1, "a_nrm"); glBindAttribLocation(p, 2, "a_uv"); glBindAttribLocation(p, 3, "a_col"); }
+    else if (i == 1) { glBindAttribLocation(p, 1, "a_uv"); glBindAttribLocation(p, 2, "a_col"); }
+    else if (i == 2) { glBindAttribLocation(p, 1, "a_uv"); }
+    else { glBindAttribLocation(p, 1, "a_uv"); glBindAttribLocation(p, 2, "a_col"); }
+    glLinkProgram(p);
+  }
+  for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]);
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont();
+  pFire.tex = tSoft; pSmoke.tex = tSoft; pRing.tex = tRing;
+  // sky dome (UV: v by elevation, 1x18 texture)
+  std::vector<Vert> sv; const int SG = 16, SR = 12; const float R = 1800;
+  for (int j = 0; j < SR; j++) for (int i = 0; i < SG; i++) {
+    auto P = [&](int a, int b, float& v) { float th = a * 2 * PI_ / SG, ph = b * PI_ / SR; v = (float)b / SR; return V3(R * std::sin(ph) * std::cos(th), R * std::cos(ph), R * std::sin(ph) * std::sin(th)); };
+    float v0, v1; V3 a = P(i, j, v0), b = P(i + 1, j, v0), c = P(i + 1, j + 1, v1), d = P(i, j + 1, v1);
+    sv.push_back({a.x, a.y, a.z, 0, 0, 0, 0, v0, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, 0, v1, 255, 255, 255, 255}); sv.push_back({b.x, b.y, b.z, 0, 0, 0, 0, v0, 255, 255, 255, 255});
+    sv.push_back({a.x, a.y, a.z, 0, 0, 0, 0, v0, 255, 255, 255, 255}); sv.push_back({d.x, d.y, d.z, 0, 0, 0, 0, v1, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, 0, v1, 255, 255, 255, 255});
+  }
+  skyMesh = makeMesh(sv);
+  std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
+    pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
+  groundMesh = makeMesh(gv);
+  pFire.init(460, true); pSmoke.init(280, false); pRing.init(8, true);
+}
+static void gfxLost() {
+  tSoft = tRing = tWhite = tFont = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); progW = progP = progS = progU = 0;
+}

@@ -1,0 +1,165 @@
+// Android NativeActivity platform layer: EGL context, touch input, main loop.
+#include <EGL/egl.h>
+#include <android/input.h>
+#include <SLES/OpenSLES.h>
+#include <SLES/OpenSLES_Android.h>
+#include <android/log.h>
+#include <cstdlib>
+#include <android_native_app_glue.h>
+#include <time.h>
+#include <string>
+
+#include "game.h"
+
+
+// ---- audio: one OpenSL ES buffer-queue player fed by gameAudioMix()
+static SLObjectItf slEng = nullptr, slMix = nullptr, slPlayer = nullptr;
+static SLAndroidSimpleBufferQueueItf slQ = nullptr;
+static const int ABUF = 1024;
+static short abuf[3][ABUF];
+static int aidx = 0;
+static void audioCb(SLAndroidSimpleBufferQueueItf q, void*) {
+  short* b = abuf[aidx]; aidx = (aidx + 1) % 3;
+  gameAudioMix(b, ABUF);
+  (*q)->Enqueue(q, b, ABUF * 2);
+}
+static void audioStart() {
+  if (slEng) return;
+  if (slCreateEngine(&slEng, 0, nullptr, 0, nullptr, nullptr) != SL_RESULT_SUCCESS) { slEng = nullptr; return; }
+  (*slEng)->Realize(slEng, SL_BOOLEAN_FALSE);
+  SLEngineItf eng; (*slEng)->GetInterface(slEng, SL_IID_ENGINE, &eng);
+  (*eng)->CreateOutputMix(eng, &slMix, 0, nullptr, nullptr);
+  (*slMix)->Realize(slMix, SL_BOOLEAN_FALSE);
+  SLDataLocator_AndroidSimpleBufferQueue loc = {SL_DATALOCATOR_ANDROIDSIMPLEBUFFERQUEUE, 3};
+  SLDataFormat_PCM fmt = {SL_DATAFORMAT_PCM, 1, SL_SAMPLINGRATE_44_1, SL_PCMSAMPLEFORMAT_FIXED_16, SL_PCMSAMPLEFORMAT_FIXED_16, SL_SPEAKER_FRONT_CENTER, SL_BYTEORDER_LITTLEENDIAN};
+  SLDataSource src = {&loc, &fmt};
+  SLDataLocator_OutputMix om = {SL_DATALOCATOR_OUTPUTMIX, slMix};
+  SLDataSink snk = {&om, nullptr};
+  const SLInterfaceID ids[1] = {SL_IID_ANDROIDSIMPLEBUFFERQUEUE}; const SLboolean req[1] = {SL_BOOLEAN_TRUE};
+  if ((*eng)->CreateAudioPlayer(eng, &slPlayer, &src, &snk, 1, ids, req) != SL_RESULT_SUCCESS) { slPlayer = nullptr; return; }
+  (*slPlayer)->Realize(slPlayer, SL_BOOLEAN_FALSE);
+  SLPlayItf play; (*slPlayer)->GetInterface(slPlayer, SL_IID_PLAY, &play);
+  (*slPlayer)->GetInterface(slPlayer, SL_IID_ANDROIDSIMPLEBUFFERQUEUE, &slQ);
+  (*slQ)->RegisterCallback(slQ, audioCb, nullptr);
+  for (int i = 0; i < 2; i++) audioCb(slQ, nullptr);
+  (*play)->SetPlayState(play, SL_PLAYSTATE_PLAYING);
+}
+
+#define LOG(...) __android_log_print(ANDROID_LOG_INFO, "breakerrun", __VA_ARGS__)
+
+struct Platform {
+  EGLDisplay display = EGL_NO_DISPLAY;
+  EGLSurface surface = EGL_NO_SURFACE;
+  EGLContext context = EGL_NO_CONTEXT;
+  int width = 0, height = 0;
+  bool ready = false;
+  bool focused = false;
+};
+
+static bool initEgl(android_app* app, Platform& p) {
+  p.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+  if (!eglInitialize(p.display, nullptr, nullptr)) return false;
+  const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_BLUE_SIZE, 8, EGL_GREEN_SIZE, 8,
+                          EGL_RED_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};
+  EGLConfig config = nullptr;
+  EGLint num = 0;
+  if (!eglChooseConfig(p.display, attrs, &config, 1, &num) || num < 1) return false;
+  EGLint format = 0;
+  eglGetConfigAttrib(p.display, config, EGL_NATIVE_VISUAL_ID, &format);
+  ANativeWindow_setBuffersGeometry(app->window, 0, 0, format);
+  p.surface = eglCreateWindowSurface(p.display, config, app->window, nullptr);
+  const EGLint ctxAttrs[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE};
+  p.context = eglCreateContext(p.display, config, EGL_NO_CONTEXT, ctxAttrs);
+  if (p.surface == EGL_NO_SURFACE || p.context == EGL_NO_CONTEXT) return false;
+  if (!eglMakeCurrent(p.display, p.surface, p.surface, p.context)) return false;
+  eglQuerySurface(p.display, p.surface, EGL_WIDTH, &p.width);
+  eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &p.height);
+  eglSwapInterval(p.display, 1);
+  return true;
+}
+
+static void termEgl(Platform& p) {
+  if (p.display != EGL_NO_DISPLAY) {
+    eglMakeCurrent(p.display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+    if (p.context != EGL_NO_CONTEXT) eglDestroyContext(p.display, p.context);
+    if (p.surface != EGL_NO_SURFACE) eglDestroySurface(p.display, p.surface);
+    eglTerminate(p.display);
+  }
+  p.display = EGL_NO_DISPLAY; p.context = EGL_NO_CONTEXT; p.surface = EGL_NO_SURFACE;
+  p.ready = false;
+}
+
+static void onCmd(android_app* app, int32_t cmd) {
+  Platform* p = (Platform*)app->userData;
+  switch (cmd) {
+    case APP_CMD_INIT_WINDOW:
+      if (app->window) {
+        if (initEgl(app, *p)) { audioStart(); if (app->activity->internalDataPath) { static std::string sp; sp = std::string(app->activity->internalDataPath) + "/settings.dat"; gameSetSavePath(sp.c_str()); } gameGlInit(p->width, p->height); p->ready = true; LOG("gl ready %dx%d", p->width, p->height); }
+        else LOG("EGL init failed");
+      }
+      break;
+    case APP_CMD_TERM_WINDOW:
+      gameGlLost();
+      termEgl(*p);
+      break;
+    case APP_CMD_GAINED_FOCUS: p->focused = true; break;
+    case APP_CMD_LOST_FOCUS: p->focused = false; break;
+    default: break;
+  }
+}
+
+static int32_t onInput(android_app*, AInputEvent* ev) {
+  if (AInputEvent_getType(ev) == AINPUT_EVENT_TYPE_KEY) {
+    if (AKeyEvent_getKeyCode(ev) == AKEYCODE_BACK) { if (AKeyEvent_getAction(ev) == AKEY_EVENT_ACTION_UP) return gameBack() ? 1 : 0; return 0; }
+    return 0;
+  }
+  if (AInputEvent_getType(ev) != AINPUT_EVENT_TYPE_MOTION) return 0;
+  int32_t a = AMotionEvent_getAction(ev);
+  int act = a & AMOTION_EVENT_ACTION_MASK;
+  int idx = (a & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+  if (act == AMOTION_EVENT_ACTION_DOWN || act == AMOTION_EVENT_ACTION_POINTER_DOWN) {
+    gameTouch(0, AMotionEvent_getPointerId(ev, idx), AMotionEvent_getX(ev, idx), AMotionEvent_getY(ev, idx));
+  } else if (act == AMOTION_EVENT_ACTION_UP || act == AMOTION_EVENT_ACTION_POINTER_UP || act == AMOTION_EVENT_ACTION_CANCEL) {
+    if (act == AMOTION_EVENT_ACTION_CANCEL) {
+      for (size_t i = 0; i < AMotionEvent_getPointerCount(ev); i++) gameTouch(2, AMotionEvent_getPointerId(ev, i), AMotionEvent_getX(ev, i), AMotionEvent_getY(ev, i));
+    } else {
+      gameTouch(2, AMotionEvent_getPointerId(ev, idx), AMotionEvent_getX(ev, idx), AMotionEvent_getY(ev, idx));
+    }
+  } else if (act == AMOTION_EVENT_ACTION_MOVE) {
+    for (size_t i = 0; i < AMotionEvent_getPointerCount(ev); i++) gameTouch(1, AMotionEvent_getPointerId(ev, i), AMotionEvent_getX(ev, i), AMotionEvent_getY(ev, i));
+  }
+  return 1;
+}
+
+static double nowSec() {
+  timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return ts.tv_sec + ts.tv_nsec * 1e-9;
+}
+
+void android_main(android_app* app) {
+  Platform p;
+  app->userData = &p;
+  app->onAppCmd = onCmd;
+  app->onInputEvent = onInput;
+  double last = nowSec();
+  while (true) {
+    int events = 0;
+    android_poll_source* src = nullptr;
+    while (ALooper_pollAll(p.ready ? 0 : -1, nullptr, &events, (void**)&src) >= 0) {
+      if (src) src->process(app, src);
+      if (app->destroyRequested) { gameGlLost(); termEgl(p); return; }
+    }
+    if (p.ready) {
+      double t = nowSec(); float dt = (float)(t - last); last = t;
+      EGLint w = 0, h = 0;
+      eglQuerySurface(p.display, p.surface, EGL_WIDTH, &w);
+      eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &h);
+      if (w != p.width || h != p.height) { p.width = w; p.height = h; gameResize(w, h); }
+      gameFrame(dt);
+      eglSwapBuffers(p.display, p.surface);
+    } else {
+      last = nowSec();
+    }
+  }
+}
