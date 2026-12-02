@@ -317,17 +317,20 @@ static void updatePlay(float dt) {
     if (warping) vel = fwdV * 230.f;
     else {
       float spd = vel.len(); V3 perp = vel - fwdV * vel.dot(fwdV); vel = vel - perp * (1 - std::exp(-.5f * dt));
-      V3 acc = fwdV * T + V3(0, -14, 0) - vel * (c * spd); vel += acc * dt;
+      float fv = vel.dot(fwdV), lq = clampf(fv / (.85f * R.speed), 0.f, 1.f), lift = 14.f * lq * lq * std::max(0.f, 1 - std::fabs(fwdV.y) * 1.25f);   // wing lift: forward speed holds level flight, slow/steep = sink
+      V3 acc = fwdV * T + V3(0, -14 + lift, 0) - vel * (c * spd); vel += acc * dt;
     }
     S.speed = vel.len();
   } else if (warping) vel = tv; else { float kk = 1 - std::exp(-dt * (wantB ? CT.vb : CT.vl)); vel = vel * (1 - kk) + tv * kk; }
   if (!aim) AIM = fwdV;
   S.slip = 0; { float vs = vel.len(); if (vs > 5) S.slip = std::acos(clampf(fwdV.dot(vel) / vs, -1, 1)); }
   p += vel * dt; p += knockV * dt; knockV = knockV * std::max(0.f, 1 - dt * 3.2f);
-  if (ci == 4 && p.y < 2.3f) {   // landing: gentle touchdown rests on the ground, hard impact hurts
-    p.y = 2.3f; float imp = -vel.y; if (vel.y < 0) vel.y = 0;
+  float gnd = ci == 4 ? std::max(2.3f, .5f + 4.7f * std::sin(std::max(0.f, S.pitch))) : 2.3f;   // nose-up: the tail must not sink into the ground
+  if (ci == 4 && p.y < gnd) {   // landing: gentle touchdown rests on the ground, hard impact hurts
+    p.y = gnd; if (S.pitch < -.1f) { S.pitch = -.1f; if (S.pitchV < 0) S.pitchV = 0; }   // cannot dig the nose into the ground
+    float imp = -vel.y; if (vel.y < 0) vel.y = 0;
     if (imp > 24 && !warping) { sparkBurst(p, 0, 1, 0, 18); if (S.invuln <= 0 && S.mode != MD_FREE) { S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) { die(); return; } } }
-    float fr = std::exp(-2.4f * dt); vel.x *= fr; vel.z *= fr; S.grounded = S.throttle < .3f || vel.y <= 0;
+    float fr = std::exp(-(S.throttle < .3f ? 2.4f : .5f) * dt); vel.x *= fr; vel.z *= fr; S.grounded = S.throttle < .3f || vel.y <= 0;
     if (S.throttle < .12f && vel.len() < 6) S.pitch += (0.f - S.pitch) * std::min(1.f, dt * .6f);
     if (imp > 6) sparkBurst(p, 0, 1, 0, 3);
   } else if (p.y < 2.3f) { p.y = 2.3f; if (vel.y < 0) vel.y = 0; if (S.pitch < 0) S.pitch += dt * 1.6f; if (S.speed > 30) sparkBurst(p, 0, 1, 0, 2); }
