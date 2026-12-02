@@ -40,7 +40,7 @@ void gameFrame(float rawDt) {
     S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14); ambient(dt);
     flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
   }
-  bool on = S.state == 1 && !S.pause; aEngOn = on ? 1.f : 0.f; float sp = vel.len(); aEngFreq = 48 + sp * 1.5f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f;
+  bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f;
   if (S.state == 0 || S.state == 4) updateCamera(dt, 0); else if (S.state == 3) updateCamera(dt, 1); else if (!paused || S.state == 1) updateCamera(dt, 2);
   static float cullT = 0; cullT += dt; if (cullT > .25f) { cullT = 0; distCull(); }
   static int fpsN = 0; static float fpsT = 0; fpsN++; fpsT += dt; if (fpsT >= .5f) { S.fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }

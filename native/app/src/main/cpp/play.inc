@@ -109,7 +109,7 @@ struct Stick { int id = -1; float ox = 0, oy = 0, x = 0, y = 0; };
 static Stick stick; static bool btnBoost = false; static int orbId = -1; static float orbX = 0, orbY = 0;
 static V3 AIM(0, 0, -1);
 struct CtrlP { float yl, rate, vl, vb, cb; };
-static const CtrlP CTRL[4] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2f}, {3, 3.4f, .7f, .55f, .9f}, {3.4f, 2.5f, 5, 4, .5f}};
+static const CtrlP CTRL[5] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2f}, {3, 3.4f, .7f, .55f, .9f}, {3.4f, 2.5f, 5, 4, .5f}, {4.5f, 2.3f, 5, 4, .3f}};
 static float angDiff(float a) { while (a > PI_) a -= 2 * PI_; while (a < -PI_) a += 2 * PI_; return a; }
 
 // ---------- clones (replicator)
@@ -213,7 +213,7 @@ static void recordBest() {
 }
 static void resetShip() {
   S.orbYaw = 0; S.orbPit = .1f; AIM = V3(0, 0, -1); shipPos = S.inf ? V3(0, 45, 0) : V3(0, 40, 330 * 1.7f);
-  S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
+  S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .6f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
   knockV = V3(); S.snap = true; clones.clear();
 }
 static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float flameLen = 1; static int shipLook = 0;
@@ -222,6 +222,14 @@ static void endRun(const char* kick, const char* title) {
 }
 static void die() { S.state = 2; S.deadT = 1.5f; S.endKick = "Hull breached"; S.endTitle = "Run Over"; shipVisible = false; clones.clear(); explode(shipPos, 3.4f); flash(0xff3a1a, .7f); recordBest(); }
 static void hitObstacle(float nx, float ny, float nz) {
+  if (SAVE.set.ctrl == 4) {   // free flight: slow touches just slide/bounce, only fast impacts hurt
+    V3 n(nx, ny, nz); float vn = -vel.dot(n);
+    if (vn > 0) vel += n * (vn * 1.35f);
+    if (vn < 12) { if (vn > 4) sparkBurst(shipPos, nx, ny, nz, 4); return; }
+    knockV = n * 10; sparkBurst(shipPos, nx, ny, nz, 18);
+    if (S.invuln > 0 || S.mode == MD_FREE) return;
+    S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) die(); return;
+  }
   knockV = V3(nx, ny, nz) * 26; S.speed *= .5f; vel = vel * .55f; sparkBurst(shipPos, nx, ny, nz, 18);
   if (S.invuln > 0 || S.mode == MD_FREE) return;
   S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud();
@@ -250,7 +258,8 @@ static void collideTargets(float R) {
     if (t->tank || S.mode == MD_FREE) { destroyTarget(t); continue; }
     if (t->hitCd > 0) continue;
     float nx = p.x - t->center.x, ny = (p.y - t->center.y) * .5f, nz = p.z - t->center.z, nl = std::sqrt(nx * nx + ny * ny + nz * nz); if (nl < 1e-6f) nl = 1; nx /= nl; ny /= nl; nz /= nl;
-    t->hitCd = .55f; damageTarget(t, S.boostOn ? 2 : 1, p);
+    if (SAVE.set.ctrl == 4 && vel.len() < 14) { V3 n(nx, ny, nz); float vn = -vel.dot(n); if (vn > 0) vel += n * (vn * 1.2f); continue; }
+    t->hitCd = .55f; damageTarget(t, S.boostOn ? 2 : (SAVE.set.ctrl == 4 && vel.len() > 40 ? 2 : 1), p);
     if (t->alive) { knockV = V3(nx, ny, nz) * 26; S.speed *= .5f; vel = vel * .55f; sparkBurst(p, nx, ny, nz, 14); }
   }
 }
@@ -290,8 +299,8 @@ static void updatePlay(float dt) {
     if (shipPos.y < 2.6f && AIM.y < 0) { AIM.y = 0; AIM = AIM.norm(); }
     float ny = std::atan2(-AIM.x, -AIM.z); S.yawV = clampf(angDiff(ny - S.yaw) / std::max(dt, .001f), -3, 3); S.yaw = ny; S.pitch = clampf(std::asin(clampf(AIM.y, -.99f, .99f)), -1.25f, 1.25f);
   } else {
-    S.yawV += (-S.sx * CT.rate * R.turn * sens - S.yawV) * ka; S.pitchV += (-S.sy * 2.0f * R.turn * sens - S.pitchV) * ka;
-    S.yaw += S.yawV * dt; S.pitch += S.pitchV * dt; if (std::fabs(S.sy) < .08f) S.pitch *= 1 - std::min(1.f, dt * .45f); S.pitch = clampf(S.pitch, -1.2f, 1.2f);
+    S.yawV += (-S.sx * CT.rate * R.turn * sens - S.yawV) * ka; S.pitchV += (-S.sy * (ci == 4 ? 1.9f : 2.0f) * R.turn * sens - S.pitchV) * ka;
+    S.yaw += S.yawV * dt; S.pitch += S.pitchV * dt; if (ci != 4 && std::fabs(S.sy) < .08f) S.pitch *= 1 - std::min(1.f, dt * .45f); S.pitch = clampf(S.pitch, ci == 4 ? -1.5f : -1.2f, ci == 4 ? 1.5f : 1.2f);
   }
   bool wantB = btnBoost && S.energy > .04f && !warping; S.boostOn = wantB;
   S.energy = clampf(S.energy + (wantB ? -R.use : R.regen) * dt, 0, 1);
@@ -302,11 +311,26 @@ static void updatePlay(float dt) {
   if (!S.inf && (std::fabs(p.x) > 340 * WK || std::fabs(p.z) > 370 * WK)) { S.warn = true; S.yaw += angDiff(std::atan2(p.x, p.z) - S.yaw) * std::min(1.f, dt * 2.2f); }
   M4 ro = mEulerYXZ(S.pitch, S.yaw, 0); fwdV = mDir(ro, V3(0, 0, -1)); rgtV = mDir(ro, V3(1, 0, 0));
   V3 tv = fwdV * S.speed;
-  if (warping) vel = tv; else { float kk = 1 - std::exp(-dt * (wantB ? CT.vb : CT.vl)); vel = vel * (1 - kk) + tv * kk; }
+  if (ci == 4) {   // FREE flight: thrust along the nose, gravity, drag, inertia - the nose can point anywhere
+    float vt = 1.3f * R.speed, c = 28.f / (vt * vt), thr = S.throttle, Tb = c * R.boost * R.boost;
+    float T = wantB ? Tb * std::max(thr, .7f) : 28.f * thr; S.thrustNow = T;
+    if (warping) vel = fwdV * 230.f;
+    else {
+      float spd = vel.len(); V3 perp = vel - fwdV * vel.dot(fwdV); vel = vel - perp * (1 - std::exp(-.5f * dt));
+      V3 acc = fwdV * T + V3(0, -14, 0) - vel * (c * spd); vel += acc * dt;
+    }
+    S.speed = vel.len();
+  } else if (warping) vel = tv; else { float kk = 1 - std::exp(-dt * (wantB ? CT.vb : CT.vl)); vel = vel * (1 - kk) + tv * kk; }
   if (!aim) AIM = fwdV;
   S.slip = 0; { float vs = vel.len(); if (vs > 5) S.slip = std::acos(clampf(fwdV.dot(vel) / vs, -1, 1)); }
   p += vel * dt; p += knockV * dt; knockV = knockV * std::max(0.f, 1 - dt * 3.2f);
-  if (p.y < 2.3f) { p.y = 2.3f; if (vel.y < 0) vel.y = 0; if (S.pitch < 0) S.pitch += dt * 1.6f; if (S.speed > 30) sparkBurst(p, 0, 1, 0, 2); }
+  if (ci == 4 && p.y < 2.3f) {   // landing: gentle touchdown rests on the ground, hard impact hurts
+    p.y = 2.3f; float imp = -vel.y; if (vel.y < 0) vel.y = 0;
+    if (imp > 24 && !warping) { sparkBurst(p, 0, 1, 0, 18); if (S.invuln <= 0 && S.mode != MD_FREE) { S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) { die(); return; } } }
+    float fr = std::exp(-2.4f * dt); vel.x *= fr; vel.z *= fr; S.grounded = S.throttle < .3f || vel.y <= 0;
+    if (S.throttle < .12f && vel.len() < 6) S.pitch += (0.f - S.pitch) * std::min(1.f, dt * .6f);
+    if (imp > 6) sparkBurst(p, 0, 1, 0, 3);
+  } else if (p.y < 2.3f) { p.y = 2.3f; if (vel.y < 0) vel.y = 0; if (S.pitch < 0) S.pitch += dt * 1.6f; if (S.speed > 30) sparkBurst(p, 0, 1, 0, 2); }
   if (p.y > 260) p.y = 260;
   S.roll += ((S.yawV * (ci == 2 ? .7f : .4f)) - S.roll) * std::min(1.f, dt * 5); shipBodyRoll = S.roll + spin;
   shipPitch = S.pitch; shipYaw = S.yaw;
@@ -318,9 +342,9 @@ static void updatePlay(float dt) {
     S.energy = std::min(1.f, S.energy + .22f * dt);
     if (Q() > 0) { V3 t3 = p + fwdV * -4; float sg = S.yawV < 0 ? -1.f : 1.f; sparkBurst(t3, rgtV.x * sg, 0, rgtV.z * sg, 1); PEmit e; e.life = .9f; e.s0 = 1.2f; e.s1 = 4.2f; e.c0 = 0x8a8480; e.c1 = 0x2a2826; e.a = .35f; e.drag = 1.2f; pSmoke.emit(t3, -vel.x * .1f, .5f, -vel.z * .1f, e); }
   }
-  bool bst = S.boostOn || warping; flameLen = (1 + .22f * std::sin(S.t * 55) + (S.boostOn ? .9f : 0) + (warping ? 1.8f : 0)) * R.flame;
+  bool bst = S.boostOn || warping; flameLen = (ci == 4 ? .25f + S.throttle * .85f + .22f * S.throttle * std::sin(S.t * 55) : 1 + .22f * std::sin(S.t * 55)) + (S.boostOn ? .9f : 0) + (warping ? 1.8f : 0); flameLen *= R.flame;
   V3 tp = p + fwdV * -4.7f; float q = Q();
-  if (q > 0) {
+  if (q > 0 && (ci != 4 || S.throttle > .08f || bst)) {
     PEmit e; e.life = .32f; e.s0 = bst ? 1.7f : 1.1f; e.s1 = .2f; e.c0 = bst ? 0xcfeaff : 0xffd080; e.c1 = bst ? 0x2a7bff : 0xff3a10; e.a = .95f; e.drag = 2;
     pFire.emit(tp, -fwdV.x * 9 + (frand() - .5f) * 2, -fwdV.y * 9 + (frand() - .5f) * 2, -fwdV.z * 9 + (frand() - .5f) * 2, e);
     if (frand() < (bst ? .8f : .45f) * q) { PEmit s; s.life = 1.1f; s.s0 = .9f; s.s1 = 3.8f; s.c0 = 0x4a4543; s.c1 = 0x151515; s.a = .32f; s.drag = 1.2f; pSmoke.emit(tp, -fwdV.x * 4, -fwdV.y * 4 + .5f, -fwdV.z * 4, s); }
@@ -368,6 +392,7 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   if (mode == 1) { camPos = V3(0, 60.5f, 15); camLook = V3(-5, 60, 0); camFov = 50; camFwd = (camLook - camPos).norm(); return; }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
   V3 camDir = fwdV; if (vel.len2() > 4) camDir = (fwdV * (1 - CT.cb) + vel.norm() * CT.cb).norm();
+  V3 lf = fwdV; if (SAVE.set.ctrl == 4 && S.state == 1) { V3 hz(-std::sin(S.yaw), 0, -std::cos(S.yaw)); camDir = (hz + V3(0, fwdV.y * .45f, 0)).norm(); lf = camDir; }
   float back = 15 + (S.boostOn ? 2.5f : 0) + (S.warpT > 0 ? 4 : 0), up = 4.4f, look = 14, fovBase = 62; V3 tmp;
   if (cm == 1) { back = 27 + (S.boostOn ? 3 : 0); up = 9; }
   if (cm == 0 || cm == 1) { tmp = p + camDir * -back; tmp.y += up; }
@@ -375,10 +400,10 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   else if (cm == 3) { tmp = p + camDir * -14; tmp.y += 46; look = 2; }
   else { float ang = S.yaw + S.orbYaw, pt = .22f + S.orbPit; tmp = V3(p.x + std::sin(ang) * std::cos(pt) * 22, p.y + std::sin(pt) * 22, p.z + std::cos(ang) * std::cos(pt) * 22); look = 6; }
   static V3 cp, cl;
-  if (S.snap) { cp = tmp; cl = p + fwdV * look; S.snap = false; }
+  if (S.snap) { cp = tmp; cl = p + lf * look; S.snap = false; }
   float k = cm == 2 ? 1.f : 1 - std::exp(-dt * (cm == 4 ? 7.f : 5.5f)); cp = cp * (1 - k) + tmp * k;
-  V3 t2 = p + fwdV * look; float k2 = cm == 2 ? 1.f : 1 - std::exp(-dt * 9.f); cl = cl * (1 - k2) + t2 * k2;
-  camPos = cp; camLook = cl;
+  V3 t2 = p + lf * look; float k2 = cm == 2 ? 1.f : 1 - std::exp(-dt * 9.f); cl = cl * (1 - k2) + t2 * k2;
+  camPos = cp; camLook = cl; if (camPos.y < 1.5f) camPos.y = 1.5f;
   if (S.state == 1) for (int it = 0; it < 6; it++) {   // keep the camera out of buildings: slide it back toward the ship
     bool in = false; for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (camPos.x > b.x0 - .6f && camPos.x < b.x1 + .6f && camPos.y > b.y0 - .6f && camPos.y < b.y1 + .6f && camPos.z > b.z0 - .6f && camPos.z < b.z1 + .6f) { in = true; break; } if (in) break; }
     if (!in) break; camPos = p + (camPos - p) * .6f; }

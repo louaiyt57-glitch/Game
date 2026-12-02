@@ -3,7 +3,7 @@ static float U = 4;   // 1% of screen height in pixels
 struct Rect { float x, y, w, h; };
 static bool inRect(const Rect& r, float x, float y) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
 static const uint32_t C_INK = 0x0a0b0d, C_CONC = 0x2a2d31, C_SLAB = 0x4b5056, C_HAZE = 0x9aa0a6, C_ROCKET = 0xe23b2e, C_AMBER = 0xffb21e, C_HUD = 0xe9ecef;
-static bool settingsFromPlay = false; static float touchFlash = 0;
+static int boostId = -1, leverId = -1; static bool settingsFromPlay = false; static float touchFlash = 0;
 
 static void chunkBox(Rect r, uint32_t fill, float fa, uint32_t border, float ba, bool shadow = true) {
   float b = std::max(2.f, U * .4f);
@@ -32,6 +32,8 @@ static Rect rModeNext() { return {41 * U, 52 * U, 8 * U, 8 * U}; }
 static Rect rBoost() { return {SW - 25 * U, SH - 26 * U, 21 * U, 21 * U}; }
 static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U + 4 * U}; }
 static Rect rSpecial() { return {SW - 25 * U, SH - 50 * U, 17 * U, 17 * U}; }
+static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
+static Rect rLeverHit() { return {SW - 10 * U, 19 * U, 10 * U, 48 * U}; }
 static Rect rGear() { return {SW - 11 * U, 10.5f * U, 8 * U, 6.5f * U}; }
 static Rect rBack() { return {SW - 24 * U, 3 * U, 20 * U, 8 * U}; }
 static Rect rBuy() { return {SW - 44 * U, SH - 38 * U, 40 * U, 10 * U}; }
@@ -46,14 +48,14 @@ static Rect rToMenu() { return {5 * U, 79 * U, 36 * U, 9 * U}; }
 struct Row { const char* name; int* val; int n; const char* const* labels; };
 static const char* const L_PX[] = {"Auto", "1", "2", "3", "4", "5", "6", "7", "8"};
 static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* const L_ONOFF[] = {"Off", "On"};
-static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
+static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
 static const char* const L_CULL[] = {"Off", "View", "Fine"};
 static int sensIdx = 0;
 static Row rows[11];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
   rows[0] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[1] = {"EFFECTS", &s.fx, 3, L_FX}; rows[2] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[3] = {"SHAKE", &s.shake, 2, L_ONOFF};
-  rows[4] = {"SOUND", &s.sound, 2, L_ONOFF}; rows[5] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[6] = {"CONTROLS", &s.ctrl, 4, L_CTRL}; rows[7] = {"CAMERA", &s.cam, 5, L_CAM};
+  rows[4] = {"SOUND", &s.sound, 2, L_ONOFF}; rows[5] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[6] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[7] = {"CAMERA", &s.cam, 5, L_CAM};
   rows[8] = {"DRAW DIST", &s.cull, 3, L_CULL}; rows[9] = {"FPS", &s.fps, 2, L_ONOFF}; rows[10] = {nullptr, nullptr, 0, nullptr};
 }
 static const int NROWS = 10;
@@ -70,7 +72,7 @@ static void closeHangar() { applyLookNow(SAVE.rocket); shipVisible = false; ship
 static void openSettings() { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; initRows(); S.state = settingsFromPlay ? 1 : 4; if (!settingsFromPlay) S.pause = false; }
 static bool settingsOpen = false;
 static void toggleSettings(bool on) {
-  if (on) { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; initRows(); settingsOpen = true; if (!settingsFromPlay) S.state = 4; }
+  if (on) { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; leverId = -1; initRows(); settingsOpen = true; if (!settingsFromPlay) S.state = 4; }
   else { settingsOpen = false; S.pause = false; saveGame(); if (S.state == 4) S.state = 0; }
 }
 
@@ -106,6 +108,14 @@ static void drawHud() {
     drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
   fillBtn(rBoost(), "BOOST", S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "DODGE", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
   if (R.special) fillBtn(rSpecial(), R.sname, R.cd > 0 ? 1 - S.spCd / R.cd : 1, C_AMBER, S.spCd > 0);
+  if (SAVE.set.ctrl == 4) {   // throttle lever (free flight)
+    Rect l = rLever(); chunkBox(l, C_INK, .6f, leverId >= 0 ? C_AMBER : C_HUD, .85f); float inner = l.h - 1.6f * U, hh = inner * S.throttle;
+    fillRect(l.x + .8f * U, l.y + l.h - .8f * U - hh, l.w - 1.6f * U, hh, rgba(S.boostOn ? 0x2a7bff : C_ROCKET, .7f));
+    float hy = l.y + l.h - .8f * U - inner * .5f; fillRect(l.x - U, hy - .15f * U, l.w + 2 * U, .3f * U, rgba(C_AMBER, .9f));   // hover mark
+    float ky = l.y + l.h - .8f * U - hh; chunkBox({l.x - 1.2f * U, ky - 1.3f * U, l.w + 2.4f * U, 2.6f * U}, C_HUD, .95f, 0x000000, 1, false);
+    drawText("THR", l.x + l.w / 2, l.y - 3.6f * U, 1.8f * U, rgba(C_HUD, 1), 1); char tb[16]; std::snprintf(tb, 16, "%d%%", (int)std::lround(S.throttle * 100)); drawText(tb, l.x + l.w / 2, l.y + l.h + 1.2f * U, 1.8f * U, rgba(C_AMBER, 1), 1);
+    char vs[32]; std::snprintf(vs, 32, "VS %+d", (int)std::lround(vel.y)); drawText(vs, 4 * U, 19.5f * U, 2 * U, rgba(vel.y < -18 ? C_ROCKET : C_HAZE, 1));
+  }
   // stick
   if (stick.id >= 0) { float R2 = 9 * U; chunkBox({stick.ox - R2, stick.oy - R2, 2 * R2, 2 * R2}, C_INK, .25f, C_HUD, .35f, false); float kx = stick.ox + stick.x * R2, ky = stick.oy + stick.y * R2; chunkBox({kx - 3 * U, ky - 3 * U, 6 * U, 6 * U}, C_HUD, .8f, 0x000000, 1, false); }
   // target marker
@@ -186,7 +196,7 @@ static void drawUI() {
 }
 
 // ---------- touch input
-static int boostId = -1, uiDownId = -1;
+static int uiDownId = -1;
 static void settingsTap(float x, float y) {
   if (inRect(rSetBack(), x, y)) { toggleSettings(false); return; }
   if (settingsFromPlay && inRect(rEnd(), x, y)) { toggleSettings(false); endRun("Run ended", "Run Over"); return; }
@@ -213,6 +223,7 @@ static void handleTouch(int action, int id, float x, float y) {
   if (S.state != 1 || S.pause) return;
   if (action == 0) {
     if (inRect(rGear(), x, y)) { toggleSettings(true); return; }
+    if (SAVE.set.ctrl == 4 && inRect(rLeverHit(), x, y) && leverId < 0) { leverId = id; Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); return; }
     if (inRect(rBoost(), x, y)) { btnBoost = true; boostId = id; return; }
     if (inRect(rDodge(), x, y)) { dodge(); return; }
     if (cur().special && inRect(rSpecial(), x, y)) { special(); return; }
@@ -220,8 +231,9 @@ static void handleTouch(int action, int id, float x, float y) {
     if (stick.id < 0 && x < SW * .55f) { stick.id = id; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; }
   } else if (action == 1) {
     if (id == stick.id) { float dx = x - stick.ox, dy = y - stick.oy, R2 = 9 * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }
+    else if (id == leverId) { Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); }
     else if (id == orbId) { S.orbYaw -= (x - orbX) * .009f; S.orbPit = clampf(S.orbPit + (y - orbY) * .006f, -.25f, 1.3f); orbX = x; orbY = y; }
   } else {
-    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == orbId) orbId = -1;
+    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == orbId) orbId = -1; if (id == leverId) leverId = -1;
   }
 }

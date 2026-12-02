@@ -30,7 +30,7 @@ static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targe
 static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 
-struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 0, cam = 0, cull = 1, fps = 0; };
+struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0; };
 struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0; int best[3] = {0, 0, 0}; float raceBest[8] = {0, 0, 0, 0, 0, 0, 0, 0}; Settings set; };
 static Save SAVE; static std::string savePath;
 static void saveGame() {
@@ -487,6 +487,7 @@ struct State {
   int score = 0, runCoins = 0, hull = 3, level = 1, combo = 1, kills = 0, ringI = 0, hSel = 0;
   float comboT = 0, energy = 1, speed = 36, yaw = 0, pitch = 0, sx = 0, sy = 0, roll = 0, yawV = 0, pitchV = 0, invuln = 0, dodgeT = 0, dodgeCd = 0, dodgeDir = 1, shake = 0;
   float clearT = 0, deadT = 0, t = 0, spCd = 0, warpT = 0, amb = 0, orbYaw = 0, orbPit = .1f, dist = 0, timeLeft = 90, raceT = 0, slip = 0, prevS = 0, fps = 0;
+  float throttle = .6f, thrustNow = 0; bool grounded = false;
   bool boostOn = false, warn = false, snap = true, raceDone = false, hasPrev = false;
   std::string endKick, endTitle;
 };

@@ -41,7 +41,8 @@ static M4 mPersp(float fovDeg, float asp, float n, float f) {
   return r;
 }
 static M4 mLookAt(V3 e, V3 c, V3 up) {
-  V3 f = (c - e).norm(), s = f.cross(up).norm(), u = s.cross(f);
+  V3 f = (c - e).norm(); if (std::fabs(f.dot(up.norm())) > .998f) up = V3(0, 0, f.y > 0 ? -1.f : 1.f);
+  V3 s = f.cross(up).norm(), u = s.cross(f);
   M4 r;
   r.m[0] = s.x; r.m[4] = s.y; r.m[8] = s.z;
   r.m[1] = u.x; r.m[5] = u.y; r.m[9] = u.z;
