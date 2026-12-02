@@ -11,7 +11,7 @@ static const Rocket RK[] = {
   {"lightspeed", "Lightspeed", "SPECIAL: 2.5 seconds at light speed. Phase through buildings, unhurt.", 1800, 0xeef6ff, 0x2aa8ff, 38, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1.5f, SP_WARP, "WARP", 15, false, {4, 4, 2}}};
 static const int RK_N = 7;
 
-enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY };
+enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT };
 enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD };
 enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
@@ -22,8 +22,9 @@ static const MapDef MAPS[] = {
   {"Arctic Port", "Ice · containers · snow", MK_STD, {0x0f2238, 0x5f8bb0, 0xc9e2f2, 0x9cc0d8, 0x5d7f99}, 0xa9c4d6, .0052f, 0xcfe4ff, 0x5a6a78, 1.05f, 0xe8f4ff, .9f, 0xc3d0da, GK_SNOW, {0x8e9aa6, 0x5b6c7c, 0x7b8fa3, 0xb0bcc7}, 0x9aa7b3, 0x2a3540, 0x9a4a30, 0xffdca0, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
   {"Neon District", "Night · synth glow", MK_STD, {0x050011, 0x1a0b3a, 0xff2f9e, 0x2a0a4a, 0x0a0418}, 0x1c0b36, .0056f, 0x7f6bff, 0x1a0a30, .95f, 0xff66cc, .6f, 0x120d22, GK_NONE, {0x2a2350, 0x1d2a55, 0x40235a, 0x233a66}, 0x3a3560, 0x0f0b1f, 0xc0307a, 0x22e8ff, 0x0b0b25, 0x5a2a8a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
   {"Ember Foundry", "Slag · lava glow", MK_STD, {0x120404, 0x3a0e0a, 0xff6a1a, 0x4a1208, 0x1a0806}, 0x2a0f0a, .006f, 0xff8a60, 0x2a0e08, .9f, 0xff7a30, .8f, 0x2a1714, GK_LAVA, {0x4a3a36, 0x3a2a28, 0x5a3a30, 0x33292a}, 0x4f403b, 0x1a1110, 0xb04a1a, 0xff7a1a, 0x140a08, 0x6a2a1a, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
-  {"Metropolis", "Skyscrapers · neon night", MK_METRO, {0x060a1c, 0x152a52, 0xe86a8a, 0x2a2040, 0x0a0d16}, 0x1a2038, .0048f, 0x9db8ff, 0x1a1c2a, .95f, 0xffb0a0, .7f, 0x1c1f26, GK_ROAD, {0x26364f, 0x1d2a40, 0x34425e, 0x2c3a54}, 0x4a5266, 0x12151c, 0x7a3050, 0xffe08a, 0x0c1220, 0x3a4a5a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12}};
-static const int MAPS_N = 6;
+  {"Metropolis", "Skyscrapers · neon night", MK_METRO, {0x060a1c, 0x152a52, 0xe86a8a, 0x2a2040, 0x0a0d16}, 0x1a2038, .0048f, 0x9db8ff, 0x1a1c2a, .95f, 0xffb0a0, .7f, 0x1c1f26, GK_ROAD, {0x26364f, 0x1d2a40, 0x34425e, 0x2c3a54}, 0x4a5266, 0x12151c, 0x7a3050, 0xffe08a, 0x0c1220, 0x3a4a5a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
+  {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x02070a, 0x0a2a30, 0x2fd0b0, 0x0b2024, 0x04090b}, 0x0a2a30, .0062f, 0x6fd0c0, 0x0a1a1c, 1.f, 0xa0fff0, .7f, 0x0c1416, GK_NONE, {0x2a4a4e, 0x1f3a40, 0x35585c, 0x28464a}, 0x3a5258, 0x0f1a1d, 0xe05a1a, 0x30ffd0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20}};
+static const int MAPS_N = 7;
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targets", false}, {"endless", "Endless", "Infinite map · survive", true}, {"free", "Free flight", "No goal · no damage", true},
   {"houses", "House strike", "90 s · hit the houses", true}, {"race", "Race", "10 rings · beat the clock", true}};
@@ -471,6 +472,15 @@ static void genCell(Gen& G, const MapDef& M, float cx, float cz, Rng& rnd, int s
   } else if (M.kind == MK_CITY) {
     if (r < .42f) G.city(cx, cz, false, false); else if (r < .76f) G.houseBlock(cx, cz, false); else if (r < .88f) G.bigHouse(cx, cz, false);
     else if (r < .94f) G.scatter(cx, cz); else G.city(cx, cz, false, false);
+  } else if (M.kind == MK_GAUNT) {   // hardest map: dense pillars, floating beams, gates and frames in every cell
+    if (std::fabs(cx) < 70 && std::fabs(cz) < 70) return;   // clear start area (endless / free / race)
+    int n = 5 + (int)(rnd() * 3);
+    for (int i = 0; i < n; i++) {
+      float t = rnd(), px = cx + (rnd() - .5f) * 74, pz = cz + (rnd() - .5f) * 74;
+      if (t < .42f) { float s = 4 + rnd() * 5, h = 50 + rnd() * 100, s2 = s * (.8f + rnd() * .6f); G.add(G.variant(), s, h, s2, px, h / 2, pz); }
+      else if (t < .64f) { float L = 30 + rnd() * 44, y = 16 + rnd() * 54; bool ax = rnd() < .5f; G.add(K_RUST, ax ? L : 5, 4, ax ? 5 : L, px, y, pz); }
+      else if (t < .78f) G.gate(px, pz); else if (t < .9f) { float a = rnd(), b = rnd(); G.frame(px, pz, 40 + a * 16, 40 + b * 16); } else G.stack(px, pz);
+    }
   } else if (M.kind == MK_METRO) {
     if (r < .6f) G.solid(cx, cz, w * .8f, d * .8f, 80 + rnd() * 90); else if (r < .76f) { float a = rnd(), b = rnd(); G.frame(cx, cz, 46 + a * 20, 46 + b * 20); }
     else if (r < .88f) G.gate(cx, cz); else if (r < .95f) G.town(cx, cz);
