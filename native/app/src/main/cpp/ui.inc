@@ -136,7 +136,7 @@ static void drawHud() {
   }
 }
 static void drawMenu() {
-  fillRect(0, 0, SW * .5f, (float)SH, rgba(C_INK, .72f)); fillRect(SW * .5f, 0, SW * .18f, (float)SH, rgba(C_INK, .3f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
   drawText("PIXEL ARCADE FLIGHT", 5 * U, 7 * U, 2.4f * U, rgba(C_AMBER, 1)); drawText("BREAKER", 5 * U, 13 * U, 8.5f * U, rgba(C_HUD, 1)); drawText("RUN", 5 * U, 23.5f * U, 8.5f * U, rgba(C_ROCKET, 1));
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
   drawBtn(rMapPrev(), "<", C_CONC); drawBtn(rMapNext(), ">", C_CONC); drawBtn(rModePrev(), "<", C_CONC); drawBtn(rModeNext(), ">", C_CONC);
@@ -147,7 +147,7 @@ static void drawMenu() {
   drawText((std::string("ROCKET ") + cur().name).c_str(), 22 * U, 32 * U, 2 * U, rgba(C_HAZE, 1));
 }
 static void drawDead() {
-  fillRect(0, 0, SW * .5f, (float)SH, rgba(C_INK, .75f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
   drawText(S.endKick.c_str(), 5 * U, 8 * U, 2.4f * U, rgba(C_AMBER, 1));
   std::string t = S.endTitle; size_t sp = t.find(' '); std::string a = sp == std::string::npos ? t : t.substr(0, sp), b = sp == std::string::npos ? "" : t.substr(sp + 1);
   drawText(a.c_str(), 5 * U, 14 * U, 6.5f * U, rgba(C_HUD, 1)); drawText(b.c_str(), 5 * U, 23 * U, 6.5f * U, rgba(C_ROCKET, 1));
@@ -160,7 +160,7 @@ static void drawDead() {
   drawBtn(rRetry(), "RETRY", C_ROCKET, false, 4 * U); drawBtn(rToMenu(), "MENU", C_CONC);
 }
 static void drawHangar() {
-  fillRect(0, 0, SW * .42f, (float)SH, rgba(C_INK, .72f)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
   drawText("HANGAR", 4 * U, 4 * U, 4.2f * U, rgba(C_HUD, 1)); drawText((std::to_string(SAVE.coins) + " C").c_str(), 4 * U, 11 * U, 2.8f * U, rgba(C_AMBER, 1));
   drawText(R.name, 4 * U, 19 * U, 4 * U, rgba(C_AMBER, 1));
   float y = 25.5f * U; for (auto& l : wrapText(R.perk, SW * .38f - 4 * U, 1.9f * U)) { drawText(l.c_str(), 4 * U, y, 1.9f * U, rgba(0xd3d7db, 1)); y += 2.8f * U; }
@@ -178,7 +178,7 @@ static void drawHangar() {
   drawBtn(rBuy(), lbl.c_str(), C_ROCKET, dim);
 }
 static void drawSettings() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(C_INK, settingsFromPlay ? .9f : .88f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, settingsFromPlay ? .92f : 1.f));
   drawText("SETTINGS", 5 * U, 5 * U, 5 * U, rgba(C_HUD, 1));
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); chunkBox(r, C_INK, .8f, C_HUD, .4f); drawText(rows[i].name, r.x + 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_HAZE, 1));
     std::string v; if (i == 5) v = std::to_string(50 + sensIdx * 10) + "%"; else if (i == 0 && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
