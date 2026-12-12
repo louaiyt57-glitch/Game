@@ -113,7 +113,8 @@ static void drawHud() {
     chunkBox(r, C_INK, .6f, down ? C_AMBER : C_HUD, .85f); float hh = (r.h - 1.6f * U) * clampf(fill, 0, 1); fillRect(r.x + .8f * U, r.y + r.h - .8f * U - hh, r.w - 1.6f * U, hh, rgba(col, .6f));
     drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
   fillBtn(rBoost(), ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
-  fillBtn(rFire(), ms.on ? "BOOM" : "FIRE", ms.on ? 1.f : 1 - fireCd / MSL_CD, C_AMBER, ms.on || fireCd > 0);
+  { static char fb[16]; int am = ammoLeft(); if (ms.on) std::snprintf(fb, 16, "BOOM"); else if (am > 0) std::snprintf(fb, 16, "FIRE %d", am); else std::snprintf(fb, 16, "RELOAD");
+    fillBtn(rFire(), fb, ms.on ? 1.f : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / RELOAD_T, C_AMBER, ms.on || am == 0 || fireCd > 0); }
   if (R.special) fillBtn(rSpecial(), R.sname, R.cd > 0 ? 1 - S.spCd / R.cd : 1, C_AMBER, S.spCd > 0);
   if (SAVE.set.ctrl == 4) {   // throttle lever (free flight)
     Rect l = rLever(); chunkBox(l, C_INK, .6f, leverId >= 0 ? C_AMBER : C_HUD, .85f); float inner = l.h - 1.6f * U, hh = inner * S.throttle;

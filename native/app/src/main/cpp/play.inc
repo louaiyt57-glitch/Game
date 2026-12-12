@@ -1,5 +1,5 @@
 // ---- gameplay: ship, effects, damage, abilities, physics, camera, perf, scene rendering
-static const float SHIP_S = 1.15f, FL0 = -5.15f;
+static const float SHIP_S = 1.9f, FL0 = -5.15f;   // the plane is big
 static float shipK() { return std::max(.5f, std::min(2.f, SAVE.size / 100.f)); }   // player-chosen rocket size
 struct Toast { std::string a, b; float t = 0, dur = 0; };
 static Toast toastS; static uint32_t flashCol = 0; static float flashA = 0;
@@ -143,8 +143,10 @@ static const CtrlP CTRL[5] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2
 static float angDiff(float a) { while (a > PI_) a -= 2 * PI_; while (a < -PI_) a += 2 * PI_; return a; }
 
 // ---------- missile: fired from the plane, then steered by the player until it detonates
-struct Missile { bool on = false; V3 p, d; float yaw = 0, pitch = 0, yawV = 0, pitchV = 0, sx = 0, sy = 0, speed = 0, life = 0, roll = 0; };
-static Missile ms; static float fireCd = 0;
+struct Missile { bool on = false; V3 p, d; float yaw = 0, pitch = 0, yawV = 0, pitchV = 0, sx = 0, sy = 0, speed = 0, life = 0, roll = 0; int side = 0; };
+static Missile ms; static float fireCd = 0, reloadT = 0, mountAnim[2] = {1, 1}; static bool mount[2] = {true, true};   // two missiles hang under the wings (0 = right, 1 = left)
+static const float RELOAD_T = 4.f, WING_X = 2.05f, WING_Y = -.3f, WING_Z = -.5f;
+static int ammoLeft() { return (mount[0] ? 1 : 0) + (mount[1] ? 1 : 0); }
 static const float MSL_LIFE = 7.f, MSL_CD = 3.5f, PL_SPD = 1.45f;   // PL_SPD: the plane is faster than the old rocket
 static V3 focusPos() { return ms.on ? ms.p : shipPos; }
 static bool planeSafe() { return S.invuln > 0 || S.mode == MD_FREE || ms.on; }
@@ -244,7 +246,7 @@ static void updateClones(float dt) {
 
 // ---------- missile control
 static void endMissile(V3 p, Target* direct) {
-  ms.on = false; fireCd = MSL_CD; S.snap = true;
+  ms.on = false; fireCd = .9f; S.snap = true; if (ammoLeft() == 0) { reloadT = RELOAD_T; toast("Reloading missiles", "", 1.2f); }
   explode(p, 2.8f); flash(0xffd9a0, .35f);
   for (Target* t : targets) {   // blast wave hurts what is near the impact
     if (!t->alive || t == direct) continue; float d = t->center.dist(p);
@@ -254,8 +256,11 @@ static void endMissile(V3 p, Target* direct) {
 static void fireMissile() {
   if (!livePlay()) return;
   if (ms.on) { endMissile(ms.p, nullptr); return; }   // second press detonates
-  if (fireCd > 0) { toast("Reloading", "", .6f); return; }
-  ms.on = true; ms.p = shipPos + fwdV * 3.5f; ms.yaw = S.yaw; ms.pitch = S.pitch; ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
+  if (ammoLeft() == 0) { toast("Reloading", "", .6f); return; }
+  if (fireCd > 0) return;
+  int side = mount[0] ? 0 : 1; mount[side] = false; mountAnim[side] = 0; ms.side = side;
+  M4 pr = mEulerYXZ(S.pitch, S.yaw, 0); V3 rt = mDir(pr, V3(1, 0, 0)), up = mDir(pr, V3(0, 1, 0));
+  ms.on = true; ms.p = shipPos + rt * ((side ? -1.f : 1.f) * WING_X * SHIP_S * shipK()) + up * (WING_Z * SHIP_S * shipK()) + fwdV * (WING_Y * SHIP_S * shipK() + 3.f); ms.yaw = S.yaw; ms.pitch = S.pitch; ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
   ms.speed = std::max(vel.len() * 1.15f, 110.f); ms.life = MSL_LIFE; ms.d = fwdV; stick.x = stick.y = 0;
   sWhoosh(); flash(0xffffff, .15f); toast("Missile away", "Steer it - press again to detonate", 1.6f);
 }
@@ -297,7 +302,7 @@ static void recordBest() {
 static void resetShip() {
   S.orbYaw = 0; S.orbPit = .1f; AIM = V3(0, 0, -1); shipPos = S.inf ? V3(0, 45, 0) : V3(0, 40, 330 * 1.7f);
   S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .6f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
-  knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0;
+  knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1;
 }
 static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float flameLen = 1; static int shipLook = 0;
 static void endRun(const char* kick, const char* title) {
@@ -370,6 +375,8 @@ static void updatePlay(float dt) {
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
   const float vSp = R.speed * PL_SPD, vBo = R.boost * PL_SPD;
   fireCd = std::max(0.f, fireCd - dt); if (ms.on) updateMissile(dt);
+  for (int i = 0; i < 2; i++) mountAnim[i] = std::min(1.f, mountAnim[i] + dt * 1.6f);
+  if (reloadT > 0 && !ms.on) { reloadT -= dt; if (reloadT <= 0) { mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 0; reloadT = 0; toast("Missiles ready", "2 on the wings", 1.2f); sWhoosh(); } }
   float ix = clampf(stick.x, -1, 1), iy = clampf(stick.y, -1, 1); if (ms.on) ix = iy = 0;   // the plane flies straight while the missile is steered
   ix = (ix < 0 ? -1.f : 1.f) * std::pow(std::fabs(ix), 1.25f); iy = (iy < 0 ? -1.f : 1.f) * std::pow(std::fabs(iy), 1.25f);
   float k = std::min(1.f, dt * 9); S.sx += (ix - S.sx) * k; S.sy += (iy - S.sy) * k;
@@ -410,7 +417,7 @@ static void updatePlay(float dt) {
   if (!aim) AIM = fwdV;
   S.slip = 0; { float vs = vel.len(); if (vs > 5) S.slip = std::acos(clampf(fwdV.dot(vel) / vs, -1, 1)); }
   p += vel * dt; p += knockV * dt; knockV = knockV * std::max(0.f, 1 - dt * 3.2f);
-  const float sk = shipK(); float gnd = ci == 4 ? std::max(2.3f * sk, (.5f + 4.7f * std::sin(std::max(0.f, S.pitch))) * sk) : 2.3f * sk;   // nose-up: the tail must not sink into the ground
+  const float sk = shipK() * 1.3f; float gnd = ci == 4 ? std::max(2.3f * sk, (.5f + 4.7f * std::sin(std::max(0.f, S.pitch))) * sk) : 2.3f * sk;   // nose-up: the tail must not sink into the ground
   if (ci == 4 && p.y < gnd) {   // landing: gentle touchdown rests on the ground, hard impact hurts
     p.y = gnd; if (S.pitch < -.1f) { S.pitch = -.1f; if (S.pitchV < 0) S.pitchV = 0; }   // cannot dig the nose into the ground
     float imp = -vel.y; if (vel.y < 0) vel.y = 0;
@@ -489,7 +496,7 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   V3 lf = fwdV; if (SAVE.set.ctrl == 4 && S.state == 1) { V3 hz(-std::sin(S.yaw), 0, -std::cos(S.yaw)); camDir = (hz + V3(0, fwdV.y * .45f, 0)).norm(); lf = camDir; }
   float back = 15 + (S.boostOn ? 2.5f : 0) + (S.warpT > 0 ? 4 : 0), up = 4.4f, look = 14, fovBase = 62; V3 tmp;
   if (cm == 1) { back = 27 + (S.boostOn ? 3 : 0); up = 9; }
-  { float kc = .55f + .45f * shipK(); back *= kc; up *= kc; }
+  { float kc = (.55f + .45f * shipK()) * 1.35f; back *= kc; up *= kc; }
   if (cm == 0 || cm == 1) { tmp = p + camDir * -back; tmp.y += up; }
   else if (cm == 2) { tmp = p + fwdV * 3.2f; tmp.y += 1.1f; look = 60; fovBase = 76; }
   else if (cm == 3) { tmp = p + camDir * -14; tmp.y += 46; look = 2; }
@@ -628,6 +635,12 @@ static void renderScene() {
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
     M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(mEulerYXZ(shipPitch, shipYaw, 0), mScale(shipScale, shipScale, shipScale)));
     drawShipModel(sb, flameLen, true);
+    if (S.state == 1 || S.state == 3) {   // missiles hanging under the wings (same local frame as the plane mesh)
+      M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
+      for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
+        M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * WING_X, WING_Y - 1.2f * (1 - mountAnim[i]), WING_Z), mScale(k, k, k)));
+        Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(RK[shipLook].acc) * .18f; setMat(r); drawMesh(msR, m); }
+    }
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
