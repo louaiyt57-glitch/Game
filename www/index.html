@@ -264,6 +264,8 @@ const MAPS=[
    ground:'#1c1f26',gk:'road',walls:['#26364f','#1d2a40','#34425e','#2c3a54'],conc:'#4a5266',dark:0x12151c,rust:0x7a3050,lit:'#ffe08a',wdark:'#0c1220',tank:0x3a4a5a,mix:[.6,.76,.88,.95,1],wx:'spark',wr:12}
   ,{name:'Downtown',sub:'City streets · everything breaks',kind:'city',sky:['#2e68b8','#7fb0e6','#f6dcb4','#cfc0aa','#4a4e58'],fog:0xcdd6e0,fd:.0046,hemi:[0xfff2e0,0x56607a,1.05],sun:[0xffe6c0,1.05],
    ground:'#7a7d82',gk:'',walls:['#8a7f76','#6d6a68','#7a6c62','#5f666f'],conc:'#9a9da2',dark:0x2a2d33,rust:0x6a4a3a,lit:'#ffd890',wdark:'#1b2128',tank:0x4a5240,mix:[.6,.76,.88,.95,1],wx:'dust',wr:10}
+  ,{name:'Sea Island',sub:'Ocean · city · forest · ships',kind:'island',sky:['#1f5fae','#6fb4ee','#dff1fb','#b9dcef','#2a74b8'],fog:0xbfe0f2,fd:.003,hemi:[0xffffff,0x5a8ab0,1.12],sun:[0xfff4d6,1.05],
+   ground:'#1f6fb5',gk:'sea',walls:['#cfd6dc','#aab4bd','#e1d6c4','#8fa0b0'],conc:'#9aa0a6',dark:0x2a2d33,rust:0x7a4a30,lit:'#ffd890',wdark:'#1b2128',tank:0x4a5240,mix:[.6,.76,.88,.95,1],wx:'spray',wr:14}
 ];
 const MAPS_N=MAPS.length;
 if(!(SAVE.map>=0&&SAVE.map<MAPS_N))SAVE.map=0;
@@ -349,6 +351,14 @@ function groundTex(base,kind){
     },true);
     t.repeat.set(64,64);return t;
   }
+  if(kind==='sea'){
+    const t=canvasTex(64,(g,S)=>{
+      const r=mulberry32(9),P=['#1f6fb5','#2a7dc4','#19609f','#2473bb'];
+      for(let y=0;y<S;y+=4)for(let x=0;x<S;x+=4){g.fillStyle=P[r()*4|0];g.fillRect(x,y,4,4)}
+      g.fillStyle='rgba(255,255,255,.4)';for(let i=0;i<22;i++){g.fillRect((r()*14|0)*4,(r()*16|0)*4,8+(r()*2|0)*4,2)}
+    },true);
+    t.repeat.set(64,64);return t;
+  }
   return groundTexBase(base,kind);
 }
 function groundTexBase(base,kind){
@@ -395,7 +405,7 @@ const matTLeaf=new THREE.MeshLambertMaterial({color:0x4f9a3c}),matTTrunk=new THR
 const matRMark=new THREE.MeshLambertMaterial({color:0xece2b0,emissive:0x22200e}),matRoofC=new THREE.MeshLambertMaterial({color:0x5a5d62});
 const MATS={w0:matWall[0],w1:matWall[1],w2:matWall[2],w3:matWall[3],conc:matConc,dark:matDark,rust:matRust,tleaf:matTLeaf,ttrunk:matTTrunk,rmark:matRMark,roofc:matRoofC};
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(3200,3200),new THREE.MeshLambertMaterial());
-ground.rotation.x=-Math.PI/2;scene.add(ground);
+ground.rotation.x=-Math.PI/2;scene.add(ground);let isIsland=false;
 function swapMap(mat,tex){if(mat.map)mat.map.dispose();mat.map=tex;mat.needsUpdate=true}
 function applyMap(M){
   sky.material.map.dispose();sky.material.map=skyTex(M.sky);sky.material.needsUpdate=true;
@@ -411,6 +421,7 @@ function applyMap(M){
     swapMap(matConc,concTex(M.conc));swapMap(matDark,null);swapMap(matRust,null);matDark.color.setHex(M.dark);matRust.color.setHex(M.rust);
   }
   swapMap(ground.material,groundTex(M.ground,M.gk));
+  isIsland=M.kind==='island';if(!isIsland)ground.position.set(0,0,0);
 }
 
 /* ---------- geometry helpers ---------- */
@@ -762,6 +773,7 @@ function makeGen(group,rnd,M,lv){
       placeTree(cx+(rnd()-.5)*64,cz+(rnd()-.5)*64,16*(.8+rnd()*.6),rnd()*Math.PI*2,key);
     }
   };
+  const trees=(cx,cz,n,sp,sm)=>{for(let i=0;i<n;i++){const key=TREE_KEYS[rnd()*TREE_KEYS.length|0];placeTree(cx+(rnd()-.5)*sp,cz+(rnd()-.5)*sp,16*(.8+rnd()*.6)*(sm||1),rnd()*Math.PI*2,key)}};
   const scatter=(cx,cz)=>treeCluster(cx,cz,1+(rnd()*2|0));
   const forest=(cx,cz)=>{
     if(blocky){treeCluster(cx,cz,3+(rnd()*4|0));return}
@@ -932,7 +944,7 @@ function makeGen(group,rnd,M,lv){
       for(const q of['x0','x1','y0','y1','z0','z1'])t.b[q]*=WK;t.h*=WK;t.w*=WK;t.d*=WK}
     return {ob,tg,mats,meshes};
   };
-  return {setCell:c=>{cellId=c},add,solid,town,hill,forest,scatter,city,house,houseBlock,bigHouse,roads,frame,foundation,gate,stack,tower,houseT,townT,tank,flush,variant};
+  return {setCell:c=>{cellId=c},trees,add,solid,town,hill,forest,scatter,city,house,houseBlock,bigHouse,roads,frame,foundation,gate,stack,tower,houseT,townT,tank,flush,variant};
 }
 
 function genCell(G,M,cx,cz,rnd,special){
@@ -979,6 +991,213 @@ function clearWorld(){
   if(raceG){scene.remove(raceG);raceG=null}raceRings=[];course=null;
 }
 
+/* ---------- Sea Island map: terraced island in open water, with a city, forest, hills, airfield, harbour, cars, planes and ships ---------- */
+const MATVC=new THREE.MeshLambertMaterial({vertexColors:true});
+function VCB(rnd){
+  const P=[],N=[],C=[],I=[];let o=0;const col=new THREE.Color();
+  const add=(g,hex,jit)=>{
+    const p=g.attributes.position,n=g.attributes.normal,ix=g.index.array;
+    col.setHex(hex);if(jit)col.multiplyScalar(1+(rnd()-.5)*jit);
+    for(let i=0;i<p.count;i++){P.push(p.getX(i),p.getY(i),p.getZ(i));N.push(n.getX(i),n.getY(i),n.getZ(i));C.push(col.r,col.g,col.b)}
+    for(let i=0;i<ix.length;i++)I.push(ix[i]+o);
+    o+=p.count;g.dispose();
+  };
+  const api={
+    box(w,h,d,x,y,z,hex,jit,ry){const g=new THREE.BoxGeometry(w,h,d);if(ry)g.rotateY(ry);g.translate(x,y,z);add(g,hex,jit);return api},
+    cyl(rt,rb,h,seg,x,y,z,hex,rx,rz,sx,sz){const g=new THREE.CylinderGeometry(rt,rb,h,seg);if(sx)g.scale(sx,1,sz||1);if(rx)g.rotateX(rx);if(rz)g.rotateZ(rz);g.translate(x,y,z);add(g,hex,0);return api},
+    mesh(){
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));g.setAttribute('color',new THREE.Float32BufferAttribute(C,3));
+      g.setIndex(new THREE.BufferAttribute(P.length/3>65000?new Uint32Array(I):new Uint16Array(I),1));
+      return new THREE.Mesh(g,MATVC);
+    }
+  };
+  return api;
+}
+const ISL_P=[1.3,4.1,2.2],ISL_HILLS=[{x:-170,z:-110,r:150,h:60},{x:-60,z:-240,r:105,h:46},{x:-260,z:30,r:95,h:32}];
+const ISL_CELL=24,ISL_GRASS=1.2,ISL_BEACH=.8;
+function coastR(isl,ang){return isl.R*(1+.09*Math.sin(3*ang+isl.p[0])+.06*Math.sin(5*ang+isl.p[1])+.03*Math.sin(9*ang+isl.p[2]))}
+function islandMake(cx,cz,R,rnd,hills,p){
+  return {cx,cz,R,p:p||[rnd()*6.28,rnd()*6.28,rnd()*6.28],hills:hills||[]};
+}
+function onLand(isl,x,z,margin){
+  const dx=x-isl.cx,dz=z-isl.cz;return Math.hypot(dx,dz)<coastR(isl,Math.atan2(dz,dx))-(margin||0);
+}
+function hillLevel(isl,x,z){
+  let best=0;
+  for(const h of isl.hills){const t=1-Math.hypot(x-h.x,z-h.z)/h.r;if(t>0){const v=Math.floor(h.h*t/14);if(v>best)best=v}}
+  return best;
+}
+/* terrain: returns {mesh, ob} — land columns, sand rim, shallow shelf, and merged hill obstacles */
+function islandTerrain(isl,rnd){
+  const b=VCB(rnd),ob=[],n=Math.ceil((isl.R*1.25)/ISL_CELL),cs=ISL_CELL;
+  for(let j=-n;j<=n;j++){
+    let runStart=null,runLvl=0,runZ=0;
+    const flush=(i1)=>{if(runStart!==null){ob.push({x0:runStart*cs-cs/2+isl.cx,x1:i1*cs-cs/2+isl.cx,y0:0,y1:runLvl*14,z0:j*cs-cs/2+isl.cz,z1:j*cs+cs/2+isl.cz});runStart=null}};
+    for(let i=-n;i<=n;i++){
+      const x=i*cs+isl.cx,z=j*cs+isl.cz,dx=x-isl.cx,dz=z-isl.cz,d=Math.hypot(dx,dz),rc=coastR(isl,Math.atan2(dz,dx));
+      let lvl=0;
+      if(d<rc-cs*.5){
+        lvl=hillLevel(isl,x,z);
+        const beach=d>rc-cs*1.6&&lvl===0;
+        if(lvl>0){
+          const top=lvl*14;
+          b.box(cs,top+3,cs,x,(top-3)/2,z,lvl>=2?0x7b756c:0x6f6a60,.12);
+          b.box(cs+.2,1.2,cs+.2,x,top-.6,z,lvl>=4?0xeef2f5:lvl>=3?0x9a948a:lvl===2?0x5a9a3a:0x4f9a3c,.16);
+        }else b.box(cs,beach?ISL_BEACH+3:ISL_GRASS+3,cs,x,(beach?ISL_BEACH-3:ISL_GRASS-3)/2,z,beach?0xe0cc8e:(((i+j)&1)?0x4f9a3c:0x58a443),.14);
+      }else if(d<rc+cs*1.3){
+        b.box(cs,3.1,cs,x,-1.5+.1,z,0x4fc3cf,.1);
+      }
+      if(lvl>0){if(runStart===null||runLvl!==lvl){flush(i);runStart=i;runLvl=lvl}}else flush(i);
+    }
+    flush(n+1);
+  }
+  return {mesh:b.mesh(),ob};
+}
+const CAR_COLS=[0xd9402e,0x2f6fd0,0xe8e8e8,0x2a2a2e,0xf0c030,0x3aa05a,0x8a8f96];
+function carMesh(rnd){
+  const b=VCB(rnd),c=CAR_COLS[rnd()*CAR_COLS.length|0];
+  b.box(2.6,1.1,5.6,0,1.1,0,c,0).box(2.3,1,3,0,2.1,-.3,c,0).box(2.1,.7,2.6,0,2.15,-.3,0x9fd0ee,0);
+  for(const sx of[-1.3,1.3])for(const sz of[-1.8,1.8])b.box(.5,1,1,sx,.5,sz,0x16171a,0);
+  return b.mesh();
+}
+function planeMesh(rnd,kind){
+  const b=VCB(rnd),body=[0xf2f4f6,0xd9402e,0x2f6fd0,0xf0c030][kind%4],acc=[0xd9402e,0xf2f4f6,0xf2f4f6,0x2a2a2e][kind%4];
+  b.box(3.4,3.4,20,0,3.3,0,body,0).cyl(0,1.7,4,6,0,3.3,12,body,Math.PI/2,0).box(30,.6,5.6,0,3,1.5,acc,0).box(11,.5,3,0,3.6,-8.6,acc,0)
+   .box(.6,4.6,3.6,0,5.7,-8.4,acc,0).box(3.4,.4,3,0,4.9,2,0x9fd0ee,0).box(.5,5,.5,0,3.3,14.3,0x2a2a2e,0).box(.5,.5,5,0,3.3,14.3,0x2a2a2e,0);
+  for(const sx of[-3,3])b.box(.7,2,.7,sx,1,1,0x16171a,0);
+  return b.mesh();
+}
+function shipMesh(rnd,kind){
+  const b=VCB(rnd);
+  if(kind===0){ /* cargo ship with containers */
+    b.box(18,7,64,0,.5,0,0x33383f,0).box(18.4,2,64.4,0,3.6,0,0xb0302a,0).cyl(10.4,10.4,7,3,0,.5,34,0x33383f,0,0,1,1.2).box(18,.5,64,0,4.8,0,0x8a8f96,0);
+    b.box(16,13,8,0,11,-24,0xeef0f2,0).box(14,2,8.2,0,13,-24,0x2a3a4a,0).box(4,5,4,0,19,-24,0xd9402e,0);
+    const CC=[0xd9402e,0x2f6fd0,0xf0c030,0x3aa05a,0xe8e8e8,0xd9782e];
+    for(let r=0;r<4;r++)for(let c=0;c<2;c++)for(let l=0;l<(r<2?2:1);l++)b.box(7,4,12,(c-.5)*8,8+l*4.1,-8+r*13,CC[rnd()*CC.length|0],.08);
+  }else if(kind===1){ /* tanker */
+    b.box(16,6,78,0,.2,0,0x2a2f36,0).box(16.4,2,78.4,0,3.1,0,0x3a5a8a,0).cyl(9.2,9.2,6,3,0,.2,38,0x2a2f36,0,0,1,1.2).box(15,.8,76,0,4.1,0,0x6a6f76,0);
+    b.box(14,12,9,0,10,-32,0xeef0f2,0).box(12,2,9.2,0,12,-32,0x2a3a4a,0).cyl(1.4,1.4,6,6,0,18,-34,0x2a2f36,0,0);
+    for(let k=0;k<6;k++)b.cyl(3.2,3.2,3,10,0,6.3,-20+k*10,0xc9ced4,0,0);
+    b.box(1,1,60,0,6,2,0xd9402e,0);
+  }else{ /* warship */
+    b.box(14,6.5,70,0,.6,0,0x6b747d,0).cyl(8.1,8.1,6.5,3,0,.6,36,0x6b747d,0,0,1,1.3).box(14.4,1.4,70.4,0,3.9,0,0x4a525a,0);
+    b.box(10,8,18,0,8.5,-8,0x7e8892,0).box(8,5,10,0,14,-8,0x6b747d,0).box(9,1.2,10,0,16.9,-8,0x2a3a4a,0).box(.8,10,.8,0,22,-8,0x3a4046,0).box(7,.6,.6,0,24,-8,0x3a4046,0);
+    for(const z of[22,-26]){b.cyl(3.2,3.2,3.2,10,0,6.6,z,0x59626b,0,0);b.cyl(.55,.55,9,6,0,7.2,z+(z>0?5:-5),0x2a2f36,Math.PI/2,0)}
+    b.box(3,3,5,0,10.5,8,0x59626b,0);b.box(.4,.4,7,0,12.5,8,0x2a2f36,0);
+  }
+  return b.mesh();
+}
+/* a destructible prop target in final units: its group is scaled by WK like the generator's own targets */
+function propTarget(group,mesh,x,z,ry,dims,hp,opt){
+  const g=new THREE.Group();g.position.set(x,opt.y||0,z);g.rotation.y=ry;g.scale.setScalar(WK);
+  mesh.scale.setScalar(1/WK);g.add(mesh);
+  const c=Math.abs(Math.cos(ry)),s=Math.abs(Math.sin(ry)),hw=(dims.w*c+dims.d*s)*.5*.9,hd=(dims.w*s+dims.d*c)*.5*.9,y0=opt.y||0;
+  let beacon=null;
+  if(opt.beacon){beacon=new THREE.Mesh(new THREE.CylinderGeometry(.8,.8,70,8,1,true),beaconMat());beacon.position.y=dims.h/WK+35;g.add(beacon)}
+  group.add(g);
+  return {g,beacon,ring:null,alive:true,tank:false,house:false,deco:!opt.mission,nm:opt.nm,cT:-1,dust:0,tilt:(Math.random()-.5)*2,h:dims.h,w:dims.w,d:dims.d,hp,maxHp:hp,
+    b:{x0:x-hw,x1:x+hw,y0:y0,y1:y0+dims.h,z0:z-hd,z1:z+hd},center:new THREE.Vector3(x,y0+dims.h*.55,z)};
+}
+const SHIP_DIM=[{w:18,d:64,h:22},{w:16,d:78,h:20},{w:14,d:70,h:25}];
+/* everything on the island except the generator's own buildings and trees (those go through G, in generator units) */
+function islandLayout(G,group,rnd,M,level,isl,mode,full){
+  const ob=[],tg=[],T=islandTerrain(isl,rnd);
+  group.add(T.mesh);for(const o of T.ob)ob.push(o);
+  if(!full)return {ob,tg,G:null};
+  const u=v=>v/WK,b=VCB(rnd);
+  /* city: roads + buildings (two with beacons) */
+  const CITY=[[60,-170],[160,-170],[60,-70],[160,-70],[110,30],[-10,-120]];
+  const rd=(x,z,w,d,ry)=>b.box(w,.5,d,x,ISL_GRASS,z,0x3a3d42,.06,ry);
+  const dash=(x0,z0,x1,z1,n)=>{const ry=Math.atan2(-(z1-z0),x1-x0);for(let k=0;k<n;k++){const t=(k+.5)/n;b.box(7,.15,.9,x0+(x1-x0)*t,ISL_GRASS+.28,z0+(z1-z0)*t,0xe8e2c0,0,ry)}};
+  rd(110,-70,18,260,0);rd(110,-120,240,18,0);rd(110,-20,240,18,0);rd(110,60,18,100,0);
+  dash(110,-200,110,70,15);dash(-10,-120,230,-120,15);dash(-10,-20,230,-20,15);
+  const beaconIdx=new Set([2,1]);
+  CITY.forEach((c,i)=>{const mis=beaconIdx.has(i);G.city(u(c[0]),u(c[1]),mis,mis)});
+  /* cars on the city roads */
+  for(let k=0;k<14;k++){
+    const vert=k%2===0,t=rnd(),x=vert?110+(rnd()<.5?-4:4):-10+t*240,z=vert?-200+t*270:(rnd()<.5?-120:-20)+(rnd()<.5?-4:4);
+    const m=carMesh(rnd);tg.push(propTarget(group,m,x,z,vert?0:Math.PI/2,{w:6,d:9,h:6},1,{nm:'Car',y:1.45}));
+  }
+  /* airfield */
+  rd(105,150,260,34,0);dash(-10,150,220,150,12);
+  G.bigHouse(u(200),u(100),false);G.bigHouse(u(140),u(100),false);
+  const PX=[-5,45,95,150],PM=new Set([1,3]);
+  PX.forEach((x,i)=>{const pm=planeMesh(rnd,i);tg.push(propTarget(group,pm,x,112,(rnd()-.5)*.3,{w:30,d:20,h:8},2,{nm:'Plane',y:ISL_GRASS,mission:PM.has(i),beacon:PM.has(i)}))});
+  for(let k=0;k<3;k++){const pm=planeMesh(rnd,k+1);tg.push(propTarget(group,pm,20+k*70,190,Math.PI+(rnd()-.5)*.3,{w:30,d:20,h:8},2,{nm:'Plane',y:ISL_GRASS}))}
+  /* harbour: pier running out to sea on the south coast */
+  const ang=Math.PI/2,rc=coastR(isl,ang),px=isl.cx,pz0=isl.cz+rc-46,pl=130;
+  b.box(16,2,pl,px,1.2,pz0+pl/2,0x8a6a44,.1);
+  for(let k=0;k<7;k++)for(const sx of[-7,7])b.box(1.4,5,1.4,px+sx,-1,pz0+8+k*19,0x5a4228,0);
+  b.box(30,.5,22,px,ISL_GRASS,pz0-12,0x6a6d72,.06);
+  const dockZ=pz0+pl*.55;
+  tg.push(propTarget(group,shipMesh(rnd,0),px-26,dockZ,0,SHIP_DIM[0],2,{nm:'Ship',y:0}));
+  tg.push(propTarget(group,shipMesh(rnd,2),px+26,dockZ+10,0,SHIP_DIM[2],2,{nm:'Ship',y:0}));
+  /* lighthouse on the south-west shore */
+  const lr=coastR(isl,2.5),lx=isl.cx+Math.cos(2.5)*(lr-34),lz=isl.cz+Math.sin(2.5)*(lr-34);
+  b.cyl(7,10,46,10,lx,24,lz,0xeeeeee,0,0).cyl(8,8,4,10,lx,48,lz,0xd9402e,0,0).box(10,8,10,lx,53,lz,0xffe9a0,0).cyl(0,8,6,10,lx,60,lz,0xd9402e,0,0);
+  ob.push({x0:lx-9,x1:lx+9,y0:0,y1:62,z0:lz-9,z1:lz+9});
+  group.add(b.mesh());
+  /* forest and scattered trees */
+  for(let k=0;k<95;k++){
+    const a=rnd()*6.283,r=Math.sqrt(rnd())*140,x=-150+Math.cos(a)*r,z=110+Math.sin(a)*r*.9;
+    if(onLand(isl,x,z,60)&&hillLevel(isl,x,z)===0)G.trees(u(x),u(z),1,0);
+  }
+  for(let k=0;k<45;k++){
+    const x=isl.cx+(rnd()-.5)*560,z=isl.cz+(rnd()-.5)*560;
+    if(onLand(isl,x,z,70)&&hillLevel(isl,x,z)===0&&Math.hypot(x-110,z+60)>150&&!(z>85&&z<215&&x>-30&&x<250)&&Math.hypot(x,z)>70)G.trees(u(x),u(z),1,0);
+  }
+  for(let k=0;k<38;k++){
+    const hx=isl.hills[k%isl.hills.length],a=rnd()*6.283,r=Math.sqrt(rnd())*hx.r*.8,x=hx.x+Math.cos(a)*r,z=hx.z+Math.sin(a)*r,l=hillLevel(isl,x,z);
+    if(l===1||l===2)G.trees(u(x),u(z),1,0,.7);
+  }
+  return {ob,tg};
+}
+/* ships anchored in the open water around the island */
+function seaShips(group,rnd,isl,level,mode,count,missionN,avoid){
+  const tg=[],pts=[];
+  for(let k=0,tries=0;k<count&&tries<200;tries++){
+    const a=rnd()*6.283,r=470+rnd()*90,x=isl.cx+Math.cos(a)*r,z=isl.cz+Math.sin(a)*r;
+    if(Math.abs(x)>540||Math.abs(z)>590)continue;
+    if(avoid&&Math.hypot(x-avoid.x,z-avoid.z)<150)continue;
+    if(pts.some(p=>Math.hypot(p[0]-x,p[1]-z)<120))continue;
+    pts.push([x,z]);const kind=rnd()*3|0,mis=k<missionN;
+    tg.push(propTarget(group,shipMesh(rnd,kind),x,z,rnd()*6.283,SHIP_DIM[kind],mis?3:2,{nm:'Ship',mission:mis,beacon:mis}));
+    k++;
+  }
+  return tg;
+}
+function buildIslandCampaign(G,group,rnd,M,level){
+  const isl=islandMake(0,0,360,rnd,ISL_HILLS,ISL_P);
+  const L=islandLayout(G,group,rnd,M,level,isl,'campaign',true);
+  const ships=seaShips(group,rnd,isl,level,'campaign',Math.min(8,4+level)+3,Math.min(8,3+level),{x:0,z:561});
+  return {ob:L.ob,tg:L.tg.concat(ships)};
+}
+/* streamed (endless / free / houses / race): the main island in chunk 0,0, open sea with ships and small islets elsewhere */
+function islandChunk(G,group,rnd,M,ci,cj,mode){
+  if(ci===0&&cj===0){
+    const isl=islandMake(0,0,360,rnd,ISL_HILLS,ISL_P);
+    const L=islandLayout(G,group,rnd,M,1,isl,mode,true);
+    return {ob:L.ob,tg:L.tg,isl};
+  }
+  const ox=ci*CSIZE,oz=cj*CSIZE,ob=[],tg=[];
+  const ix=ox+(rnd()-.5)*120,iz=oz+(rnd()-.5)*120;
+  if(rnd()<.45&&Math.hypot(ix,iz)>640){
+    const isl=islandMake(ix,iz,70+rnd()*40,rnd,[]);
+    const T=islandTerrain(isl,rnd);group.add(T.mesh);
+    const nh=2+(rnd()*2|0);
+    for(let k=0;k<nh;k++){const a=rnd()*6.283,r=rnd()*isl.R*.45;G.house((isl.cx+Math.cos(a)*r)/WK,(isl.cz+Math.sin(a)*r)/WK,rnd()*3|0,mode==='houses')}
+    for(let k=0;k<10;k++){const a=rnd()*6.283,r=rnd()*isl.R*.7;if(onLand(isl,isl.cx+Math.cos(a)*r,isl.cz+Math.sin(a)*r,25))G.trees((isl.cx+Math.cos(a)*r)/WK,(isl.cz+Math.sin(a)*r)/WK,1,0)}
+  }
+  const ns=1+(rnd()*3|0);
+  for(let k=0;k<ns;k++){
+    const kind=rnd()*3|0,x=ox+(rnd()-.5)*CSIZE*.8,z=oz+(rnd()-.5)*CSIZE*.8;
+    if(Math.hypot(x,z)<480)continue;
+    tg.push(propTarget(group,shipMesh(rnd,kind),x,z,rnd()*6.283,SHIP_DIM[kind],2,{nm:'Ship',mission:mode!=='houses'&&mode!=='race'&&mode!=='free'}));
+  }
+  return {ob,tg};
+}
+
 /* campaign: one finite 7x7 district */
 function buildLevel(){
   const M=MAPS[SAVE.map];
@@ -986,6 +1205,12 @@ function buildLevel(){
   worldGroup=new THREE.Group();
   const rnd=mulberry32(1337+S.level*97+SAVE.map*1009);
   const G=makeGen(worldGroup,rnd,M,S.level);
+  if(M.kind==='island'){
+    const L=buildIslandCampaign(G,worldGroup,rnd,M,S.level),res=G.flush();
+    obst=res.ob.concat(L.ob);targets=res.tg.concat(L.tg);
+    chunks.set('campaign',{grp:worldGroup,ob:obst,tg:targets,mats:res.mats,meshes:res.meshes,ci:0,cj:0});
+    scene.add(worldGroup);return;
+  }
   const lanes=[];
   for(let i=0;i<GRID;i++)for(let j=0;j<GRID;j++){if(i===OFF&&j>=5)continue;lanes.push([i,j])}
   for(let i=lanes.length-1;i>0;i--){const j=rnd()*(i+1)|0;[lanes[i],lanes[j]]=[lanes[j],lanes[i]]}
@@ -1026,6 +1251,14 @@ function* buildChunkSteps(ci,cj){
   const M=MAPS[SAVE.map],mode=MODES[SAVE.mode].id,rnd=mulberry32(chunkSeed(ci,cj));
   const grp=new THREE.Group();worldGroup.add(grp);
   const G=makeGen(grp,rnd,M,1+Math.min(6,Math.floor(Math.abs(ship.position.z)/900)));
+  if(M.kind==='island'){
+    const L=islandChunk(G,grp,rnd,M,ci,cj,mode);
+    yield;
+    const res=G.flush(),ob2=res.ob.concat(L.ob),tg2=res.tg.concat(L.tg);
+    for(const o of ob2)obst.push(o);for(const t of tg2)targets.push(t);
+    chunks.set(ci+','+cj,{grp,ob:ob2,tg:tg2,mats:res.mats,meshes:res.meshes,ci,cj});
+    return;
+  }
   const cells=[];
   for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++)cells.push([ci*CHK+a,cj*CHK+b]);
   for(let i=cells.length-1;i>0;i--){const j=rnd()*(i+1)|0;[cells[i],cells[j]]=[cells[j],cells[i]]}
@@ -1153,7 +1386,8 @@ const WX={
   snow:{p:smoke,c0:0xffffff,c1:0xffffff,s:.55,v:[3,-5,1.5],l:3.4,a:.85},
   spark:{p:fire,c0:0x22e8ff,c1:0xff2f9e,s:.5,v:[0,2,0],l:1.8,a:.9},
   leaf:{p:smoke,c0:0x6fb044,c1:0x6fb044,s:.6,v:[4,-2.5,2],l:3.2,a:.8},
-  ember:{p:fire,c0:0xffb050,c1:0xff3a10,s:.5,v:[1.5,5,1],l:2.6,a:.9}
+  ember:{p:fire,c0:0xffb050,c1:0xff3a10,s:.5,v:[1.5,5,1],l:2.6,a:.9},
+  spray:{p:smoke,c0:0xffffff,c1:0xdff3ff,s:.45,v:[6,.5,3],l:2.6,a:.5}
 };
 function ambient(dt){
   if(!SAVE.set.weather||Q()===0)return;
@@ -1371,15 +1605,15 @@ function destroyTarget(t,viaAoe){
   }
   if(S.mode==='houses'&&!t.deco)S.timeLeft=Math.min(120,S.timeLeft+2);
   if(S.mode==='endless'&&!t.deco&&S.kills%6===0)S.hull=Math.min(cur().hull,S.hull+1);
-  if(t.deco){if(!free)toast('Building down','+'+pts+(S.combo>1?'  ×'+S.combo:''),900)}
+  if(t.deco){if(!free)toast(t.nm?t.nm+' down':'Building down','+'+pts+(S.combo>1?'  ×'+S.combo:''),900)}
   else if(S.mode==='campaign'){
     const left=targets.filter(x=>x.alive&&!x.deco).length;
-    if(left>0)toast(t.tank?'Tank down':'Target down','+'+pts+(S.combo>1?'  ×'+S.combo:'')+' · '+left+' left',1400);
+    if(left>0)toast(t.nm?t.nm+' down':t.tank?'Tank down':'Target down','+'+pts+(S.combo>1?'  ×'+S.combo:'')+' · '+left+' left',1400);
     else{
       const bonus=S.hull*250;S.score+=bonus;award(bonus);S.clearT=3;
       toast('Sector clear','Hull bonus +'+bonus,2800);
     }
-  }else if(!free)toast(t.tank?'Tank down':t.house?'House down':'Target down','+'+pts+(S.combo>1?'  ×'+S.combo:''),1000);
+  }else if(!free)toast(t.nm?t.nm+' down':t.tank?'Tank down':t.house?'House down':'Target down','+'+pts+(S.combo>1?'  ×'+S.combo:''),1000);
 }
 function collideWorld(R){
   const p=ship.position;
@@ -1414,7 +1648,7 @@ function damageTarget(t,amt,pos){
   if(t.house&&t.g.children[1])t.g.children[1].visible=false;
   const at=(pos||t.center).clone();
   explode(at,.9);spawnDebris(at,7,24);
-  if(S.mode!=='free')toast(t.deco?'Building damaged':t.house?'House damaged':'Tower damaged',t.hp+(t.hp>1?' hits':' hit')+' left',750);
+  if(S.mode!=='free')toast(t.nm?t.nm+' damaged':t.deco?'Building damaged':t.house?'House damaged':'Tower damaged',t.hp+(t.hp>1?' hits':' hit')+' left',750);
 }
 function collideTargets(R){
   const p=ship.position;
@@ -1748,6 +1982,7 @@ function frame(now){
   else if(S.state==='play'||S.state==='dead'){if(S.state==='play'||!paused)updateCamera(dt,S.state)}
   cullTick+=dt;if(cullTick>.25){cullTick=0;distCull()}
   fpsN++;fpsT+=dt;if(fpsT>=.5){S.fps=Math.round(fpsN/fpsT);fpsN=0;fpsT=0}
+  if(isIsland){const cp=cam.position;ground.position.set(Math.round(cp.x/50)*50,0,Math.round(cp.z/50)*50);const mp=ground.material.map;if(mp){mp.offset.x+=dt*.012;mp.offset.y+=dt*.006}}
   updateHUD();
   renderer.render(scene,cam);
 }
