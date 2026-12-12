@@ -1,7 +1,7 @@
 name: Build native C++ APK
 on:
   push:
-    branches: [cpp-native]
+    branches: [cpp-native, cpp-island]
     paths: ['native/**', '.github/workflows/android-native.yml']
   workflow_dispatch:
 permissions:
@@ -32,8 +32,8 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: native-latest
-          name: Breaker Run (native C++ build)
+          tag_name: ${{ github.ref_name == 'cpp-native' && 'native-latest' || 'native-island' }}
+          name: Breaker Run (native C++ build - ${{ github.ref_name }})
           body: Native C++ (NDK + OpenGL ES 2) build of Breaker Run. Download BreakerRun-native.apk, open it on your Android phone and install (allow unknown sources).
           files: BreakerRun-native.apk
           prerelease: true

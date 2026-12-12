@@ -198,7 +198,10 @@ static GLuint texBlock(int kind) {   // 0 grass 1 dirt 2 stone 3 plank 4 log 5 l
 }
 static GLuint texGround(uint32_t base, int gk) {   // gk: 0 plain,1 grass,2 sand,3 snow,4 lava,5 road
   Canvas c(64); Rng r(5);
-  if (gk == 1) { static const uint32_t P[4] = {0x5d9c3a, 0x4f8a2f, 0x6fb044, 0x478326}; for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x += 4) c.rect(x, y, 4, 4, P[(int)(r() * 4)], 1); }
+  if (gk == 6) {   // sea: pixel water with white streaks
+    static const uint32_t W[4] = {0x1f6fb5, 0x2a7dc4, 0x19609f, 0x2473bb}; for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x += 4) c.rect(x, y, 4, 4, W[(int)(r() * 4)], 1);
+    for (int i = 0; i < 22; i++) c.rect(((int)(r() * 14)) * 4, ((int)(r() * 16)) * 4, 8 + ((int)(r() * 2)) * 4, 2, 0xffffff, .4f);
+  } else if (gk == 1) { static const uint32_t P[4] = {0x5d9c3a, 0x4f8a2f, 0x6fb044, 0x478326}; for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x += 4) c.rect(x, y, 4, 4, P[(int)(r() * 4)], 1); }
   else if (gk == 5) {
     c.rect(0, 0, 64, 64, base, 1);
     for (int i = 0; i < 400; i++) { bool a = r() < .5f; int x = (int)(r() * 64), y = (int)(r() * 64); c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .25f : .05f); }

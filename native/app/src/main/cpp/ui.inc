@@ -31,6 +31,7 @@ static Rect rModePrev() { return {5 * U, 52 * U, 8 * U, 8 * U}; }
 static Rect rModeNext() { return {41 * U, 52 * U, 8 * U, 8 * U}; }
 static Rect rBoost() { return {SW - 25 * U, SH - 26 * U, 21 * U, 21 * U}; }
 static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U + 4 * U}; }
+static Rect rFire() { return {SW - 47 * U, SH - 38 * U, 17 * U, 17 * U}; }
 static Rect rSpecial() { return {SW - 25 * U, SH - 50 * U, 17 * U, 17 * U}; }
 static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
 static Rect rLeverHit() { return {SW - 10 * U, 19 * U, 10 * U, 48 * U}; }
@@ -68,7 +69,7 @@ static void setMap(int i) {
 }
 static void setMode(int i) { SAVE.mode = (i + MODES_N) % MODES_N; saveGame(); }
 static void openHangar() {
-  ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 60, 0); shipScale = .95f; shipVisible = true; shipPitch = .15f; shipYaw = 0; shipBodyRoll = 0;
+  ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 60, 0); shipScale = .95f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
 }
 static void closeHangar() { applyLookNow(SAVE.rocket); shipVisible = false; shipScale = SHIP_S; shipBodyRoll = 0; S.state = 0; ensurePreview(); }
 static void openSettings() { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; initRows(); S.state = settingsFromPlay ? 1 : 4; if (!settingsFromPlay) S.pause = false; }
@@ -97,7 +98,10 @@ static void drawHud() {
   float pw = 3.2f * U, px0 = SW / 2 - (R.hull * (pw + U)) / 2; for (int i = 0; i < R.hull; i++) { Rect r{px0 + i * (pw + U), 3 * U, pw, pw}; chunkBox(r, i < S.hull ? C_ROCKET : C_CONC, i < S.hull ? 1.f : .5f, 0x000000, 1, false); }
   drawText(tl.c_str(), SW - 4 * U, 3 * U, 4.5f * U, rgba(C_HUD, 1), 2); drawText(lb.c_str(), SW - 4 * U, 8.5f * U, 2.2f * U, rgba(C_AMBER, 1), 2);
   if (S.comboT > 0 && S.combo > 1) drawText(("COMBO x" + std::to_string(S.combo)).c_str(), SW / 2, 9.5f * U, 3 * U, rgba(C_AMBER, 1), 1);
-  char ro[96]; std::snprintf(ro, 96, "ALT %03d  SPD %03d", (int)std::lround(shipPos.y), (int)std::lround(vel.len())); drawText(ro, 4 * U, 13 * U, 2 * U, rgba(C_HAZE, 1));
+  char ro[96]; std::snprintf(ro, 96, "ALT %03d  SPD %03d", (int)std::lround(focusPos().y), (int)std::lround(ms.on ? ms.speed : vel.len())); drawText(ro, 4 * U, 13 * U, 2 * U, rgba(C_HAZE, 1));
+  if (ms.on) {   // missile view: crosshair + fuel bar
+    float cx = SW / 2.f, cy = SH / 2.f, a = 2 * U; fillRect(cx - a, cy - .15f * U, a * .8f, .3f * U, rgba(C_AMBER, 1)); fillRect(cx + a * .2f, cy - .15f * U, a * .8f, .3f * U, rgba(C_AMBER, 1)); fillRect(cx - .15f * U, cy - a, .3f * U, a * .8f, rgba(C_AMBER, 1)); fillRect(cx - .15f * U, cy + a * .2f, .3f * U, a * .8f, rgba(C_AMBER, 1));
+    drawText("MISSILE", SW / 2.f, 15 * U, 2.4f * U, rgba(C_ROCKET, 1), 1); Rect fb{SW / 2.f - 12 * U, 19 * U, 24 * U, 1.6f * U}; chunkBox(fb, C_INK, .6f, C_HUD, .6f, false); fillRect(fb.x + .4f * U, fb.y + .4f * U, (fb.w - .8f * U) * clampf(ms.life / MSL_LIFE, 0, 1), fb.h - .8f * U, rgba(C_AMBER, 1)); }
   if (SAVE.set.fps) { std::snprintf(ro, 96, "%d FPS  %d DC", (int)S.fps, drawCalls); drawText(ro, 4 * U, 16.5f * U, 2 * U, rgba(C_HAZE, 1)); }
   { Rect g = rGear(); chunkBox(g, C_INK, .5f, C_HAZE, .6f); drawText("II", g.x + g.w / 2, g.y + g.h / 2 - U * 1.2f, 2.4f * U, rgba(C_HUD, 1), 1); }
   if (S.warn) drawText("LEAVING AREA - TURN BACK", SW / 2, 22 * U, 3 * U, rgba(C_ROCKET, 1), 1);
@@ -108,7 +112,8 @@ static void drawHud() {
   auto fillBtn = [&](Rect r, const char* lbl, float fill, uint32_t col, bool down) {
     chunkBox(r, C_INK, .6f, down ? C_AMBER : C_HUD, .85f); float hh = (r.h - 1.6f * U) * clampf(fill, 0, 1); fillRect(r.x + .8f * U, r.y + r.h - .8f * U - hh, r.w - 1.6f * U, hh, rgba(col, .6f));
     drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
-  fillBtn(rBoost(), "BOOST", S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "DODGE", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
+  fillBtn(rBoost(), ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
+  fillBtn(rFire(), ms.on ? "BOOM" : "FIRE", ms.on ? 1.f : 1 - fireCd / MSL_CD, C_AMBER, ms.on || fireCd > 0);
   if (R.special) fillBtn(rSpecial(), R.sname, R.cd > 0 ? 1 - S.spCd / R.cd : 1, C_AMBER, S.spCd > 0);
   if (SAVE.set.ctrl == 4) {   // throttle lever (free flight)
     Rect l = rLever(); chunkBox(l, C_INK, .6f, leverId >= 0 ? C_AMBER : C_HUD, .85f); float inner = l.h - 1.6f * U, hh = inner * S.throttle;
@@ -123,8 +128,8 @@ static void drawHud() {
   // target marker
   Target* best = nullptr; float bd = 1e9f; V3 bpos;
   if (S.state == 1) {
-    if (S.mode == MD_RACE) { if (S.ringI < (int)raceRings.size()) { bpos = raceRings[S.ringI].pos; bd = bpos.dist(shipPos); best = (Target*)1; } }
-    else if (S.mode != MD_FREE) for (Target* t : targets) { if (!t->alive || t->deco) continue; float d = t->center.dist(shipPos); if (d < bd) { bd = d; best = t; bpos = t->center; } }
+    if (S.mode == MD_RACE) { if (S.ringI < (int)raceRings.size()) { bpos = raceRings[S.ringI].pos; bd = bpos.dist(focusPos()); best = (Target*)1; } }
+    else if (S.mode != MD_FREE) for (Target* t : targets) { if (!t->alive || t->deco) continue; float d = t->center.dist(focusPos()); if (d < bd) { bd = d; best = t; bpos = t->center; } }
   }
   if (best) {
     bool behind; V3 n = projectPt(bpos, behind); float x = n.x, y = n.y;
@@ -146,7 +151,7 @@ static void drawMenu() {
   drawText(D.name, cx, 52.5f * U, 2.4f * U, rgba(C_HUD, 1), 1); drawText(D.sub, cx, 57.5f * U, 1.6f * U, rgba(C_AMBER, 1), 1);
   drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4 * U); drawBtn(rHangar(), "HANGAR", C_CONC); drawBtn(rSettingsB(), "SETTINGS", C_CONC);
   chunkBox({5 * U, 30 * U, 14 * U, 6 * U}, C_INK, .6f, C_AMBER, .9f, false); drawText((std::to_string(SAVE.coins) + " C").c_str(), 12 * U, 31.6f * U, 2.8f * U, rgba(C_AMBER, 1), 1);
-  drawText((std::string("ROCKET ") + cur().name).c_str(), 22 * U, 32 * U, 2 * U, rgba(C_HAZE, 1));
+  drawText((std::string("PLANE ") + cur().name).c_str(), 22 * U, 32 * U, 2 * U, rgba(C_HAZE, 1));
 }
 static void drawDead() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
@@ -161,6 +166,13 @@ static void drawDead() {
     if (S.mode == MD_HOUSES) line(("HOUSES " + std::to_string(S.kills)).c_str()); else if (S.mode == MD_ENDLESS) line(("KILLS " + std::to_string(S.kills)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
   drawBtn(rRetry(), "RETRY", C_ROCKET, false, 4 * U); drawBtn(rToMenu(), "MENU", C_CONC);
 }
+static void drawPlaneIcon(float cx, float ty, float px, uint32_t body, uint32_t acc) {   // top view of the plane from rects, nose up
+  fillRect(cx - .4f * px, ty, .8f * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - .7f * px, ty + 1.5f * px, 1.4f * px, 6.5f * px, rgba(body, 1));
+  fillRect(cx - .35f * px, ty + 2.4f * px, .7f * px, 1.6f * px, rgba(0x58b8ff, 1)); fillRect(cx - 4 * px, ty + 4 * px, 8 * px, 1.3f * px, rgba(body, 1));
+  fillRect(cx - 4 * px, ty + 4 * px, px, 1.3f * px, rgba(acc, 1)); fillRect(cx + 3 * px, ty + 4 * px, px, 1.3f * px, rgba(acc, 1));
+  fillRect(cx - 2 * px, ty + 7.2f * px, 4 * px, .9f * px, rgba(body, 1)); fillRect(cx - .25f * px, ty + 6.4f * px, .5f * px, 1.6f * px, rgba(acc, 1));
+  fillRect(cx - .4f * px, ty + 8.2f * px, .8f * px, 1.4f * px, rgba(0xff9620, 1));
+}
 static void drawHangar() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
   drawText("HANGAR", 4 * U, 4 * U, 4.2f * U, rgba(C_HUD, 1)); drawText((std::to_string(SAVE.coins) + " C").c_str(), 4 * U, 11 * U, 2.8f * U, rgba(C_AMBER, 1));
@@ -172,13 +184,11 @@ static void drawHangar() {
   { drawText("SIZE", 4 * U, SH - 41.5f * U, 1.8f * U, rgba(C_HAZE, 1)); drawBtn(rSizeM(), "-", C_CONC, SAVE.size <= 50); drawBtn(rSizeP(), "+", C_CONC, SAVE.size >= 200);
     drawText((std::to_string(SAVE.size) + "%").c_str(), 19.5f * U, SH - 34 * U, 2.6f * U, rgba(C_AMBER, 1), 1);
     float px = U * 1.5f * SAVE.size / 100.f, cx = SW * .64f, ty = SH * .46f - 5 * px; uint32_t body = RK[S.hSel].body, acc = RK[S.hSel].acc;   // size preview (same rocket icon, scaled)
-    fillRect(cx - px, ty, 2 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 1.5f * px, 3 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 3 * px, 3 * px, 4 * px, rgba(body, 1)); fillRect(cx - px * .6f, ty + 4 * px, 1.2f * px, 1.5f * px, rgba(0x28405a, 1));
-    fillRect(cx - 2.5f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx + 1.3f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx - px, ty + 7 * px, 2 * px, 1.5f * px, rgba(0x2a2d31, 1)); fillRect(cx - .6f * px, ty + 8.5f * px, 1.2f * px, 1.6f * px, rgba(0xff9620, 1)); }
+    drawPlaneIcon(cx, ty, px, body, acc); }
   for (int i = 0; i < RK_N; i++) { Rect r = rCard(i); bool sel = i == S.hSel; chunkBox(r, sel ? 0x3c2800 : C_INK, sel ? .85f : .8f, sel ? C_AMBER : C_HUD, sel ? 1.f : .3f);
     // icon: little rocket from rects
     float cx = r.x + r.w / 2, ty = r.y + 2 * U, px = U * .55f; uint32_t body = RK[i].body, acc = RK[i].acc;
-    fillRect(cx - px, ty, 2 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 1.5f * px, 3 * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - 1.5f * px, ty + 3 * px, 3 * px, 4 * px, rgba(body, 1)); fillRect(cx - px * .6f, ty + 4 * px, 1.2f * px, 1.5f * px, rgba(0x28405a, 1));
-    fillRect(cx - 2.5f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx + 1.3f * px, ty + 5.5f * px, 1.2f * px, 3 * px, rgba(acc, 1)); fillRect(cx - px, ty + 7 * px, 2 * px, 1.5f * px, rgba(0x2a2d31, 1)); fillRect(cx - .6f * px, ty + 8.5f * px, 1.2f * px, 1.6f * px, rgba(0xff9620, 1));
+    drawPlaneIcon(cx, ty, px, body, acc);
     drawText(RK[i].name, cx, r.y + 12.5f * U, 1.7f * U, rgba(C_HUD, 1), 1);
     std::string sub = SAVE.rocket == i ? "EQUIPPED" : (SAVE.owned & (1u << i)) ? "OWNED" : std::to_string(RK[i].cost) + " C"; drawText(sub.c_str(), cx, r.y + 16 * U, 1.5f * U, rgba(C_AMBER, 1), 1); }
   std::string lbl; bool dim = false; if (SAVE.rocket == S.hSel) { lbl = "EQUIPPED"; dim = true; } else if (owned) lbl = "EQUIP"; else { lbl = "BUY " + std::to_string(R.cost); dim = SAVE.coins < R.cost; }
@@ -234,6 +244,7 @@ static void handleTouch(int action, int id, float x, float y) {
     if (inRect(rGear(), x, y)) { toggleSettings(true); return; }
     if (SAVE.set.ctrl == 4 && inRect(rLeverHit(), x, y) && leverId < 0) { leverId = id; Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); return; }
     if (inRect(rBoost(), x, y)) { btnBoost = true; boostId = id; return; }
+    if (inRect(rFire(), x, y)) { fireMissile(); return; }
     if (inRect(rDodge(), x, y)) { dodge(); return; }
     if (cur().special && inRect(rSpecial(), x, y)) { special(); return; }
     if (SAVE.set.cam == 4 && x > SW * .5f && y < SH * .6f && orbId < 0) { orbId = id; orbX = x; orbY = y; return; }

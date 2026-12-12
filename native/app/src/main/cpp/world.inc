@@ -11,9 +11,9 @@ static const Rocket RK[] = {
   {"lightspeed", "Lightspeed", "SPECIAL: 2.5 seconds at light speed. Phase through buildings, unhurt.", 1800, 0xeef6ff, 0x2aa8ff, 38, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1.5f, SP_WARP, "WARP", 15, false, {4, 4, 2}}};
 static const int RK_N = 7;
 
-enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE };
-enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD };
-enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER };
+enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND };
+enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD, GK_SEA };
+enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
@@ -24,8 +24,9 @@ static const MapDef MAPS[] = {
   {"Ember Foundry", "Slag · lava glow", MK_STD, {0x120404, 0x3a0e0a, 0xff6a1a, 0x4a1208, 0x1a0806}, 0x2a0f0a, .006f, 0xff8a60, 0x2a0e08, .9f, 0xff7a30, .8f, 0x2a1714, GK_LAVA, {0x4a3a36, 0x3a2a28, 0x5a3a30, 0x33292a}, 0x4f403b, 0x1a1110, 0xb04a1a, 0xff7a1a, 0x140a08, 0x6a2a1a, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
   {"Metropolis", "Skyscrapers · neon night", MK_METRO, {0x060a1c, 0x152a52, 0xe86a8a, 0x2a2040, 0x0a0d16}, 0x1a2038, .0048f, 0x9db8ff, 0x1a1c2a, .95f, 0xffb0a0, .7f, 0x1c1f26, GK_ROAD, {0x26364f, 0x1d2a40, 0x34425e, 0x2c3a54}, 0x4a5266, 0x12151c, 0x7a3050, 0xffe08a, 0x0c1220, 0x3a4a5a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
   {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x02070a, 0x0a2a30, 0x2fd0b0, 0x0b2024, 0x04090b}, 0x0a2a30, .0062f, 0x6fd0c0, 0x0a1a1c, 1.f, 0xa0fff0, .7f, 0x0c1416, GK_NONE, {0x2a4a4e, 0x1f3a40, 0x35585c, 0x28464a}, 0x3a5258, 0x0f1a1d, 0xe05a1a, 0x30ffd0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
-  {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x120006, 0x3a0a1c, 0xff2a4a, 0x2a0612, 0x0c0206}, 0x2a0a16, .0068f, 0xff8aa0, 0x1a0610, 1.f, 0xff6a7a, .75f, 0x120408, GK_NONE, {0x4a1e2c, 0x3a1622, 0x5a2a38, 0x40202c}, 0x5a3a44, 0x1a0a10, 0xffb020, 0xff3a5a, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26}};
-static const int MAPS_N = 8;
+  {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x120006, 0x3a0a1c, 0xff2a4a, 0x2a0612, 0x0c0206}, 0x2a0a16, .0068f, 0xff8aa0, 0x1a0610, 1.f, 0xff6a7a, .75f, 0x120408, GK_NONE, {0x4a1e2c, 0x3a1622, 0x5a2a38, 0x40202c}, 0x5a3a44, 0x1a0a10, 0xffb020, 0xff3a5a, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
+  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x1f5fae, 0x6fb4ee, 0xdff1fb, 0xb9dcef, 0x2a74b8}, 0xbfe0f2, .003f, 0xffffff, 0x5a8ab0, 1.12f, 0xfff4d6, 1.05f, 0x1f6fb5, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
+static const int MAPS_N = 9;
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targets", false}, {"endless", "Endless", "Infinite map · survive", true}, {"free", "Free flight", "No goal · no damage", true},
   {"houses", "House strike", "90 s · hit the houses", true}, {"race", "Race", "10 rings · beat the clock", true}};
@@ -33,13 +34,13 @@ static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0; };
-struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0; int size = 100; int best[3] = {0, 0, 0}; float raceBest[8] = {0, 0, 0, 0, 0, 0, 0, 0}; Settings set; };
+struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set; };
 static Save SAVE; static std::string savePath;
 static void saveGame() {
   if (savePath.empty()) return;
   FILE* f = std::fopen(savePath.c_str(), "w"); if (!f) return;
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
-  std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 8; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
+  std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps);
   std::fclose(f);
 }
@@ -54,7 +55,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "mode")) std::fscanf(f, "%d", &SAVE.mode);
     else if (!std::strcmp(k, "best")) std::fscanf(f, "%d %d %d", &SAVE.best[0], &SAVE.best[1], &SAVE.best[2]);
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
-    else if (!std::strcmp(k, "race")) for (int i = 0; i < 8; i++) std::fscanf(f, "%f", &SAVE.raceBest[i]);
+    else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
@@ -71,7 +72,7 @@ static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CE
 static const float CSIZE = CELL * WK * CHK;
 
 // ---- materials per generation key
-enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_N };
+enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_N };
 static Mat matK[K_N], matHaz, matTower, matHouseT, matRoofT, matGround, matCityTint[5];
 static GLuint texWallT[4] = {0, 0, 0, 0}, texConcT = 0, texHazT = 0, texGroundT = 0, texDarkT = 0, texRustT = 0; static int curMapIdx = -1;
 static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt = false;
@@ -85,7 +86,7 @@ struct Target {
   bool alive = true, tank = false, house = false, deco = false, visible = true, hasB0 = false, isCity = false, lo = false;
   float cT = -1, dust = 0, tilt = 0, h = 0, w = 0, d = 0, hf = 1, tiltNow = 0, smolder = 0, sm = 0, hitCd = 0, cy0 = 0;
   int hp = 0, maxHp = 0, ty = 0;
-  AABB b{}, b0{}; V3 center;
+  AABB b{}, b0{}; V3 center; std::string nm;   // nm: 'Ship' / 'Plane' / 'Car' for toasts
   // tank
   bool axisX = false; float lane = 0, a = 0, b2 = 0, u = 0, sp = 10, ph = 0, puff = 0; int dir = 1; float turAng = 0;
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
@@ -265,6 +266,7 @@ static void applyMap(int mi) {
     for (int i = 0; i < 4; i++) { texWallT[i] = texWall(M.walls[i], 11 + i * 13, M.lit, M.wdark); matK[K_W0 + i].tex = texWallT[i]; }
     texConcT = texConc(M.conc); matK[K_CONC].tex = texConcT; matK[K_DARK].tint = rgbV(M.dark); matK[K_RUST].tint = rgbV(M.rust);
   }
+  matK[K_VC].vc = true;
   matK[K_TLEAF].tint = rgbV(0x4f9a3c); matK[K_TTRUNK].tint = rgbV(0x7a5230);
   matK[K_RMARK].tint = rgbV(0xece2b0); matK[K_RMARK].emis = rgbV(0x22200e); matK[K_ROOFC].tint = rgbV(0x5a5d62);
   matHaz = Mat(); matHaz.tex = texHazT; matHaz.emis = rgbV(0x3a2200);
@@ -332,24 +334,25 @@ struct Gen {
     int n = 3 + (int)(rnd() * 3); float lh = 9;
     for (int i = 0; i < n; i++) { float f = 1 - i * .7f / n, a = rnd(), b = rnd(); add(i < n - 1 ? K_W1 : K_W0, w * f, lh, d * f, cx + (a - .5f) * 4, lh * i + lh / 2, cz + (b - .5f) * 4); }
   }
-  void placeTree(float tx, float tz, float sc, float rot, int tree) {
+  void placeTree(float tx, float tz, float sc, float rot, int tree, float yo = 0) {
     float c = std::cos(rot), s = std::sin(rot), x0 = 1e9f, x1 = -1e9f, y1 = 0, z0 = 1e9f, z1 = -1e9f;
     for (int pi = treePartStart[tree]; pi < treePartStart[tree + 1]; pi++) {
       const TreePart& tp = TREE_PARTS[pi]; std::vector<Vert>& o = batch(tp.cls == 0 ? K_TLEAF : K_TTRUNK);
       std::vector<V3> pos(tp.nv), nr(tp.nv);
       for (int v = 0; v < tp.nv; v++) {
-        float x = tp.p[v * 3] * sc, y = tp.p[v * 3 + 1] * sc, z = tp.p[v * 3 + 2] * sc; float X = tx + x * c - z * s, Z = tz + x * s + z * c;
+        float x = tp.p[v * 3] * sc, y = tp.p[v * 3 + 1] * sc + yo, z = tp.p[v * 3 + 2] * sc; float X = tx + x * c - z * s, Z = tz + x * s + z * c;
         pos[v] = V3(X, y, Z); float nx = treeNrm[pi][v * 3], nz = treeNrm[pi][v * 3 + 2]; nr[v] = V3(nx * c - nz * s, treeNrm[pi][v * 3 + 1], nx * s + nz * c);
         x0 = std::min(x0, X); x1 = std::max(x1, X); z0 = std::min(z0, Z); z1 = std::max(z1, Z); y1 = std::max(y1, y);
       }
       for (int i = 0; i < tp.ni; i++) { int ix = tp.i[i]; o.push_back({pos[ix].x, pos[ix].y, pos[ix].z, nr[ix].x, nr[ix].y, nr[ix].z, 0, 0, 255, 255, 255, 255}); }
     }
-    if (x1 > x0) { float mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, hw = (x1 - x0) * .3f, hd = (z1 - z0) * .3f; ob.push_back({mx - hw, mx + hw, 0, y1, mz - hd, mz + hd}); }
+    if (x1 > x0) { float mx = (x0 + x1) / 2, mz = (z0 + z1) / 2, hw = (x1 - x0) * .3f, hd = (z1 - z0) * .3f; ob.push_back({mx - hw, mx + hw, yo, y1, mz - hd, mz + hd}); }
   }
   void treeCluster(float cx, float cz, int n) {
     for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), sc = 16 * (.8f + rnd() * .6f), rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * 64, cz + (b - .5f) * 64, sc, rot, key); }
   }
   void scatter(float cx, float cz) { treeCluster(cx, cz, 1 + (int)(rnd() * 2)); }
+  void trees(float cx, float cz, int n, float sp, float sm, float yo) { for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), s = 16 * (.8f + rnd() * .6f) * sm, rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * sp, cz + (b - .5f) * sp, s, rot, key, yo); } }
   void forest(float cx, float cz) {
     if (blocky) { treeCluster(cx, cz, 3 + (int)(rnd() * 4)); return; }
     int n = 3 + (int)(rnd() * 3);
@@ -504,6 +507,170 @@ static void genCell(Gen& G, const MapDef& M, float cx, float cz, Rng& rnd, int s
   }
 }
 
+// ---- Sea Island map: terraced island in open water with a city, forest, hills, airfield, harbour, cars, planes and ships.
+// Everything below is authored in final world units; the builders divide by WK because meshes are drawn with a WK scale.
+struct VC {   // vertex-coloured box / cylinder builder
+  Gen* G; Rng& rnd; std::vector<Vert> local; bool own;
+  VC(Gen* g, Rng& r, bool o) : G(g), rnd(r), own(o) {}
+  std::vector<Vert>& dst() { return own ? local : G->batch(K_VC); }
+  uint32_t jit(uint32_t c, float j) {
+    if (j <= 0) return c; float k = 1 + (rnd() - .5f) * j; auto ch = [&](int s) { return (uint32_t)clampf(((c >> s) & 255) * k, 0, 255); };
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  }
+  VC& box(float w, float h, float d, float x, float y, float z, uint32_t col, float j = 0, float ry = 0) {
+    col = jit(col, j); float cs = std::cos(ry), sn = std::sin(ry), k = 1 / WK;
+    auto P = [&](float sx, float sy, float sz) { float lx = sx * w / 2, lz = sz * d / 2; return V3((x + lx * cs + lz * sn) * k, (y + sy * h / 2) * k, (z - lx * sn + lz * cs) * k); };
+    V3 a = P(-1, -1, -1), b = P(1, -1, -1), c = P(1, 1, -1), dd = P(-1, 1, -1), e = P(-1, -1, 1), f = P(1, -1, 1), g = P(1, 1, 1), hh = P(-1, 1, 1);
+    std::vector<Vert>& o = dst(); auto q = [&](V3 p0, V3 p1, V3 p2, V3 p3) { pushTri(o, p0, p1, p2, col); pushTri(o, p0, p2, p3, col); };
+    q(e, f, g, hh); q(b, a, dd, c); q(f, b, c, g); q(a, e, hh, dd); q(hh, g, c, dd); q(a, b, f, e); return *this;
+  }
+  VC& cyl(float rt, float rb, float h, int seg, float x, float y, float z, uint32_t col, float rx = 0, float rz = 0, float sx = 1, float sz = 1) {
+    M4 xf = mul(mScale(1 / WK, 1 / WK, 1 / WK), mul(mTrans(x, y, z), mul(mRotZ(rz), mul(mRotX(rx), mScale(sx, 1, sz)))));
+    emitCyl(dst(), rb, rt, h, seg, col, true, xf); return *this;
+  }
+};
+struct Hill { float x, z, r, h; };
+struct Isl { float cx, cz, R, p[3]; std::vector<Hill> hills; };
+static const float ISL_CELL = 24, ISL_GRASS = 1.2f, ISL_BEACH = .8f;
+static const Hill ISL_HILLS[3] = {{-170, -110, 150, 60}, {-60, -240, 105, 46}, {-260, 30, 95, 32}};
+static float coastR(const Isl& s, float ang) { return s.R * (1 + .09f * std::sin(3 * ang + s.p[0]) + .06f * std::sin(5 * ang + s.p[1]) + .03f * std::sin(9 * ang + s.p[2])); }
+static bool onLand(const Isl& s, float x, float z, float margin) { float dx = x - s.cx, dz = z - s.cz; return std::hypot(dx, dz) < coastR(s, std::atan2(dz, dx)) - margin; }
+static int hillLevel(const Isl& s, float x, float z) {
+  int best = 0; for (const Hill& h : s.hills) { float t = 1 - std::hypot(x - h.x, z - h.z) / h.r; if (t > 0) { int v = (int)std::floor(h.h * t / 14); if (v > best) best = v; } } return best;
+}
+static void obFinal(Gen& G, float x0, float x1, float y0, float y1, float z0, float z1) { G.ob.push_back({x0 / WK, x1 / WK, y0 / WK, y1 / WK, z0 / WK, z1 / WK}); }
+static void islandTerrain(Gen& G, Rng& rnd, const Isl& isl) {
+  VC b(&G, rnd, false); int n = (int)std::ceil(isl.R * 1.25f / ISL_CELL); float cs = ISL_CELL;
+  for (int j = -n; j <= n; j++) {
+    int runStart = -99999, runLvl = 0;
+    auto flushRun = [&](int i1) { if (runStart != -99999) { obFinal(G, runStart * cs - cs / 2 + isl.cx, i1 * cs - cs / 2 + isl.cx, 0, runLvl * 14.f, j * cs - cs / 2 + isl.cz, j * cs + cs / 2 + isl.cz); runStart = -99999; } };
+    for (int i = -n; i <= n; i++) {
+      float x = i * cs + isl.cx, z = j * cs + isl.cz, dx = x - isl.cx, dz = z - isl.cz, d = std::hypot(dx, dz), rc = coastR(isl, std::atan2(dz, dx)); int lvl = 0;
+      if (d < rc - cs * .5f) {
+        lvl = hillLevel(isl, x, z); bool beach = d > rc - cs * 1.6f && lvl == 0;
+        if (lvl > 0) { float top = lvl * 14.f;
+          b.box(cs, top + 3, cs, x, (top - 3) / 2, z, lvl >= 2 ? 0x7b756c : 0x6f6a60, .12f);
+          b.box(cs + .2f, 1.2f, cs + .2f, x, top - .6f, z, lvl >= 4 ? 0xeef2f5 : lvl >= 3 ? 0x9a948a : lvl == 2 ? 0x5a9a3a : 0x4f9a3c, .16f);
+        } else b.box(cs, (beach ? ISL_BEACH : ISL_GRASS) + 3, cs, x, ((beach ? ISL_BEACH : ISL_GRASS) - 3) / 2, z, beach ? 0xe0cc8e : (((i + j) & 1) ? 0x4f9a3c : 0x58a443), .14f);
+      } else if (d < rc + cs * 1.3f) b.box(cs, 3.1f, cs, x, -1.4f, z, 0x4fc3cf, .1f);
+      if (lvl > 0) { if (runStart == -99999 || runLvl != lvl) { flushRun(i); runStart = i; runLvl = lvl; } } else flushRun(i);
+    }
+    flushRun(n + 1);
+  }
+}
+static const uint32_t CAR_COLS[7] = {0xd9402e, 0x2f6fd0, 0xe8e8e8, 0x2a2a2e, 0xf0c030, 0x3aa05a, 0x8a8f96};
+static std::vector<Vert> carMesh(Rng& rnd) {
+  VC b(nullptr, rnd, true); uint32_t c = CAR_COLS[(int)(rnd() * 7)];
+  b.box(2.6f, 1.1f, 5.6f, 0, 1.1f, 0, c).box(2.3f, 1, 3, 0, 2.1f, -.3f, c).box(2.1f, .7f, 2.6f, 0, 2.15f, -.3f, 0x9fd0ee);
+  for (float sx : {-1.3f, 1.3f}) for (float sz : {-1.8f, 1.8f}) b.box(.5f, 1, 1, sx, .5f, sz, 0x16171a);
+  return b.local;
+}
+static std::vector<Vert> planeMeshV(Rng& rnd, int kind) {
+  VC b(nullptr, rnd, true); static const uint32_t BD[4] = {0xf2f4f6, 0xd9402e, 0x2f6fd0, 0xf0c030}, AC[4] = {0xd9402e, 0xf2f4f6, 0xf2f4f6, 0x2a2a2e}; uint32_t body = BD[kind % 4], acc = AC[kind % 4];
+  b.box(3.4f, 3.4f, 20, 0, 3.3f, 0, body).cyl(0, 1.7f, 4, 6, 0, 3.3f, 12, body, PI_ / 2).box(30, .6f, 5.6f, 0, 3, 1.5f, acc).box(11, .5f, 3, 0, 3.6f, -8.6f, acc)
+   .box(.6f, 4.6f, 3.6f, 0, 5.7f, -8.4f, acc).box(3.4f, .4f, 3, 0, 4.9f, 2, 0x9fd0ee).box(.5f, 5, .5f, 0, 3.3f, 14.3f, 0x2a2a2e).box(.5f, .5f, 5, 0, 3.3f, 14.3f, 0x2a2a2e);
+  for (float sx : {-3.f, 3.f}) b.box(.7f, 2, .7f, sx, 1, 1, 0x16171a);
+  return b.local;
+}
+static std::vector<Vert> shipMeshV(Rng& rnd, int kind) {
+  VC b(nullptr, rnd, true);
+  if (kind == 0) {   // cargo ship with containers
+    b.box(18, 7, 64, 0, .5f, 0, 0x33383f).box(18.4f, 2, 64.4f, 0, 3.6f, 0, 0xb0302a).cyl(10.4f, 10.4f, 7, 3, 0, .5f, 34, 0x33383f, 0, 0, 1, 1.2f).box(18, .5f, 64, 0, 4.8f, 0, 0x8a8f96);
+    b.box(16, 13, 8, 0, 11, -24, 0xeef0f2).box(14, 2, 8.2f, 0, 13, -24, 0x2a3a4a).box(4, 5, 4, 0, 19, -24, 0xd9402e);
+    static const uint32_t CC[6] = {0xd9402e, 0x2f6fd0, 0xf0c030, 0x3aa05a, 0xe8e8e8, 0xd9782e};
+    for (int r = 0; r < 4; r++) for (int c = 0; c < 2; c++) for (int l = 0; l < (r < 2 ? 2 : 1); l++) b.box(7, 4, 12, (c - .5f) * 8, 8 + l * 4.1f, -8 + r * 13.f, CC[(int)(rnd() * 6)], .08f);
+  } else if (kind == 1) {   // tanker
+    b.box(16, 6, 78, 0, .2f, 0, 0x2a2f36).box(16.4f, 2, 78.4f, 0, 3.1f, 0, 0x3a5a8a).cyl(9.2f, 9.2f, 6, 3, 0, .2f, 38, 0x2a2f36, 0, 0, 1, 1.2f).box(15, .8f, 76, 0, 4.1f, 0, 0x6a6f76);
+    b.box(14, 12, 9, 0, 10, -32, 0xeef0f2).box(12, 2, 9.2f, 0, 12, -32, 0x2a3a4a).cyl(1.4f, 1.4f, 6, 6, 0, 18, -34, 0x2a2f36);
+    for (int k = 0; k < 6; k++) b.cyl(3.2f, 3.2f, 3, 10, 0, 6.3f, -20.f + k * 10, 0xc9ced4);
+    b.box(1, 1, 60, 0, 6, 2, 0xd9402e);
+  } else {   // warship
+    b.box(14, 6.5f, 70, 0, .6f, 0, 0x6b747d).cyl(8.1f, 8.1f, 6.5f, 3, 0, .6f, 36, 0x6b747d, 0, 0, 1, 1.3f).box(14.4f, 1.4f, 70.4f, 0, 3.9f, 0, 0x4a525a);
+    b.box(10, 8, 18, 0, 8.5f, -8, 0x7e8892).box(8, 5, 10, 0, 14, -8, 0x6b747d).box(9, 1.2f, 10, 0, 16.9f, -8, 0x2a3a4a).box(.8f, 10, .8f, 0, 22, -8, 0x3a4046).box(7, .6f, .6f, 0, 24, -8, 0x3a4046);
+    for (float z : {22.f, -26.f}) { b.cyl(3.2f, 3.2f, 3.2f, 10, 0, 6.6f, z, 0x59626b); b.cyl(.55f, .55f, 9, 6, 0, 7.2f, z + (z > 0 ? 5.f : -5.f), 0x2a2f36, PI_ / 2); }
+    b.box(3, 3, 5, 0, 10.5f, 8, 0x59626b).box(.4f, .4f, 7, 0, 12.5f, 8, 0x2a2f36);
+  }
+  return b.local;
+}
+struct Dim { float w, d, h; };
+static const Dim SHIP_DIM[3] = {{18, 64, 22}, {16, 78, 20}, {14, 70, 25}};
+// a destructible prop in final units (the generator's WK scaling is applied by Gen::flush)
+static Target* propTarget(Gen& G, Rng& rnd, const std::vector<Vert>& mesh, float x, float z, float ry, Dim dm, int hp, const char* nm, bool mission, bool beacon, float y) {
+  Target* t = G.newTarget(x / WK, z / WK); t->nm = nm; t->deco = !mission; t->tilt = (rnd() - .5f) * 2;
+  Part m; m.own = makeMesh(mesh); m.owns = true; m.mat = Mat(); m.mat.vc = true; m.local = mul(mTrans(0, y / WK, 0), mRotY(ry)); t->parts.push_back(m);
+  float c = std::fabs(std::cos(ry)), s = std::fabs(std::sin(ry)), hw = (dm.w * c + dm.d * s) * .45f, hd = (dm.w * s + dm.d * c) * .45f;
+  t->h = dm.h / WK; t->w = dm.w / WK; t->d = dm.d / WK; t->hp = t->maxHp = hp;
+  t->b = {(x - hw) / WK, (x + hw) / WK, y / WK, (y + dm.h) / WK, (z - hd) / WK, (z + hd) / WK}; t->center = V3(x / WK, (y + dm.h * .55f) / WK, z / WK);
+  if (beacon) G.addBeaconRing(t, dm.w / WK, dm.d / WK, (y + dm.h) / WK, false);
+  return t;
+}
+static void islandLayout(Gen& G, Rng& rnd, const Isl& isl) {
+  G.setCell(0); islandTerrain(G, rnd, isl);
+  auto u = [](float v) { return v / WK; }; VC b(&G, rnd, false);
+  static const float CITY[6][2] = {{60, -170}, {160, -170}, {60, -70}, {160, -70}, {110, 30}, {-10, -120}};
+  auto rd = [&](float x, float z, float w, float d, float ry) { b.box(w, .5f, d, x, ISL_GRASS, z, 0x3a3d42, .06f, ry); };
+  auto dash = [&](float x0, float z0, float x1, float z1, int n) { float ry = std::atan2(-(z1 - z0), x1 - x0); for (int k = 0; k < n; k++) { float t = (k + .5f) / n; b.box(7, .15f, .9f, x0 + (x1 - x0) * t, ISL_GRASS + .28f, z0 + (z1 - z0) * t, 0xe8e2c0, 0, ry); } };
+  rd(110, -70, 18, 260, 0); rd(110, -120, 240, 18, 0); rd(110, -20, 240, 18, 0); rd(110, 60, 18, 100, 0);
+  dash(110, -200, 110, 70, 15); dash(-10, -120, 230, -120, 15); dash(-10, -20, 230, -20, 15);
+  for (int i = 0; i < 6; i++) { bool mis = i == 2 || i == 1; G.city(u(CITY[i][0]), u(CITY[i][1]), mis, mis); }
+  for (int k = 0; k < 14; k++) {   // cars on the city roads
+    bool vert = k % 2 == 0; float t = rnd(), x = vert ? 110 + (rnd() < .5f ? -4.f : 4.f) : -10 + t * 240, z = vert ? -200 + t * 270 : (rnd() < .5f ? -120.f : -20.f) + (rnd() < .5f ? -4.f : 4.f);
+    propTarget(G, rnd, carMesh(rnd), x, z, vert ? 0.f : PI_ / 2, {6, 9, 6}, 1, "Car", false, false, 1.45f);
+  }
+  rd(105, 150, 260, 34, 0); dash(-10, 150, 220, 150, 12);   // airfield
+  G.bigHouse(u(200), u(100), false); G.bigHouse(u(140), u(100), false);
+  static const float PX[4] = {-5, 45, 95, 150};
+  for (int i = 0; i < 4; i++) { bool pm = i == 1 || i == 3; propTarget(G, rnd, planeMeshV(rnd, i), PX[i], 112, (rnd() - .5f) * .3f, {30, 20, 8}, 2, "Plane", pm, pm, ISL_GRASS); }
+  for (int k = 0; k < 3; k++) propTarget(G, rnd, planeMeshV(rnd, k + 1), 20.f + k * 70, 190, PI_ + (rnd() - .5f) * .3f, {30, 20, 8}, 2, "Plane", false, false, ISL_GRASS);
+  { float rc = coastR(isl, PI_ / 2), px = isl.cx, pz0 = isl.cz + rc - 46, pl = 130;   // harbour: pier running out to sea on the south coast
+    b.box(16, 2, pl, px, 1.2f, pz0 + pl / 2, 0x8a6a44, .1f);
+    for (int k = 0; k < 7; k++) for (float sx : {-7.f, 7.f}) b.box(1.4f, 5, 1.4f, px + sx, -1, pz0 + 8 + k * 19.f, 0x5a4228);
+    b.box(30, .5f, 22, px, ISL_GRASS, pz0 - 12, 0x6a6d72, .06f);
+    float dockZ = pz0 + pl * .55f;
+    propTarget(G, rnd, shipMeshV(rnd, 0), px - 26, dockZ, 0, SHIP_DIM[0], 2, "Ship", false, false, 0);
+    propTarget(G, rnd, shipMeshV(rnd, 2), px + 26, dockZ + 10, 0, SHIP_DIM[2], 2, "Ship", false, false, 0); }
+  { float lr = coastR(isl, 2.5f), lx = isl.cx + std::cos(2.5f) * (lr - 34), lz = isl.cz + std::sin(2.5f) * (lr - 34);   // lighthouse
+    b.cyl(7, 10, 46, 10, lx, 24, lz, 0xeeeeee).cyl(8, 8, 4, 10, lx, 48, lz, 0xd9402e).box(10, 8, 10, lx, 53, lz, 0xffe9a0).cyl(0, 8, 6, 10, lx, 60, lz, 0xd9402e);
+    obFinal(G, lx - 9, lx + 9, 0, 62, lz - 9, lz + 9); }
+  const float gy = ISL_GRASS / WK;
+  for (int k = 0; k < 95; k++) { float a = rnd() * 6.283f, r = std::sqrt(rnd()) * 140, x = -150 + std::cos(a) * r, z = 110 + std::sin(a) * r * .9f; if (onLand(isl, x, z, 60) && hillLevel(isl, x, z) == 0) G.trees(u(x), u(z), 1, 0, 1, gy); }
+  for (int k = 0; k < 45; k++) { float x = isl.cx + (rnd() - .5f) * 560, z = isl.cz + (rnd() - .5f) * 560;
+    if (onLand(isl, x, z, 70) && hillLevel(isl, x, z) == 0 && std::hypot(x - 110, z + 60) > 150 && !(z > 85 && z < 215 && x > -30 && x < 250) && std::hypot(x, z) > 70) G.trees(u(x), u(z), 1, 0, 1, gy); }
+  for (int k = 0; k < 38; k++) { const Hill& hx = isl.hills[k % isl.hills.size()]; float a = rnd() * 6.283f, r = std::sqrt(rnd()) * hx.r * .8f, x = hx.x + std::cos(a) * r, z = hx.z + std::sin(a) * r; int l = hillLevel(isl, x, z);
+    if (l == 1 || l == 2) G.trees(u(x), u(z), 1, 0, .7f, l * 14.f / WK); }
+}
+static void seaShips(Gen& G, Rng& rnd, const Isl& isl, int count, int missionN, float avx, float avz) {   // ships anchored in the open water
+  std::vector<std::pair<float, float>> pts;
+  for (int k = 0, tries = 0; k < count && tries < 200; tries++) {
+    float a = rnd() * 6.283f, r = 470 + rnd() * 90, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r;
+    if (std::fabs(x) > 540 || std::fabs(z) > 590) continue; if (std::hypot(x - avx, z - avz) < 150) continue;
+    bool near = false; for (auto& p : pts) if (std::hypot(p.first - x, p.second - z) < 120) near = true; if (near) continue;
+    pts.push_back({x, z}); int kind = (int)(rnd() * 3); bool mis = k < missionN;
+    propTarget(G, rnd, shipMeshV(rnd, kind), x, z, rnd() * 6.283f, SHIP_DIM[kind], mis ? 3 : 2, "Ship", mis, mis, 0); k++;
+  }
+}
+static Isl islMake(float cx, float cz, float R, Rng& rnd, bool main) {
+  Isl s; s.cx = cx; s.cz = cz; s.R = R; if (main) { s.p[0] = 1.3f; s.p[1] = 4.1f; s.p[2] = 2.2f; s.hills.assign(ISL_HILLS, ISL_HILLS + 3); } else { for (int i = 0; i < 3; i++) s.p[i] = rnd() * 6.28f; } return s;
+}
+static void buildIslandCampaign(Gen& G, Rng& rnd, int level) {
+  Isl isl = islMake(0, 0, 360, rnd, true); islandLayout(G, rnd, isl);
+  seaShips(G, rnd, isl, std::min(8, 4 + level) + 3, std::min(8, 3 + level), 0, 561);
+}
+// streamed chunks (endless / free / houses / race): main island in chunk 0,0, open sea with ships and small islets elsewhere
+static void islandChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
+  if (ci == 0 && cj == 0) { Isl isl = islMake(0, 0, 360, rnd, true); islandLayout(G, rnd, isl); return; }
+  float ox = ci * CSIZE, oz = cj * CSIZE; G.setCell(0);
+  float ix = ox + (rnd() - .5f) * 120, iz = oz + (rnd() - .5f) * 120;
+  if (rnd() < .45f && std::hypot(ix, iz) > 640) {
+    Isl isl = islMake(ix, iz, 70 + rnd() * 40, rnd, false); islandTerrain(G, rnd, isl);
+    int nh = 2 + (int)(rnd() * 2); for (int k = 0; k < nh; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .45f; G.house((isl.cx + std::cos(a) * r) / WK, (isl.cz + std::sin(a) * r) / WK, (int)(rnd() * 3), mode == MD_HOUSES); }
+    for (int k = 0; k < 10; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .7f, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r; if (onLand(isl, x, z, 25)) G.trees(x / WK, z / WK, 1, 0, 1, ISL_GRASS / WK); }
+  }
+  int ns = 1 + (int)(rnd() * 3);
+  for (int k = 0; k < ns; k++) { int kind = (int)(rnd() * 3); float x = ox + (rnd() - .5f) * CSIZE * .8f, z = oz + (rnd() - .5f) * CSIZE * .8f; if (std::hypot(x, z) < 480) continue;
+    propTarget(G, rnd, shipMeshV(rnd, kind), x, z, rnd() * 6.283f, SHIP_DIM[kind], 2, "Ship", mode == MD_ENDLESS, false, 0); }
+}
+
 // ---- runtime state shared by world + play
 struct State {
   int state = 0;   // 0 menu,1 play,2 dead,3 hangar,4 settings
@@ -531,6 +698,7 @@ static void buildLevel() {
   std::vector<std::pair<int, int>> lanes;
   for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) { if (i == OFFC && j >= 5) continue; lanes.push_back({i, j}); }
   for (int i = (int)lanes.size() - 1; i > 0; i--) { int j = (int)(rnd() * (i + 1)); std::swap(lanes[i], lanes[j]); }
+  if (M.kind == MK_ISLAND) { buildIslandCampaign(G, rnd, S.level); Chunk* ic = newChunk("campaign", 0, 0); G.flush(*ic); rebuildTargets(); return; }
   int nT = std::min(7, 3 + S.level), nK = std::min(5, 1 + (S.level + 1) / 2);
   std::vector<int> tset; for (int i = 0; i < nT; i++) tset.push_back(lanes[i].first * 100 + lanes[i].second);
   int cid = 0;
@@ -563,6 +731,10 @@ struct NeedC { int pri, ci, cj; }; static std::vector<NeedC> needQ; static int l
 static bool jobStep() {   // returns true when the job is finished
   const MapDef& M = MAPS[SAVE.map]; int mode = SAVE.mode;
   BuildJob& j = *job;
+  if (M.kind == MK_ISLAND) {   // whole chunk in one step
+    Rng rnd(chunkSeed(j.ci, j.cj)); Gen G(rnd, M, 1); islandChunk(G, rnd, j.ci, j.cj, mode);
+    char id[32]; std::snprintf(id, 32, "%d,%d", j.ci, j.cj); Chunk* ch = newChunk(id, j.ci, j.cj); G.flush(*ch); rebuildTargets(); return true;
+  }
   if (j.step == 0) {
     j.rnd = new Rng(chunkSeed(j.ci, j.cj));
     j.G = new Gen(*j.rnd, M, 1 + std::min(6, (int)(std::fabs(shipPos.z) / 900)));
@@ -617,7 +789,8 @@ static void makeCourse() {
   Rng rnd(4242 + SAVE.map * 17); course.clear(); course.push_back(V3(0, 45, 0)); float a = 0;
   for (int k = 1; k <= RACE_N; k++) {
     a = clampf(a + (rnd() - .5f) * 1.2f, -.95f, .95f); V3 p = course[k - 1]; float step = 330 + rnd() * 90, dy = (rnd() - .5f) * 60;
-    course.push_back(V3(p.x + std::sin(a) * step, clampf(p.y + dy, 30, 100), p.z - std::cos(a) * step));
+    bool isl = MAPS[SAVE.map].kind == MK_ISLAND;   // island: stay above the skyline
+    course.push_back(V3(p.x + std::sin(a) * step, clampf(p.y + dy, isl ? 100.f : 30.f, isl ? 150.f : 100.f), p.z - std::cos(a) * step));
   }
 }
 static void paintRings() {
