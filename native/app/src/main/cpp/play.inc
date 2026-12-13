@@ -96,6 +96,11 @@ static void buildShip(int ri) {
       else if (dc == 9) emitCol(tv, V3(-.2f, 2.2f, .3f), V3(.2f, 2.5f, .5f), dcol);
       else if (dc == 4) for (int k = 0; k < 4; k++) emitCol(tv, V3(-.3f + k * .16f, 1.9f, .1f), V3(-.2f + k * .16f, 2.4f, .5f), dcol);
     }
+    for (int sd = -1; sd <= 1; sd += 2) {   // twin side engine pods: three exhausts in total
+      float x = 1.05f * sd; emitCyl(va, .4f * g, .36f * g, 2.4f, 12, R.body, true, mTrans(x, -2.5f, -.12f)); emitCyl(vr, .42f * g, .42f * g, .22f, 12, R.acc, true, mTrans(x, -1.6f, -.12f));
+      std::vector<Vert> nz; emitLathe(nz, {{.26f, 0}, {.34f, -.15f}, {.4f, -.3f}}, 10, DK, 0, 1, 1); va.resize(va.size() - nz.size());
+      for (auto& v : nz) { v.x += x; v.y += -3.75f; v.z += -.12f; } va.insert(va.end(), nz.begin(), nz.end());
+    }
     Poly fn = {{-3.4f, .35f}, {-.6f, .6f}, {-2.4f, 2.4f}, {-3.6f, 2.4f}}; emitSlab(vr, fn, -.06f, .06f, 1, R.acc, 0);                           // vertical fin
     shipA = makeMesh(va); shipR = makeMesh(vr);
   }
@@ -624,6 +629,7 @@ static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   if (flameOn) {
     Mat f; f.unlit = true; f.tint = rgbV(S.warpT > 0 ? 0xffffff : S.boostOn ? 0x9ad0ff : shipFlameC); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
     drawMesh(flameMesh, mul(m, mul(mTrans(0, FL0 - (flameL - 1) * 1.2f, 0), mScale(1, flameL, 1))));
+    for (int sd = -1; sd <= 1; sd += 2) drawMesh(flameMesh, mul(m, mul(mTrans(1.05f * sd, FL0 + .3f - (flameL - 1) * .9f, -.12f), mScale(.75f, flameL * .8f, .75f))));
   }
 }
 static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind points keep their screen side), z=depth sign
