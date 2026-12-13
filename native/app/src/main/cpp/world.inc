@@ -25,7 +25,7 @@ static const MapDef MAPS[] = {
   {"Metropolis", "Skyscrapers · neon night", MK_METRO, {0x060a1c, 0x152a52, 0xe86a8a, 0x2a2040, 0x0a0d16}, 0x1a2038, .0048f, 0x9db8ff, 0x1a1c2a, .95f, 0xffb0a0, .7f, 0x1c1f26, GK_ROAD, {0x26364f, 0x1d2a40, 0x34425e, 0x2c3a54}, 0x4a5266, 0x12151c, 0x7a3050, 0xffe08a, 0x0c1220, 0x3a4a5a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
   {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x02070a, 0x0a2a30, 0x2fd0b0, 0x0b2024, 0x04090b}, 0x0a2a30, .0062f, 0x6fd0c0, 0x0a1a1c, 1.f, 0xa0fff0, .7f, 0x0c1416, GK_NONE, {0x2a4a4e, 0x1f3a40, 0x35585c, 0x28464a}, 0x3a5258, 0x0f1a1d, 0xe05a1a, 0x30ffd0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
   {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x120006, 0x3a0a1c, 0xff2a4a, 0x2a0612, 0x0c0206}, 0x2a0a16, .0068f, 0xff8aa0, 0x1a0610, 1.f, 0xff6a7a, .75f, 0x120408, GK_NONE, {0x4a1e2c, 0x3a1622, 0x5a2a38, 0x40202c}, 0x5a3a44, 0x1a0a10, 0xffb020, 0xff3a5a, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
-  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x1f5fae, 0x6fb4ee, 0xdff1fb, 0xb9dcef, 0x2a74b8}, 0xbfe0f2, .003f, 0xffffff, 0x5a8ab0, 1.12f, 0xfff4d6, 1.05f, 0x1f6fb5, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
+  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x174f9e, 0x4b93dc, 0xbfe0f4, 0xa6cbe4, 0x2a6db8}, 0xa9cde6, .0022f, 0xc4dcff, 0x4a5a3c, .74f, 0xffe6bc, 1.2f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targets", false}, {"endless", "Endless", "Infinite map · survive", true}, {"free", "Free flight", "No goal · no damage", true},
@@ -255,7 +255,7 @@ static void applyMap(int mi) {
   const MapDef& M = MAPS[mi]; buildShared();
   freeTex(tSky); tSky = texSky(M.sky);
   env.fogC = rgbV(M.fog); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
-  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = V3(-.7f, 1, .55f).norm();
+  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = (M.kind == MK_ISLAND ? V3(-.62f, .8f, .5f) : V3(-.7f, 1, .55f)).norm();   // island: lower sun = stronger shading on terraces and walls
   for (int i = 0; i < 4; i++) freeTex(texWallT[i]); freeTex(texConcT); freeTex(texDarkT); freeTex(texRustT); freeTex(texGroundT); freeTex(texHazT);
   texHazT = texHazard();
   for (int i = 0; i < K_N; i++) matK[i] = Mat();
@@ -549,10 +549,10 @@ static void islandTerrain(Gen& G, Rng& rnd, const Isl& isl) {
       if (d < rc - cs * .5f) {
         lvl = hillLevel(isl, x, z); bool beach = d > rc - cs * 1.6f && lvl == 0;
         if (lvl > 0) { float top = lvl * 14.f;
-          b.box(cs, top + 3, cs, x, (top - 3) / 2, z, lvl >= 2 ? 0x7b756c : 0x6f6a60, .12f);
-          b.box(cs + .2f, 1.2f, cs + .2f, x, top - .6f, z, lvl >= 4 ? 0xeef2f5 : lvl >= 3 ? 0x9a948a : lvl == 2 ? 0x5a9a3a : 0x4f9a3c, .16f);
-        } else b.box(cs, (beach ? ISL_BEACH : ISL_GRASS) + 3, cs, x, ((beach ? ISL_BEACH : ISL_GRASS) - 3) / 2, z, beach ? 0xe0cc8e : (((i + j) & 1) ? 0x4f9a3c : 0x58a443), .14f);
-      } else if (d < rc + cs * 1.3f) b.box(cs, 3.1f, cs, x, -1.4f, z, 0x4fc3cf, .1f);
+          b.box(cs, top + 3, cs, x, (top - 3) / 2, z, lvl >= 2 ? 0x6b655c : 0x5e5850, .14f);
+          b.box(cs + .2f, 1.2f, cs + .2f, x, top - .6f, z, lvl >= 4 ? 0xeef2f5 : lvl >= 3 ? 0x8a847a : lvl == 2 ? 0x4a8a30 : 0x3f8a32, .22f);
+        } else b.box(cs, (beach ? ISL_BEACH : ISL_GRASS) + 3, cs, x, ((beach ? ISL_BEACH : ISL_GRASS) - 3) / 2, z, beach ? 0xdcc384 : (((i + j) & 1) ? 0x3d8a30 : 0x468f35), .2f);
+      } else if (d < rc + cs * 1.3f) b.box(cs, 3.1f, cs, x, -1.4f, z, 0x3fb5c8, .1f);
       if (lvl > 0) { if (runStart == -99999 || runLvl != lvl) { flushRun(i); runStart = i; runLvl = lvl; } } else flushRun(i);
     }
     flushRun(n + 1);
