@@ -61,13 +61,22 @@ static void buildShip(int ri) {
       for (size_t i = s0; i < va.size(); i++) { va[i].z = va[i].z * .75f + .42f; va[i].y += .3f; } }
     static const float WS[7][4][2] = {{{.55f, 1.6f}, {3.3f, -1.2f}, {3.3f, -2.2f}, {.55f, -2.5f}}, {{.55f, 1.6f}, {3.3f, -1.2f}, {3.3f, -2.2f}, {.55f, -2.5f}}, {{.55f, 1.2f}, {3.0f, -2.0f}, {3.0f, -2.9f}, {.55f, -2.6f}},
       {{.55f, .2f}, {3.4f, 0.f}, {3.4f, -1.4f}, {.55f, -2.f}}, {{.55f, -.4f}, {3.2f, .6f}, {3.2f, -.5f}, {.55f, -2.3f}}, {{.55f, 1.f}, {4.2f, -1.6f}, {4.2f, -2.4f}, {.55f, -2.4f}}, {{.55f, 1.8f}, {2.8f, -2.4f}, {2.8f, -2.9f}, {.55f, -2.3f}}};
-    const float (*W)[2] = WS[LKB.wing];
+    static const int DW[7] = {1, 5, 2, 6, 4, 3, 2}; const float (*W)[2] = WS[LKB.wing ? LKB.wing : DW[ri % 7]];   // each airframe has its own default wing
     for (int sd = -1; sd <= 1; sd += 2) {
       float f = (float)sd; auto lp = [&](int a, int b, float t) { return std::make_pair((W[a][0] + (W[b][0] - W[a][0]) * t) * f, W[a][1] + (W[b][1] - W[a][1]) * t); };
       Poly w = {{W[0][0] * f, W[0][1]}, {W[1][0] * f, W[1][1]}, {W[2][0] * f, W[2][1]}, {W[3][0] * f, W[3][1]}}; emitSlab(va, w, -.06f, .06f, 0, R.body, 0);        // wing
       Poly tip = {lp(0, 1, .8f), {W[1][0] * f, W[1][1]}, {W[2][0] * f, W[2][1]}, lp(3, 2, .8f)}; emitSlab(vr, tip, -.09f, .09f, 0, R.acc, 0);                   // wing tip
       Poly tp = {{.5f * f, -2.7f}, {2.0f * f, -3.5f}, {2.0f * f, -4.0f}, {.5f * f, -3.9f}}; emitSlab(va, tp, -.05f, .05f, 0, R.body, 0);          // tailplane
       emitCol(va, V3(.5f * f - (sd < 0 ? .45f : 0), .2f, -.5f), V3(.95f * f + (sd < 0 ? .45f : 0), 1.9f, .25f), DK);                               // intake
+      { // ---- wing detail: panel lines, accent inlay, glowing orb, leading-edge strip
+        auto sh = [](uint32_t c, float k) { int r = std::min(255, (int)(((c >> 16) & 255) * k)), gg = std::min(255, (int)(((c >> 8) & 255) * k)), b = std::min(255, (int)((c & 255) * k)); return (uint32_t)(r << 16 | gg << 8 | b); };
+        auto F = [&](float t) { return std::make_pair(W[0][0] + (W[1][0] - W[0][0]) * t, W[0][1] + (W[1][1] - W[0][1]) * t); }; auto Bk = [&](float t) { return std::make_pair(W[3][0] + (W[2][0] - W[3][0]) * t, W[3][1] + (W[2][1] - W[3][1]) * t); };
+        for (int k = 1; k <= 4; k++) { float t = .2f * k; auto a = F(t), b = Bk(t); Poly ln = {{a.first * f, a.second}, {(a.first + .06f) * f, a.second}, {(b.first + .06f) * f, b.second}, {b.first * f, b.second}}; emitSlab(va, ln, -.075f, .075f, 0, sh(R.body, .5f), 0); }
+        { auto a = F(.24f), b = Bk(.24f), c = F(.66f), d = Bk(.66f); float i1 = .2f; auto in = [&](std::pair<float, float> p, std::pair<float, float> q) { return std::make_pair(p.first, p.second + (q.second - p.second) * i1); };
+          Poly pn = {{in(a, b).first * f, in(a, b).second}, {in(c, d).first * f, in(c, d).second}, {in(d, c).first * f, in(d, c).second}, {in(b, a).first * f, in(b, a).second}}; emitSlab(vr, pn, -.08f, .08f, 0, R.acc, 0); }
+        { auto a = F(.5f), b = Bk(.5f); emitCyl(vr, .26f, .26f, .2f, 14, sh(R.acc, 1.2f), true, mul(mTrans(a.first * f, (a.second + b.second) * .5f, 0), mRotX(PI_ / 2))); emitCyl(va, .15f, .15f, .22f, 10, 0x15181c, true, mul(mTrans(a.first * f, (a.second + b.second) * .5f, 0), mRotX(PI_ / 2))); }
+        { auto a = F(0), b = F(1); Poly le = {{a.first * f, a.second}, {b.first * f, b.second}, {b.first * f, b.second - .22f}, {a.first * f, a.second - .22f}}; emitSlab(va, le, -.08f, .08f, 0, sh(R.body, 1.25f), 0); }
+      }
       if (LKB.decal) {   // decals on the wings (accent colour; camo uses a darker body shade)
         int dc = LKB.decal; uint32_t dcol = dc == 7 ? ((R.body >> 1) & 0x7f7f7f) : R.acc; std::vector<Vert>& tv = dc == 7 ? va : vr;
         for (int k = 0; k < 4; k++) {
@@ -100,6 +109,22 @@ static void buildShip(int ri) {
       float x = 1.05f * sd; emitCyl(va, .4f * g, .36f * g, 2.4f, 12, R.body, true, mTrans(x, -2.5f, -.12f)); emitCyl(vr, .42f * g, .42f * g, .22f, 12, R.acc, true, mTrans(x, -1.6f, -.12f));
       std::vector<Vert> nz; emitLathe(nz, {{.26f, 0}, {.34f, -.15f}, {.4f, -.3f}}, 10, DK, 0, 1, 1); va.resize(va.size() - nz.size());
       for (auto& v : nz) { v.x += x; v.y += -3.75f; v.z += -.12f; } va.insert(va.end(), nz.begin(), nz.end());
+    }
+    { // ---- fuselage and engine detail: panel rings, armor plates, canopy ribs, canards, cannons, pitot, pod bands and fins
+      auto sh = [](uint32_t c, float k) { int r = std::min(255, (int)(((c >> 16) & 255) * k)), gg = std::min(255, (int)(((c >> 8) & 255) * k)), b = std::min(255, (int)((c & 255) * k)); return (uint32_t)(r << 16 | gg << 8 | b); };
+      uint32_t PL = sh(R.body, .72f), PD = sh(R.body, .5f), LT = sh(R.body, 1.2f);
+      static const float RY[6] = {-2.2f, -1.4f, -.5f, .3f, 1.2f, 1.9f}; for (int k = 0; k < 6; k++) emitCyl(va, .745f * g, .745f * g, .05f, 14, PD, true, mTrans(0, RY[k], 0));
+      emitCol(va, V3(-.28f, -2.7f, .52f), V3(.28f, -1.1f, .74f), PL); emitCol(va, V3(-.22f, -.9f, .62f), V3(.22f, .1f, .76f), LT);
+      for (int sd = -1; sd <= 1; sd += 2) { float x = .62f * sd; emitCol(va, V3(std::min(x, x + .2f * sd), -1.9f, -.28f), V3(std::max(x, x + .2f * sd), -.2f, .3f), PL); emitCol(va, V3(std::min(x * .7f, x * .7f + .05f), .1f, .1f), V3(std::max(x * .7f, x * .7f + .05f), 1.7f, .3f), PD);
+        emitCyl(va, .07f, .07f, 1.9f, 6, 0x15181c, true, mTrans(.5f * sd, 2.3f, -.3f));   // nose cannon
+        Poly cn = {{.45f * sd, 2.5f}, {1.6f * sd, 1.8f}, {1.6f * sd, 1.5f}, {.45f * sd, 1.7f}}; emitSlab(va, cn, -.04f, .04f, 0, R.body, 0);   // canards
+        emitCyl(vr, .43f * g, .43f * g, .1f, 12, R.acc, true, mTrans(1.05f * sd, -3.0f, -.12f)); emitCyl(vr, .43f * g, .43f * g, .1f, 12, R.acc, true, mTrans(1.05f * sd, -2.0f, -.12f));
+        emitCyl(vr, .33f, .33f, .06f, 12, sh(R.acc, 1.3f), true, mTrans(1.05f * sd, -3.62f, -.12f));   // glowing nozzle ring
+        Poly pf = {{-2.0f, 0}, {-3.8f, 0}, {-3.7f, 1.5f}, {-3.2f, 1.5f}}; emitSlab(vr, pf, -.05f, .05f, 1, R.acc, 1.5f * sd);   // outward engine fins
+      }
+      for (int k = 0; k < 3; k++) emitCol(va, V3(-.38f, 1.0f + k * .75f, .5f), V3(.38f, 1.07f + k * .75f, .8f), 0x15181c);   // canopy ribs
+      emitCyl(va, .035f, .035f, 1.2f, 6, 0x15181c, false, mTrans(0, 6.0f, 0));   // pitot probe
+      emitCol(va, V3(-.4f, 3.0f, -.45f), V3(.4f, 4.6f, -.2f), PL);   // chin armor
     }
     Poly fn = {{-3.4f, .35f}, {-.6f, .6f}, {-2.4f, 2.4f}, {-3.6f, 2.4f}}; emitSlab(vr, fn, -.06f, .06f, 1, R.acc, 0);                           // vertical fin
     shipA = makeMesh(va); shipR = makeMesh(vr);
