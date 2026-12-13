@@ -251,10 +251,16 @@ static void buildShared() {
 }
 
 // ---- apply a map: environment + textures
+static uint32_t satColor(uint32_t c, float k) {
+  float r = ((c >> 16) & 255) / 255.f, g = ((c >> 8) & 255) / 255.f, b = (c & 255) / 255.f, y = .299f * r + .587f * g + .114f * b;
+  auto f = [&](float v) { return (uint32_t)(clampf(y + (v - y) * k, 0, 1) * 255.f + .5f); }; return (f(r) << 16) | (f(g) << 8) | f(b);
+}
 static void applyMap(int mi) {
   const MapDef& M = MAPS[mi]; buildShared();
-  freeTex(tSky); tSky = texSky(M.sky);
-  env.fogC = rgbV(M.fog); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
+  env.sat = M.kind == MK_ISLAND ? 2.0f : 1.0f;   // island: colours pushed to double saturation
+  uint32_t sk5[5]; for (int i = 0; i < 5; i++) sk5[i] = M.kind == MK_ISLAND ? satColor(M.sky[i], 2.0f) : M.sky[i];
+  freeTex(tSky); tSky = texSky(sk5);
+  env.fogC = rgbV(M.kind == MK_ISLAND ? satColor(M.fog, 2.0f) : M.fog); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
   env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = (M.kind == MK_ISLAND ? V3(-.62f, .8f, .5f) : V3(-.7f, 1, .55f)).norm();   // island: lower sun = stronger shading on terraces and walls
   for (int i = 0; i < 4; i++) freeTex(texWallT[i]); freeTex(texConcT); freeTex(texDarkT); freeTex(texRustT); freeTex(texGroundT); freeTex(texHazT);
   texHazT = texHazard();

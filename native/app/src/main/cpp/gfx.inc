@@ -29,7 +29,7 @@ static const char* WFS =
   "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
   "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
   "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
-  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;\n"
+  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;\n"
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;\n"
   "void main(){\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
@@ -40,6 +40,7 @@ static const char* WFS =
   "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
   "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
   "  col=alb*l+u_emis;}\n"
+  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat),0.0);\n"
   " float dep=dot(v_pos-u_cam,u_camF);float f=1.0-exp(-u_fogD*u_fogD*dep*dep);\n"
   " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,u_fogC,clamp(f,0.0,1.0)),u_alpha);}\n";
 
@@ -64,12 +65,12 @@ static const char* UFS = "precision mediump float;uniform sampler2D u_tex;unifor
 
 static GLuint progW = 0, progP = 0, progS = 0, progU = 0;
 static GLint wU[40];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat"};
 
 // scene environment (set per map, per frame)
 struct Env {
-  V3 fogC, hemiS, hemiG, sunC, sunD; float fogD = .004f;
+  V3 fogC, hemiS, hemiG, sunC, sunD; float fogD = .004f, sat = 1;
   V3 plc0, plc1; V3 pl0, pl1; float pr0 = 160, pr1 = 34; float pi0 = 0, pi1 = .6f;
 };
 static Env env;

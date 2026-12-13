@@ -574,7 +574,7 @@ static void setSceneUniforms(const M4& vp) {
   V3 c0 = rgbV(0xff8a30) * env.pi0, c1 = rgbV(0xff7a2a) * env.pi1;
   glUniform4f(wU[U_PL0], env.pl0.x, env.pl0.y, env.pl0.z, env.pr0); glUniform3f(wU[U_PLC0], c0.x, c0.y, c0.z);
   glUniform4f(wU[U_PL1], env.pl1.x, env.pl1.y, env.pl1.z, env.pr1); glUniform3f(wU[U_PLC1], c1.x, c1.y, c1.z);
-  glUniform3f(wU[U_FOGC], env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(wU[U_FOGD], env.fogD);
+  glUniform3f(wU[U_FOGC], env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(wU[U_FOGD], env.fogD); glUniform1f(wU[U_SAT], env.sat);
   glUniform3f(wU[U_CAM], camPos.x, camPos.y, camPos.z); glUniform3f(wU[U_CAMF], camFwd.x, camFwd.y, camFwd.z);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
