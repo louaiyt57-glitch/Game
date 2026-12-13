@@ -21,7 +21,7 @@ void gameGlLost() { glReady = false; gfxLost(); forgetGl(); }
 void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
 bool gameBack() {
   if (settingsOpen) { toggleSettings(false); return true; }
-  if (S.state == 3) { closeHangar(); return true; }
+  if (S.state == 3) { if (wsOpen) wsCloseNow(); else closeHangar(); return true; }
   if (S.state == 1) { toggleSettings(true); return true; }
   if (S.state == 2) { S.state = 0; shipVisible = false; previewLevel(); return true; }
   return false;

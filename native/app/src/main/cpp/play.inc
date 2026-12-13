@@ -10,6 +10,9 @@ static const float ZERO3[3] = {0, 0, 0};
 
 // ---------- ship meshes
 static Mesh shipA, shipR, flameMesh, msA, msR; static bool shipBuilt = false; static int shipLookIdx = -1;
+static bool wsOpen = false;   // workshop screen open (hangar sub-screen)
+static int pvCat = -1, pvId = -1; static uint32_t shipAccC = 0xe23b2e, shipFlameC = 0xffa030;   // workshop preview override / colours of the built ship
+static int lookKey(int af) { uint32_t h = (uint32_t)af + 7; for (int c = 0; c < CT_N; c++) h = h * 131u + (uint32_t)(SAVE.equip[c] + 2) * (partOwned(SAVE.equip[c]) ? 1u : 0u); h = h * 131u + (uint32_t)(pvCat + 2) * 977u + (uint32_t)(pvId + 2); return (int)(h & 0x7fffffff); }
 static void emitPrism(std::vector<Vert>& o, const float poly[4][2], float depth, const M4& xf, uint32_t col, float girth) {
   auto T = [&](float x, float y, float z) { V3 p(xf.m[0] * x + xf.m[4] * y + xf.m[8] * z + xf.m[12], xf.m[1] * x + xf.m[5] * y + xf.m[9] * z + xf.m[13], xf.m[2] * x + xf.m[6] * y + xf.m[10] * z + xf.m[14]); p.x *= girth; p.z *= girth; return p; };
   for (int s = 0; s < 2; s++) {
@@ -30,8 +33,8 @@ static void emitSlab(std::vector<Vert>& o, const std::vector<std::pair<float, fl
   for (int i = 0; i < n; i++) { int j = (i + 1) % n; V3 a0 = M(P[i], z0), b0 = M(P[j], z0), b1 = M(P[j], z1), a1 = M(P[i], z1); pushTri(o, a0, b0, b1, col); pushTri(o, a0, b1, a1, col); }
 }
 static void buildShip(int ri) {
-  const Rocket& R = RK[ri]; shipA.release(); shipR.release(); flameMesh.release(); msA.release(); msR.release(); shipLookIdx = ri;
-  const uint32_t DK = 0x2a2d31, WH = 0xdadee2, GL = 0x5cc0ff; const float g = R.girth;
+  const Look LKB = composeLook(ri, pvCat, pvId); const Rocket& R = LKB.R; shipA.release(); shipR.release(); flameMesh.release(); msA.release(); msR.release(); shipLookIdx = lookKey(ri); shipAccC = R.acc; shipFlameC = LKB.flame;
+  const uint32_t DK = 0x2a2d31, WH = 0xdadee2, GL = LKB.glass; const float g = R.girth;
   { // ---- missile: the classic rocket model, drawn when the player fires and steers it
     std::vector<Vert> va, vr;
     emitLathe(va, {{0, -3.2f}, {.5f, -3.2f}, {.62f, -2.9f}, {.62f, 2.4f}}, 16, R.body, 0, g, 1);
@@ -56,12 +59,42 @@ static void buildShip(int ri) {
     emitLathe(va, {{.3f, -3.7f}, {.42f, -3.85f}, {.52f, -4.0f}}, 12, DK, 0, 1, 1);                                                                // nozzle
     { size_t s0 = va.size(); emitLathe(va, {{0, .1f}, {.3f, .5f}, {.4f, 1.2f}, {.34f, 2.2f}, {.16f, 2.9f}, {0, 3.3f}}, 10, GL, 0, 1, 1);        // canopy
       for (size_t i = s0; i < va.size(); i++) { va[i].z = va[i].z * .75f + .42f; va[i].y += .3f; } }
+    static const float WS[7][4][2] = {{{.55f, 1.6f}, {3.3f, -1.2f}, {3.3f, -2.2f}, {.55f, -2.5f}}, {{.55f, 1.6f}, {3.3f, -1.2f}, {3.3f, -2.2f}, {.55f, -2.5f}}, {{.55f, 1.2f}, {3.0f, -2.0f}, {3.0f, -2.9f}, {.55f, -2.6f}},
+      {{.55f, .2f}, {3.4f, 0.f}, {3.4f, -1.4f}, {.55f, -2.f}}, {{.55f, -.4f}, {3.2f, .6f}, {3.2f, -.5f}, {.55f, -2.3f}}, {{.55f, 1.f}, {4.2f, -1.6f}, {4.2f, -2.4f}, {.55f, -2.4f}}, {{.55f, 1.8f}, {2.8f, -2.4f}, {2.8f, -2.9f}, {.55f, -2.3f}}};
+    const float (*W)[2] = WS[LKB.wing];
     for (int sd = -1; sd <= 1; sd += 2) {
-      float f = (float)sd;
-      Poly w = {{.55f * f, 1.6f}, {3.3f * f, -1.2f}, {3.3f * f, -2.2f}, {.55f * f, -2.5f}}; emitSlab(va, w, -.06f, .06f, 0, R.body, 0);                // wing
-      Poly tip = {{2.7f * f, -.9f}, {3.3f * f, -1.2f}, {3.3f * f, -2.2f}, {2.7f * f, -2.3f}}; emitSlab(vr, tip, -.09f, .09f, 0, R.acc, 0);        // wing tip
+      float f = (float)sd; auto lp = [&](int a, int b, float t) { return std::make_pair((W[a][0] + (W[b][0] - W[a][0]) * t) * f, W[a][1] + (W[b][1] - W[a][1]) * t); };
+      Poly w = {{W[0][0] * f, W[0][1]}, {W[1][0] * f, W[1][1]}, {W[2][0] * f, W[2][1]}, {W[3][0] * f, W[3][1]}}; emitSlab(va, w, -.06f, .06f, 0, R.body, 0);        // wing
+      Poly tip = {lp(0, 1, .8f), {W[1][0] * f, W[1][1]}, {W[2][0] * f, W[2][1]}, lp(3, 2, .8f)}; emitSlab(vr, tip, -.09f, .09f, 0, R.acc, 0);                   // wing tip
       Poly tp = {{.5f * f, -2.7f}, {2.0f * f, -3.5f}, {2.0f * f, -4.0f}, {.5f * f, -3.9f}}; emitSlab(va, tp, -.05f, .05f, 0, R.body, 0);          // tailplane
       emitCol(va, V3(.5f * f - (sd < 0 ? .45f : 0), .2f, -.5f), V3(.95f * f + (sd < 0 ? .45f : 0), 1.9f, .25f), DK);                               // intake
+      if (LKB.decal) {   // decals on the wings (accent colour; camo uses a darker body shade)
+        int dc = LKB.decal; uint32_t dcol = dc == 7 ? ((R.body >> 1) & 0x7f7f7f) : R.acc; std::vector<Vert>& tv = dc == 7 ? va : vr;
+        for (int k = 0; k < 4; k++) {
+          float t = .25f + k * .2f, x = (W[0][0] + (W[1][0] - W[0][0]) * t) * f, yc = (W[0][1] + (W[1][1] - W[0][1]) * t + W[3][1] + (W[2][1] - W[3][1]) * t) * .5f;
+          if (dc == 4) { if ((k & 1) == 0) emitCol(tv, V3(x - .22f, yc - .22f, .05f), V3(x + .22f, yc + .22f, .1f), dcol); else emitCol(tv, V3(x - .22f, yc - .22f - .45f, .05f), V3(x + .22f, yc + .22f - .45f, .1f), dcol); }
+          else if (dc == 9) { emitCol(tv, V3(x - .26f, yc - .06f, .05f), V3(x + .26f, yc + .06f, .1f), dcol); emitCol(tv, V3(x - .06f, yc - .26f, .05f), V3(x + .06f, yc + .26f, .1f), dcol); }
+          else if (dc == 10) { Poly st = {{x - .1f, yc + .5f}, {x + .1f, yc + .5f}, {x + .1f, yc - .5f}, {x - .1f, yc - .5f}}; emitSlab(tv, st, .05f, .1f, 0, dcol, 0); }
+          else if (dc == 11) emitCyl(tv, .22f, .22f, .06f, 10, dcol, true, mul(mTrans(x, yc, .08f), mRotX(PI_ / 2)));
+          else if (dc == 12) emitCyl(tv, .3f, .3f, .06f, 6, dcol, true, mul(mTrans(x, yc, .08f), mRotX(PI_ / 2)));
+          else if (dc == 7) { if (k < 3) emitCyl(tv, .45f - k * .08f, .45f - k * .08f, .06f, 9, dcol, true, mul(mTrans(x + .1f * f, yc + .15f * k, .07f), mRotX(PI_ / 2))); }
+        }
+      }
+    }
+    if (LKB.decal) {   // decals on the fuselage
+      int dc = LKB.decal; uint32_t dcol = dc == 7 ? ((R.body >> 1) & 0x7f7f7f) : R.acc; std::vector<Vert>& tv = dc == 7 ? va : vr;
+      if (dc == 1) emitCol(tv, V3(-.1f, -3.0f, .55f), V3(.1f, 1.6f, .78f), dcol);
+      else if (dc == 2) { emitCol(tv, V3(-.3f, -3.0f, .5f), V3(-.16f, 1.6f, .72f), dcol); emitCol(tv, V3(.16f, -3.0f, .5f), V3(.3f, 1.6f, .72f), dcol); }
+      else if (dc == 3) for (int k = 0; k < 3; k++) { for (int sd = -1; sd <= 1; sd += 2) { float f = (float)sd; Poly cv = {{0, -1.2f + k * .9f}, {.5f * f, -1.9f + k * .9f}, {.5f * f, -2.15f + k * .9f}, {0, -1.45f + k * .9f}}; emitSlab(tv, cv, .5f, .78f, 0, dcol, 0); } }
+      else if (dc == 5) for (int sd = -1; sd <= 1; sd += 2) for (int k = 0; k < 5; k++) { float f = (float)sd, y0 = .3f + k * .3f; Poly tt = {{.74f * f, y0}, {.74f * f, y0 + .28f}, {.4f * f, y0 + .14f}, {.4f * f, y0 + .14f}}; emitSlab(tv, tt, -.1f, .1f, 0, dcol, 0); }
+      else if (dc == 6) for (int sd = -1; sd <= 1; sd += 2) { float f = (float)sd; for (int k = 0; k < 3; k++) { Poly fl = {{.3f * f, -1.2f + k * 1.1f}, {.55f * f, -.4f + k * 1.1f}, {.2f * f, -.2f + k * 1.1f}, {.2f * f, -1.1f + k * 1.1f}}; emitSlab(tv, fl, .45f, .75f, 0, dcol, 0); } }
+      else if (dc == 7) { emitCol(tv, V3(-.3f, -.8f, .5f), V3(.2f, .3f, .76f), dcol); emitCol(tv, V3(-.1f, 1.0f, .5f), V3(.35f, 1.8f, .72f), dcol); }
+      else if (dc == 8) for (int k = 0; k < 3; k++) emitCyl(tv, .745f * g, .745f * g, .12f, 14, dcol, true, mTrans(0, -2.6f + k * .75f, 0));
+      else if (dc == 12) for (int k = 0; k < 4; k++) emitCyl(tv, .28f, .28f, .06f, 6, dcol, true, mul(mTrans(0, -2.2f + k * .85f, .72f), mRotX(PI_ / 2)));
+      else if (dc == 11) for (int k = 0; k < 4; k++) emitCyl(tv, .16f, .16f, .06f, 8, dcol, true, mul(mTrans(0, -2.2f + k * .85f, .72f), mRotX(PI_ / 2)));
+      else if (dc == 10) for (int k = 0; k < 3; k++) emitCol(tv, V3(-.32f, -2.0f + k * .8f, .5f), V3(.32f, -1.85f + k * .8f, .74f), dcol);
+      else if (dc == 9) emitCol(tv, V3(-.2f, 2.2f, .3f), V3(.2f, 2.5f, .5f), dcol);
+      else if (dc == 4) for (int k = 0; k < 4; k++) emitCol(tv, V3(-.3f + k * .16f, 1.9f, .1f), V3(-.2f + k * .16f, 2.4f, .5f), dcol);
     }
     Poly fn = {{-3.4f, .35f}, {-.6f, .6f}, {-2.4f, 2.4f}, {-3.6f, 2.4f}}; emitSlab(vr, fn, -.06f, .06f, 1, R.acc, 0);                           // vertical fin
     shipA = makeMesh(va); shipR = makeMesh(vr);
@@ -246,11 +279,11 @@ static void updateClones(float dt) {
 
 // ---------- missile control
 static void endMissile(V3 p, Target* direct) {
-  ms.on = false; fireCd = .9f; S.snap = true; if (ammoLeft() == 0) { reloadT = RELOAD_T; toast("Reloading missiles", "", 1.2f); }
-  explode(p, 2.8f); flash(0xffd9a0, .35f);
+  ms.on = false; fireCd = .9f; S.snap = true; if (ammoLeft() == 0) { reloadT = RELOAD_T * look().mRel; toast("Reloading missiles", "", 1.2f); }
+  const float bl = look().blast; explode(p, 2.8f * std::sqrt(bl)); flash(0xffd9a0, .35f);
   for (Target* t : targets) {   // blast wave hurts what is near the impact
     if (!t->alive || t == direct) continue; float d = t->center.dist(p);
-    if (d < 38 + (t->tank ? 6.f : std::max(t->w, t->d) * .3f)) delayed.push_back({(30 + d * 5) / 1000.f, 0, t, t->center, 0});
+    if (d < 38 * bl + (t->tank ? 6.f : std::max(t->w, t->d) * .3f)) delayed.push_back({(30 + d * 5) / 1000.f, 0, t, t->center, 0});
   }
 }
 static void fireMissile() {
@@ -261,7 +294,7 @@ static void fireMissile() {
   int side = mount[0] ? 0 : 1; mount[side] = false; mountAnim[side] = 0; ms.side = side;
   M4 pr = mEulerYXZ(S.pitch, S.yaw, 0); V3 rt = mDir(pr, V3(1, 0, 0)), up = mDir(pr, V3(0, 1, 0));
   ms.on = true; ms.p = shipPos + rt * ((side ? -1.f : 1.f) * WING_X * SHIP_S * shipK()) + up * (WING_Z * SHIP_S * shipK()) + fwdV * (WING_Y * SHIP_S * shipK() + 3.f); ms.yaw = S.yaw; ms.pitch = S.pitch; ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
-  ms.speed = std::max(vel.len() * 1.15f, 110.f); ms.life = MSL_LIFE; ms.d = fwdV; stick.x = stick.y = 0;
+  ms.speed = std::max(vel.len() * 1.15f, 110.f) * look().mSpd; ms.life = MSL_LIFE; ms.d = fwdV; stick.x = stick.y = 0;
   sWhoosh(); flash(0xffffff, .15f); toast("Missile away", "Steer it - press again to detonate", 1.6f);
 }
 static void updateMissile(float dt) {
@@ -484,6 +517,7 @@ static void updateTargets(float dt) {
 static float menuT = 0;
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
   if (mode == 0) { float a = S.t * .12f; camPos = V3(std::sin(a) * 520, 200, std::cos(a) * 520); camLook = V3(0, 40, 0); camFov = 62; camFwd = (camLook - camPos).norm(); return; }
+  if (mode == 1 && wsOpen) { camPos = shipPos + V3(0, 3.0f, 17.5f); camLook = shipPos + V3(0, .2f, 0); camFov = 46; camFwd = (camLook - camPos).norm(); return; }   // workshop: plane against open sky
   if (mode == 1) { camPos = V3(0, 60.5f, 15); camLook = V3(-5, 60, 0); camFov = 50; camFwd = (camLook - camPos).norm(); return; }
   if (ms.on && S.state == 1) {   // missile cam: rigid chase behind the warhead
     V3 want = ms.p - ms.d * 13.f + V3(0, 3.2f, 0); static V3 mcp; if (S.snap || (mcp - want).len() > 60) { mcp = want; S.snap = false; }
@@ -545,7 +579,7 @@ static int blockSize() {
 static void resizeFbo() { int b = blockSize(); setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
 
 // ---------- game flow
-static void applyLookNow(int ri) { if (shipLookIdx != ri) buildShip(ri); shipLook = ri; }
+static void applyLookNow(int ri) { if (shipLookIdx != lookKey(ri)) buildShip(ri); shipLook = ri; }
 static const char* modeToastA[5] = {nullptr, "Endless", "Free flight", "House strike", "Race"};
 static const char* modeToastB[5] = {nullptr, "Infinite map - blast targets - survive", "No goal - no damage - just fly", "90 s - every house adds 2 s", "Fly through all 10 rings - beat the clock"};
 static void startRun() {
@@ -586,9 +620,9 @@ static M4 targetBase(const Target* t) {
 static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   M4 m = mul(base, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
   Mat a; a.vc = true; setMat(a); drawMesh(shipA, m);
-  Mat r; r.vc = true; r.emis = rgbV(RK[shipLook].acc) * .18f; setMat(r); drawMesh(shipR, m);
+  Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(shipR, m);
   if (flameOn) {
-    Mat f; f.unlit = true; f.tint = rgbV(S.warpT > 0 ? 0xffffff : S.boostOn ? 0x9ad0ff : 0xffa030); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
+    Mat f; f.unlit = true; f.tint = rgbV(S.warpT > 0 ? 0xffffff : S.boostOn ? 0x9ad0ff : shipFlameC); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
     drawMesh(flameMesh, mul(m, mul(mTrans(0, FL0 - (flameL - 1) * 1.2f, 0), mScale(1, flameL, 1))));
   }
 }
@@ -639,12 +673,12 @@ static void renderScene() {
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
       for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * WING_X, WING_Y - 1.2f * (1 - mountAnim[i]), WING_Z), mScale(k, k, k)));
-        Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(RK[shipLook].acc) * .18f; setMat(r); drawMesh(msR, m); }
+        Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
     }
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
-    Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(RK[shipLook].acc) * .18f; setMat(r); drawMesh(msR, m);
+    Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m);
     float fl = 1.6f + .3f * std::sin(S.t * 55); Mat f; f.unlit = true; f.tint = rgbV(0xffd080); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
     drawMesh(flameMesh, mul(m, mul(mTrans(0, FL0 - (fl - 1) * 1.2f, 0), mScale(1, fl, 1))));
   }

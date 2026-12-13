@@ -10,6 +10,7 @@ static const Rocket RK[] = {
   {"nova", "Nova", "SPECIAL: shockwave destroys every target close to you, tanks from farther.", 1300, 0xd8d8e0, 0xff3f9a, 36, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NOVA, "NOVA", 18, false, {3, 3, 3}},
   {"lightspeed", "Lightspeed", "SPECIAL: 2.5 seconds at light speed. Phase through buildings, unhurt.", 1800, 0xeef6ff, 0x2aa8ff, 38, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1.5f, SP_WARP, "WARP", 15, false, {4, 4, 2}}};
 static const int RK_N = 7;
+#include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND };
 enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD, GK_SEA };
@@ -34,14 +35,21 @@ static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0; };
-struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set; };
+struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
+  int equip[CT_N]; std::vector<uint8_t> own; Save() { for (int i = 0; i < CT_N; i++) equip[i] = -1; } };
+static bool lkDirty = true;
 static Save SAVE; static std::string savePath;
+static void ensureOwn() { partsInit(); if (SAVE.own.size() != PARTS.size()) SAVE.own.resize(PARTS.size(), 0); }
+static bool partOwned(int id) { ensureOwn(); return id >= 0 && id < (int)PARTS.size() && SAVE.own[id]; }
 static void saveGame() {
+  lkDirty = true;
   if (savePath.empty()) return;
   FILE* f = std::fopen(savePath.c_str(), "w"); if (!f) return;
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps);
+  std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
+  ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
   std::fclose(f);
 }
 static void loadGame() {
@@ -56,13 +64,31 @@ static void loadGame() {
     else if (!std::strcmp(k, "best")) std::fscanf(f, "%d %d %d", &SAVE.best[0], &SAVE.best[1], &SAVE.best[2]);
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
+    else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }
+    else if (!std::strcmp(k, "parts")) { ensureOwn(); int n = 0; if (std::fscanf(f, "%d", &n) == 1) for (int i = 0; i < n && i < 4096; i++) { int id; if (std::fscanf(f, "%d", &id) != 1) break; if (id >= 0 && id < (int)SAVE.own.size()) SAVE.own[id] = 1; } }
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
   SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode == MD_ENDLESS) SAVE.mode = MD_CAMPAIGN; SAVE.owned |= 1;
-  SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
+  ensureOwn(); for (int c = 0; c < CT_N; c++) { int e = SAVE.equip[c]; if (e < -1 || e >= (int)PARTS.size() || (e >= 0 && (PARTS[e].cat != c || !SAVE.own[e]))) SAVE.equip[c] = -1; }
+  lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
 }
-static const Rocket& cur() { return RK[SAVE.rocket]; }
+// ---- the airframe plus every equipped part = what the player actually flies
+struct Look { Rocket R; float blast = 1, mSpd = 1, mRel = 1; uint32_t flame = 0xffa030, glass = 0x5cc0ff; int wing = 0, decal = 0; };
+static Look composeLook(int af, int ovCat = -1, int ovId = -1) {
+  ensureOwn(); Look L; L.R = RK[af]; Rocket& R = L.R; float hit = 1;
+  for (int c = 0; c < CT_N; c++) {
+    int id = c == ovCat ? ovId : SAVE.equip[c]; if (id < 0 || id >= (int)PARTS.size() || (c != ovCat && !SAVE.own[id])) continue; const GearPart& p = PARTS[id];
+    R.speed += p.dSpeed; R.boost += p.dBoost; R.turn += p.dTurn; R.use += p.dUse; R.regen += p.dRegen; R.hull += p.hull; hit += p.dHit;
+    switch (c) { case CT_MISSILE: L.blast = p.blast; L.mSpd = p.mSpd; L.mRel = p.mRel; break; case CT_PAINT: R.body = p.col; break; case CT_ACCENT: R.acc = p.col; break;
+      case CT_FLAME: L.flame = p.col; break; case CT_GLASS: L.glass = p.col; break; case CT_WING: L.wing = p.shape; break; case CT_DECAL: L.decal = p.shape; break; }
+  }
+  R.hit *= std::max(.55f, std::min(1.2f, hit)); R.turn = std::max(.6f, std::min(1.9f, R.turn)); R.use = std::max(.1f, R.use); R.regen = std::min(.9f, R.regen); R.hull = std::max(1, std::min(14, R.hull));
+  return L;
+}
+static Look LK;
+static const Look& look() { if (lkDirty) { LK = composeLook(SAVE.rocket); lkDirty = false; } return LK; }
+static const Rocket& cur() { return look().R; }
 struct Perf { int lvl = 0; float ema = 16, slow = 0, warm = 0; };
 static Perf perf;
 static float Q() { static const float b[3] = {0, .5f, 1}; float q = b[std::max(0, std::min(2, SAVE.set.fx))]; return perf.lvl >= 2 ? std::min(q, .5f) : q; }

@@ -36,6 +36,7 @@ static Rect rSpecial() { return {SW - 25 * U, SH - 50 * U, 17 * U, 17 * U}; }
 static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
 static Rect rLeverHit() { return {SW - 10 * U, 19 * U, 10 * U, 48 * U}; }
 static Rect rGear() { return {SW - 11 * U, 10.5f * U, 8 * U, 6.5f * U}; }
+static Rect rWsOpen() { return {SW - 44 * U, 14 * U, 40 * U, 10 * U}; }
 static Rect rBack() { return {SW - 24 * U, 3 * U, 20 * U, 8 * U}; }
 static Rect rSizeM() { return {4 * U, SH - 37 * U, 9 * U, 9 * U}; }
 static Rect rSizeP() { return {26 * U, SH - 37 * U, 9 * U, 9 * U}; }
@@ -116,7 +117,7 @@ static void drawHud() {
     drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
   fillBtn(rBoost(), ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
   { static char fb[16]; int am = ammoLeft(); if (ms.on) std::snprintf(fb, 16, "BOOM"); else if (am > 0) std::snprintf(fb, 16, "FIRE %d", am); else std::snprintf(fb, 16, "RELOAD");
-    fillBtn(rFire(), fb, ms.on ? 1.f : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / RELOAD_T, C_AMBER, ms.on || am == 0 || fireCd > 0); }
+    fillBtn(rFire(), fb, ms.on ? 1.f : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / (RELOAD_T * look().mRel), C_AMBER, ms.on || am == 0 || fireCd > 0); }
   if (R.special) fillBtn(rSpecial(), R.sname, R.cd > 0 ? 1 - S.spCd / R.cd : 1, C_AMBER, S.spCd > 0);
   if (SAVE.set.ctrl == 4) {   // throttle lever (free flight)
     Rect l = rLever(); chunkBox(l, C_INK, .6f, leverId >= 0 ? C_AMBER : C_HUD, .85f); float inner = l.h - 1.6f * U, hh = inner * S.throttle;
@@ -183,7 +184,7 @@ static void drawHangar() {
   float y = 25.5f * U; for (auto& l : wrapText(R.perk, SW * .38f - 4 * U, 1.9f * U)) { drawText(l.c_str(), 4 * U, y, 1.9f * U, rgba(0xd3d7db, 1)); y += 2.8f * U; }
   y += 2 * U; const char* bn[3] = {"SPEED", "HANDLING", "HULL"};
   for (int i = 0; i < 3; i++) { drawText(bn[i], 4 * U, y, 1.8f * U, rgba(C_HAZE, 1)); for (int k = 0; k < 5; k++) fillRect(18 * U + k * 3.2f * U, y + .2f * U, 2.6f * U, 1.6f * U, rgba(k < R.st[i] ? C_AMBER : C_HUD, k < R.st[i] ? 1.f : .18f)); y += 3.6f * U; }
-  drawBtn(rBack(), "BACK", C_CONC);
+  drawBtn(rBack(), "BACK", C_CONC); drawBtn(rWsOpen(), "WORKSHOP", C_ROCKET);
   { drawText("SIZE", 4 * U, SH - 41.5f * U, 1.8f * U, rgba(C_HAZE, 1)); drawBtn(rSizeM(), "-", C_CONC, SAVE.size <= 50); drawBtn(rSizeP(), "+", C_CONC, SAVE.size >= 200);
     drawText((std::to_string(SAVE.size) + "%").c_str(), 19.5f * U, SH - 34 * U, 2.6f * U, rgba(C_AMBER, 1), 1);
     float px = U * 1.5f * SAVE.size / 100.f, cx = SW * .64f, ty = SH * .46f - 5 * px; uint32_t body = RK[S.hSel].body, acc = RK[S.hSel].acc;   // size preview (same rocket icon, scaled)
@@ -205,11 +206,79 @@ static void drawSettings() {
     drawText(("< " + v + " >").c_str(), r.x + r.w - 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_AMBER, 1), 2); }
   drawBtn(rSetBack(), "BACK", C_ROCKET); if (settingsFromPlay) drawBtn(rEnd(), "END RUN", C_CONC);
 }
+
+// ---------- workshop: pick, buy and equip parts for the airframe (9 categories, ~290 parts)
+static int wsCat = 0, wsPage[CT_N] = {0, 0, 0, 0, 0, 0, 0, 0, 0}, wsSel = -2;
+static const int WS_ROWS = 6;
+static Rect rTab(int i) { return {2 * U, 13 * U + i * 8 * U, 17 * U, 7 * U}; }
+static Rect rRow(int i) { return {SW - 49 * U, 13 * U + i * 10.5f * U, 46 * U, 9.5f * U}; }
+static Rect rPgPrev() { return {SW - 49 * U, 77 * U, 14 * U, 8 * U}; }
+static Rect rPgNext() { return {SW - 17 * U, 77 * U, 14 * U, 8 * U}; }
+static Rect rWsAct() { return {SW - 49 * U, SH - 13 * U, 30 * U, 10 * U}; }
+static Rect rWsSell() { return {SW - 17 * U, SH - 13 * U, 14 * U, 10 * U}; }
+static int wsCount() { return CAT_COUNT[wsCat] + 1; }                       // + the stock item
+static int wsIdAt(int idx) { return idx == 0 ? -1 : CAT_FIRST[wsCat] + idx - 1; }
+static void wsPreview() { pvCat = wsSel == -2 ? -1 : wsCat; pvId = wsSel == -2 ? -1 : wsSel; applyLookNow(SAVE.rocket); }
+static void wsSetCat(int c) { wsCat = c; wsSel = -2; wsPreview(); }
+static void wsOpenNow() { wsOpen = true; ensureOwn(); S.hSel = SAVE.rocket; wsSel = -2; wsPreview(); shipScale = 1.15f; shipPos = V3(0, 2000, 0); }
+static void wsCloseNow() { wsOpen = false; shipPos = V3(0, 60, 0); shipScale = .95f; wsSel = -2; pvCat = pvId = -1; applyLookNow(SAVE.rocket); }
+static uint32_t wsSwatch(int cat, int id) {
+  if (id >= 0) return PARTS[id].col;
+  switch (cat) { case CT_PAINT: return RK[SAVE.rocket].body; case CT_ACCENT: return RK[SAVE.rocket].acc; case CT_FLAME: return 0xffa030; default: return 0x5cc0ff; }
+}
+static void drawWorkshop() {   // the 3D plane stays visible in the middle: only the side panels are dark
+  fillRect(0, 0, 50 * U, (float)SH, rgba(0x000000, .86f)); fillRect(SW - 52 * U, 0, 52 * U, (float)SH, rgba(0x000000, .86f));
+  drawText("WORKSHOP", 4 * U, 3 * U, 4.2f * U, rgba(C_HUD, 1)); drawText((std::to_string(SAVE.coins) + " C").c_str(), 4 * U, 9 * U, 2.6f * U, rgba(C_AMBER, 1));
+  for (int i = 0; i < CT_N; i++) { Rect r = rTab(i); bool sel = i == wsCat; chunkBox(r, sel ? 0x3c2800 : C_INK, sel ? .9f : .8f, sel ? C_AMBER : C_HUD, sel ? 1.f : .3f);
+    drawText(CT_NAME[i], r.x + r.w / 2, r.y + 2.2f * U, 2.1f * U, rgba(sel ? C_AMBER : C_HUD, 1), 1); }
+  // stats of the ship as it will fly (preview vs what is equipped now)
+  { Look A = composeLook(SAVE.rocket), B = composeLook(SAVE.rocket, pvCat, pvId); float y = 13 * U; const float px = 1.9f * U;
+    struct L { const char* n; float a, b; int prec; bool lowGood; } ls[] = {{"SPEED", A.R.speed, B.R.speed, 1, false}, {"BOOST", A.R.boost, B.R.boost, 0, false}, {"HANDLING", A.R.turn * 10, B.R.turn * 10, 1, false}, {"HULL", (float)A.R.hull, (float)B.R.hull, 0, false},
+      {"BOOST DRAIN", A.R.use * 100, B.R.use * 100, 0, true}, {"REGEN", A.R.regen * 100, B.R.regen * 100, 0, false}, {"HITBOX", A.R.hit * 100, B.R.hit * 100, 0, true}, {"BLAST", A.blast * 100, B.blast * 100, 0, false},
+      {"MISSILE SPD", A.mSpd * 100, B.mSpd * 100, 0, false}, {"RELOAD TIME", A.mRel * 100, B.mRel * 100, 0, true}};
+    drawText(std::string(RK[SAVE.rocket].name).c_str(), 22 * U, y - 4.6f * U, 2.6f * U, rgba(C_AMBER, 1));
+    for (auto& l : ls) { char b[40]; std::snprintf(b, sizeof b, l.prec ? "%.1f" : "%.0f", l.b); drawText(l.n, 22 * U, y, px, rgba(C_HAZE, 1)); drawText(b, 44 * U, y, px, rgba(C_HUD, 1), 2);
+      float d = l.b - l.a; if (std::fabs(d) > (l.prec ? .04f : .4f)) { std::snprintf(b, sizeof b, l.prec ? "%+.1f" : "%+.0f", d); bool good = l.lowGood ? d < 0 : d > 0; drawText(b, 46 * U, y, px, rgba(good ? 0x58e07a : 0xff5a4a, 1)); } y += 3.2f * U; } }
+  // item list
+  int n = wsCount(), pages = (n + WS_ROWS - 1) / WS_ROWS; wsPage[wsCat] = std::max(0, std::min(pages - 1, wsPage[wsCat]));
+  for (int i = 0; i < WS_ROWS; i++) {
+    int idx = wsPage[wsCat] * WS_ROWS + i; if (idx >= n) break; int id = wsIdAt(idx); Rect r = rRow(i); bool sel = wsSel == id, eq = SAVE.equip[wsCat] == id, own = id < 0 || partOwned(id);
+    chunkBox(r, sel ? 0x3c2800 : C_INK, sel ? .9f : .8f, sel ? C_AMBER : C_HUD, sel ? 1.f : .3f);
+    float tx = r.x + 2 * U; bool sw = wsCat == CT_PAINT || wsCat == CT_ACCENT || wsCat == CT_FLAME || wsCat == CT_GLASS;
+    if (sw) { fillRect(r.x + 2 * U, r.y + 2 * U, 5.5f * U, 5.5f * U, rgba(0xffffff, .9f)); fillRect(r.x + 2.3f * U, r.y + 2.3f * U, 4.9f * U, 4.9f * U, rgba(wsSwatch(wsCat, id), 1)); tx += 7.5f * U; }
+    drawText(id < 0 ? "Stock" : PARTS[id].name.c_str(), tx, r.y + 1.3f * U, 1.8f * U, rgba(C_HUD, 1));
+    drawText(id < 0 ? "Airframe default" : PARTS[id].note.c_str(), tx, r.y + 5 * U, 1.4f * U, rgba(C_HAZE, 1));
+    std::string st = eq ? "EQUIPPED" : own ? "OWNED" : std::to_string(PARTS[id].cost) + " C"; drawText(st.c_str(), r.x + r.w - 2 * U, r.y + 1.5f * U, 1.5f * U, rgba(eq ? 0x58e07a : own ? C_HUD : (SAVE.coins >= PARTS[id].cost ? C_AMBER : 0xff5a4a), 1), 2);
+  }
+  drawBtn(rPgPrev(), "PREV", C_CONC, wsPage[wsCat] == 0, 2.2f * U); drawBtn(rPgNext(), "NEXT", C_CONC, wsPage[wsCat] >= pages - 1, 2.2f * U);
+  drawText((std::to_string(wsPage[wsCat] + 1) + "/" + std::to_string(pages)).c_str(), SW - 26 * U, 79.5f * U, 2.2f * U, rgba(C_HAZE, 1), 1);
+  if (wsSel != -2) {
+    bool own = wsSel < 0 || partOwned(wsSel), eq = SAVE.equip[wsCat] == wsSel; std::string lb = eq ? (wsSel < 0 ? "STOCK" : "UNEQUIP") : own ? "EQUIP" : "BUY " + std::to_string(PARTS[wsSel].cost);
+    drawBtn(rWsAct(), lb.c_str(), C_ROCKET, eq && wsSel < 0 ? true : (!own && SAVE.coins < PARTS[wsSel].cost));
+    if (wsSel >= 0 && own) drawBtn(rWsSell(), "SELL", C_CONC, false, 2.2f * U);
+  } else drawText("Tap a part to preview it", SW - 49 * U, SH - 9 * U, 1.9f * U, rgba(C_HAZE, 1));
+  drawBtn(rBack(), "BACK", C_CONC);
+}
+static void wsTouch(float x, float y) {
+  if (inRect(rBack(), x, y)) { wsCloseNow(); return; }
+  for (int i = 0; i < CT_N; i++) if (inRect(rTab(i), x, y)) { wsSetCat(i); return; }
+  int n = wsCount(), pages = (n + WS_ROWS - 1) / WS_ROWS;
+  if (inRect(rPgPrev(), x, y)) { wsPage[wsCat] = std::max(0, wsPage[wsCat] - 1); return; } if (inRect(rPgNext(), x, y)) { wsPage[wsCat] = std::min(pages - 1, wsPage[wsCat] + 1); return; }
+  for (int i = 0; i < WS_ROWS; i++) { int idx = wsPage[wsCat] * WS_ROWS + i; if (idx < n && inRect(rRow(i), x, y)) { wsSel = wsIdAt(idx); wsPreview(); return; } }
+  if (wsSel == -2) return;
+  if (inRect(rWsAct(), x, y)) {
+    bool own = wsSel < 0 || partOwned(wsSel);
+    if (!own) { if (SAVE.coins < PARTS[wsSel].cost) return; SAVE.coins -= PARTS[wsSel].cost; SAVE.own[wsSel] = 1; SAVE.equip[wsCat] = wsSel; }
+    else if (SAVE.equip[wsCat] == wsSel && wsSel >= 0) SAVE.equip[wsCat] = -1; else SAVE.equip[wsCat] = wsSel;
+    saveGame(); wsSel = -2; wsPreview(); return;
+  }
+  if (wsSel >= 0 && partOwned(wsSel) && inRect(rWsSell(), x, y)) { SAVE.coins += PARTS[wsSel].cost / 2; SAVE.own[wsSel] = 0; if (SAVE.equip[wsCat] == wsSel) SAVE.equip[wsCat] = -1; saveGame(); wsSel = -2; wsPreview(); }
+}
 static void drawUI() {
   if (S.state == 1 && !settingsOpen) drawHud();
   else if (S.state == 0 && !settingsOpen) drawMenu();
   else if (S.state == 2 && !settingsOpen && S.deadT <= 0) drawDead();
-  else if (S.state == 3) drawHangar();
+  else if (S.state == 3) { if (wsOpen) drawWorkshop(); else drawHangar(); }
   if (settingsOpen) drawSettings();
   if (flashA > .01f) fillRect(0, 0, (float)SW, (float)SH, rgba(flashCol, flashA));
   uiLayer();
@@ -235,6 +304,8 @@ static void handleTouch(int action, int id, float x, float y) {
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }
   if (S.state == 3) {
     if (action != 0) return;
+    if (wsOpen) { wsTouch(x, y); return; }
+    if (inRect(rWsOpen(), x, y)) { wsOpenNow(); return; }
     if (inRect(rBack(), x, y)) { closeHangar(); return; }
     for (int i = 0; i < RK_N; i++) if (inRect(rCard(i), x, y)) { S.hSel = i; applyLookNow(i); }
     if (inRect(rSizeM(), x, y)) { SAVE.size = std::max(50, SAVE.size - 10); saveGame(); return; }
