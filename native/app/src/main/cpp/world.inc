@@ -2,14 +2,12 @@
 enum { SP_NONE, SP_CLONE, SP_NOVA, SP_WARP };
 struct Rocket { const char* id; const char* name; const char* perk; int cost; uint32_t body, acc; float speed, boost, turn; int hull; float use, regen, dcd, hit, girth, flame, nose; int special; const char* sname; float cd; bool aoe; int st[3]; };
 static const Rocket RK[] = {
-  {"striker", "Striker", "Balanced all-rounder. A good first rocket.", 0, 0x9097a0, 0xe23b2e, 36, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NONE, "", 0, false, {3, 3, 3}},
-  {"bulwark", "Bulwark", "Armored hull (5). Slower turns. Each kill blasts nearby targets too.", 300, 0x5d646c, 0xd09a1c, 33, 60, .8f, 5, .4f, .18f, 1.3f, 1.15f, 1.3f, 1, 1, SP_NONE, "", 0, true, {2, 2, 5}},
-  {"turbo", "Turbo", "Boost is 35% faster, burns 40% less energy and refills quicker.", 500, 0xc9ced4, 0xff7a1a, 36, 90, 1, 3, .24f, .32f, 1.3f, 1.15f, 1, 1.5f, 1, SP_NONE, "", 0, false, {5, 3, 2}},
-  {"phantom", "Phantom", "Tiny hitbox. Dodge is ready again in 0.6 seconds.", 700, 0x2a2d38, 0x7a5cff, 36, 66, 1.1f, 3, .4f, .18f, .6f, .7f, .78f, 1, 1, SP_NONE, "", 0, false, {3, 5, 2}},
-  {"replicator", "Replicator", "SPECIAL: launches 3 homing clones that blast what they hit.", 1000, 0xaab4a0, 0x2fd08a, 36, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_CLONE, "CLONE", 12, false, {3, 3, 3}},
-  {"nova", "Nova", "SPECIAL: shockwave destroys every target close to you, tanks from farther.", 1300, 0xd8d8e0, 0xff3f9a, 36, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NOVA, "NOVA", 18, false, {3, 3, 3}},
-  {"lightspeed", "Lightspeed", "SPECIAL: 2.5 seconds at light speed. Phase through buildings, unhurt.", 1800, 0xeef6ff, 0x2aa8ff, 38, 66, 1, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1.5f, SP_WARP, "WARP", 15, false, {4, 4, 2}}};
-static const int RK_N = 7;
+  {"falcon", "Falcon", "Balanced fast fighter. Blue delta wings, easy to fly.", 0, 0xe8eef8, 0x2f8cff, 38, 70, 1.05f, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NONE, "", 0, false, {4, 4, 3}},
+  {"crimson", "Crimson", "Heavy gunship: hull 6, every kill also blasts nearby targets. Slow to turn.", 500, 0xd8301f, 0x2a2d38, 33, 60, .8f, 6, .4f, .18f, 1.3f, 1.2f, 1, 1, 1, SP_NONE, "", 0, true, {2, 2, 5}},
+  {"viper", "Viper", "Strike fighter: boost burns 40% less and refills fast. SPECIAL: 3 homing clones.", 900, 0x4aa832, 0xc8ff3a, 37, 92, 1.1f, 3, .24f, .32f, 1.3f, 1.15f, 1, 1.4f, 1, SP_CLONE, "CLONE", 12, false, {4, 5, 2}},
+  {"wraith", "Wraith", "Stealth crescent: tiny hitbox, dodge ready in 0.6 s. SPECIAL: 2.5 s phase warp.", 1400, 0x6a3fd0, 0xd6c8ff, 38, 66, 1.15f, 3, .4f, .18f, .6f, .7f, .9f, 1, 1.3f, SP_WARP, "WARP", 15, false, {4, 5, 2}},
+  {"titan", "Titan", "Twin-boom bomber: hull 5, huge engines. SPECIAL: nova shockwave wipes out all close targets.", 1900, 0xf0b020, 0xe8e8ec, 34, 62, .85f, 5, .4f, .18f, 1.3f, 1.15f, 1, 1.2f, 1, SP_NOVA, "NOVA", 18, false, {2, 2, 5}}};
+static const int RK_N = 5;
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND };
