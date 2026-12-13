@@ -8,6 +8,7 @@ static const Rocket RK[] = {
   {"wraith", "Wraith", "Stealth crescent: tiny hitbox, dodge ready in 0.6 s. SPECIAL: 2.5 s phase warp.", 1400, 0x6a3fd0, 0xd6c8ff, 38, 66, 1.15f, 3, .4f, .18f, .6f, .7f, .9f, 1, 1.3f, SP_WARP, "WARP", 15, false, {4, 5, 2}},
   {"titan", "Titan", "Twin-boom bomber: hull 5, huge engines. SPECIAL: nova shockwave wipes out all close targets.", 1900, 0xf0b020, 0xe8e8ec, 34, 62, .85f, 5, .4f, .18f, 1.3f, 1.15f, 1, 1.2f, 1, SP_NOVA, "NOVA", 18, false, {2, 2, 5}}};
 static const int RK_N = 5;
+static const uint32_t AF_FLAME[RK_N] = {0x3fa4ff, 0xff6a1c, 0x5cff3c, 0xb860ff, 0xffa81c};   // every airframe burns in its own colour
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND };
@@ -72,9 +73,9 @@ static void loadGame() {
   lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
 }
 // ---- the airframe plus every equipped part = what the player actually flies
-struct Look { Rocket R; float blast = 1, mSpd = 1, mRel = 1; uint32_t flame = 0xffa030, glass = 0x5cc0ff; int wing = 0, decal = 0; };
+struct Look { Rocket R; float blast = 1, mSpd = 1, mRel = 1; uint32_t flame = 0xffa030, glass = 0x214a9c; int wing = 0, decal = 0; };
 static Look composeLook(int af, int ovCat = -1, int ovId = -1) {
-  ensureOwn(); Look L; L.R = RK[af]; Rocket& R = L.R; float hit = 1;
+  ensureOwn(); Look L; L.R = RK[af]; L.flame = AF_FLAME[af % RK_N]; Rocket& R = L.R; float hit = 1;
   for (int c = 0; c < CT_N; c++) {
     int id = c == ovCat ? ovId : SAVE.equip[c]; if (id < 0 || id >= (int)PARTS.size() || (c != ovCat && !SAVE.own[id])) continue; const GearPart& p = PARTS[id];
     R.speed += p.dSpeed; R.boost += p.dBoost; R.turn += p.dTurn; R.use += p.dUse; R.regen += p.dRegen; R.hull += p.hull; hit += p.dHit;

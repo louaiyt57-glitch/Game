@@ -72,7 +72,7 @@ static void setMode(int i) {   // the Endless (infinite map) mode is removed fro
   int d = i >= SAVE.mode ? 1 : -1; i = (i + MODES_N) % MODES_N; if (i == MD_ENDLESS) i = (i + d + MODES_N) % MODES_N; SAVE.mode = i; saveGame();
 }
 static void openHangar() {
-  ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 60, 0); shipScale = .95f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
+  ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 2000, 0); shipScale = .85f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
 }
 static void closeHangar() { applyLookNow(SAVE.rocket); shipVisible = false; shipScale = SHIP_S; shipBodyRoll = 0; S.state = 0; ensurePreview(); }
 static void openSettings() { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; initRows(); S.state = settingsFromPlay ? 1 : 4; if (!settingsFromPlay) S.pause = false; }
@@ -170,15 +170,12 @@ static void drawDead() {
     if (S.mode == MD_HOUSES) line(("HOUSES " + std::to_string(S.kills)).c_str()); else if (S.mode == MD_ENDLESS) line(("KILLS " + std::to_string(S.kills)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
   drawBtn(rRetry(), "RETRY", C_ROCKET, false, 4 * U); drawBtn(rToMenu(), "MENU", C_CONC);
 }
-static void drawPlaneIcon(float cx, float ty, float px, uint32_t body, uint32_t acc) {   // top view of the plane from rects, nose up
-  fillRect(cx - .4f * px, ty, .8f * px, 1.5f * px, rgba(acc, 1)); fillRect(cx - .7f * px, ty + 1.5f * px, 1.4f * px, 6.5f * px, rgba(body, 1));
-  fillRect(cx - .35f * px, ty + 2.4f * px, .7f * px, 1.6f * px, rgba(0x58b8ff, 1)); fillRect(cx - 4 * px, ty + 4 * px, 8 * px, 1.3f * px, rgba(body, 1));
-  fillRect(cx - 4 * px, ty + 4 * px, px, 1.3f * px, rgba(acc, 1)); fillRect(cx + 3 * px, ty + 4 * px, px, 1.3f * px, rgba(acc, 1));
-  fillRect(cx - 2 * px, ty + 7.2f * px, 4 * px, .9f * px, rgba(body, 1)); fillRect(cx - .25f * px, ty + 6.4f * px, .5f * px, 1.6f * px, rgba(acc, 1));
-  fillRect(cx - .4f * px, ty + 8.2f * px, .8f * px, 1.4f * px, rgba(0xff9620, 1));
+static void drawPlaneIconAF(float cx, float cy, float px, int af) {   // top-view icon rasterised from the real model (see planes.inc)
+  if (ICON_KEY[af] != lookKeyX(af, -1, -1)) rasterIcon(af);
+  for (int r = 0; r < IC_H; r++) for (int c = 0; c < IC_W; c++) if (ICON[af][r][c]) fillRect(cx + (c - IC_W / 2.f) * px, cy + (r - IC_H / 2.f) * px, px + .6f, px + .6f, rgba(ICON[af][r][c] & 0xffffff, 1));
 }
-static void drawHangar() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
+static void drawHangar() {   // dark panels on the sides, the real 3D plane turns in the middle
+  fillRect(0, 0, SW * .4f, (float)SH, rgba(0x000000, .88f)); fillRect(SW - 48 * U, 0, 48 * U, (float)SH, rgba(0x000000, .88f)); fillRect(SW * .4f, SH - 26 * U, SW * .6f - 48 * U, 26 * U, rgba(0x000000, .8f)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
   drawText("HANGAR", 4 * U, 4 * U, 4.2f * U, rgba(C_HUD, 1)); drawText((std::to_string(SAVE.coins) + " C").c_str(), 4 * U, 11 * U, 2.8f * U, rgba(C_AMBER, 1));
   drawText(R.name, 4 * U, 19 * U, 4 * U, rgba(C_AMBER, 1));
   float y = 25.5f * U; for (auto& l : wrapText(R.perk, SW * .38f - 4 * U, 1.9f * U)) { drawText(l.c_str(), 4 * U, y, 1.9f * U, rgba(0xd3d7db, 1)); y += 2.8f * U; }
@@ -187,12 +184,10 @@ static void drawHangar() {
   drawBtn(rBack(), "BACK", C_CONC); drawBtn(rWsOpen(), "WORKSHOP", C_ROCKET);
   { drawText("SIZE", 4 * U, SH - 41.5f * U, 1.8f * U, rgba(C_HAZE, 1)); drawBtn(rSizeM(), "-", C_CONC, SAVE.size <= 50); drawBtn(rSizeP(), "+", C_CONC, SAVE.size >= 200);
     drawText((std::to_string(SAVE.size) + "%").c_str(), 19.5f * U, SH - 34 * U, 2.6f * U, rgba(C_AMBER, 1), 1);
-    float px = U * 1.5f * SAVE.size / 100.f, cx = SW * .64f, ty = SH * .46f - 5 * px; uint32_t body = RK[S.hSel].body, acc = RK[S.hSel].acc;   // size preview (same rocket icon, scaled)
-    drawPlaneIcon(cx, ty, px, body, acc); }
+  }
   for (int i = 0; i < RK_N; i++) { Rect r = rCard(i); bool sel = i == S.hSel; chunkBox(r, sel ? 0x3c2800 : C_INK, sel ? .85f : .8f, sel ? C_AMBER : C_HUD, sel ? 1.f : .3f);
     // icon: little rocket from rects
-    float cx = r.x + r.w / 2, ty = r.y + 2 * U, px = U * .55f; uint32_t body = RK[i].body, acc = RK[i].acc;
-    drawPlaneIcon(cx, ty, px, body, acc);
+    float cx = r.x + r.w / 2; drawPlaneIconAF(cx, r.y + 7.4f * U, .36f * U, i);
     drawText(RK[i].name, cx, r.y + 12.5f * U, 1.7f * U, rgba(C_HUD, 1), 1);
     std::string sub = SAVE.rocket == i ? "EQUIPPED" : (SAVE.owned & (1u << i)) ? "OWNED" : std::to_string(RK[i].cost) + " C"; drawText(sub.c_str(), cx, r.y + 16 * U, 1.5f * U, rgba(C_AMBER, 1), 1); }
   std::string lbl; bool dim = false; if (SAVE.rocket == S.hSel) { lbl = "EQUIPPED"; dim = true; } else if (owned) lbl = "EQUIP"; else { lbl = "BUY " + std::to_string(R.cost); dim = SAVE.coins < R.cost; }
@@ -220,8 +215,8 @@ static int wsCount() { return CAT_COUNT[wsCat] + 1; }                       // +
 static int wsIdAt(int idx) { return idx == 0 ? -1 : CAT_FIRST[wsCat] + idx - 1; }
 static void wsPreview() { pvCat = wsSel == -2 ? -1 : wsCat; pvId = wsSel == -2 ? -1 : wsSel; applyLookNow(SAVE.rocket); }
 static void wsSetCat(int c) { wsCat = c; wsSel = -2; wsPreview(); }
-static void wsOpenNow() { wsOpen = true; ensureOwn(); S.hSel = SAVE.rocket; wsSel = -2; wsPreview(); shipScale = 1.15f; shipPos = V3(0, 2000, 0); }
-static void wsCloseNow() { wsOpen = false; shipPos = V3(0, 60, 0); shipScale = .95f; wsSel = -2; pvCat = pvId = -1; applyLookNow(SAVE.rocket); }
+static void wsOpenNow() { wsOpen = true; ensureOwn(); S.hSel = SAVE.rocket; wsSel = -2; wsPreview(); }
+static void wsCloseNow() { wsOpen = false; wsSel = -2; pvCat = pvId = -1; applyLookNow(SAVE.rocket); }
 static uint32_t wsSwatch(int cat, int id) {
   if (id >= 0) return PARTS[id].col;
   switch (cat) { case CT_PAINT: return RK[SAVE.rocket].body; case CT_ACCENT: return RK[SAVE.rocket].acc; case CT_FLAME: return 0xffa030; default: return 0x5cc0ff; }
