@@ -59,7 +59,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
-  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); SAVE.owned |= 1;
+  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode == MD_ENDLESS) SAVE.mode = MD_CAMPAIGN; SAVE.owned |= 1;
   SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
 }
 static const Rocket& cur() { return RK[SAVE.rocket]; }

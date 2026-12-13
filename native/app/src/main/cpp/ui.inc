@@ -67,7 +67,9 @@ static const int NROWS = 10;
 static void setMap(int i) {
   SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
-static void setMode(int i) { SAVE.mode = (i + MODES_N) % MODES_N; saveGame(); }
+static void setMode(int i) {   // the Endless (infinite map) mode is removed from the menu: skip it in either direction
+  int d = i >= SAVE.mode ? 1 : -1; i = (i + MODES_N) % MODES_N; if (i == MD_ENDLESS) i = (i + d + MODES_N) % MODES_N; SAVE.mode = i; saveGame();
+}
 static void openHangar() {
   ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 60, 0); shipScale = .95f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
 }
