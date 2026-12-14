@@ -714,7 +714,7 @@ struct State {
   std::string endKick, endTitle;
 };
 static State S;
-static V3 shipPos, vel, knockV, fwdV, rgtV;
+static V3 shipPos, vel, knockV, fwdV, rgtV, upV(0, 1, 0);
 
 static void clearWorld() {
   for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (Target* t : c->tg) { t->release(); delete t; } delete c; }

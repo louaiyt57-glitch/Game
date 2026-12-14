@@ -5,7 +5,7 @@ struct Toast { std::string a, b; float t = 0, dur = 0; };
 static Toast toastS; static uint32_t flashCol = 0; static float flashA = 0;
 static void toast(const std::string& a, const std::string& b = "", float sec = 1.8f) { toastS.a = a; toastS.b = b; toastS.t = toastS.dur = sec; }
 static void flash(uint32_t c, float a) { flashCol = c; flashA = a; }
-static V3 camPos, camLook, camFwd; static float camFov = 62;
+static V3 camPos, camLook, camFwd, camUp(0, 1, 0); static float camFov = 62;
 static const float ZERO3[3] = {0, 0, 0};
 
 // ---------- ship meshes
@@ -130,6 +130,9 @@ static V3 AIM(0, 0, -1);
 struct CtrlP { float yl, rate, vl, vb, cb; };
 static const CtrlP CTRL[5] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2f}, {3, 3.4f, .7f, .55f, .9f}, {3.4f, 2.5f, 5, 4, .5f}, {4.5f, 2.3f, 5, 4, .3f}};
 static float angDiff(float a) { while (a > PI_) a -= 2 * PI_; while (a < -PI_) a += 2 * PI_; return a; }
+static V3 rotAxis(V3 v, V3 k, float a) { float c = std::cos(a), s = std::sin(a); return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c)); }   // Rodrigues rotation of v about unit axis k
+static bool shipBasisOn = false; static float gRollV = 0, gPitchV = 0, gTurnW = 0;   // pilot flight: the plane's attitude is the basis (fwdV, rgtV, upV), not yaw/pitch angles
+static M4 attBasisM() { M4 r; r.m[0] = rgtV.x; r.m[1] = rgtV.y; r.m[2] = rgtV.z; r.m[4] = upV.x; r.m[5] = upV.y; r.m[6] = upV.z; r.m[8] = -fwdV.x; r.m[9] = -fwdV.y; r.m[10] = -fwdV.z; return r; }
 
 // ---------- missile: fired from the plane, then steered by the player until it detonates
 struct Missile { bool on = false; V3 p, d; float yaw = 0, pitch = 0, yawV = 0, pitchV = 0, sx = 0, sy = 0, speed = 0, life = 0, roll = 0; int side = 0; };
@@ -193,7 +196,7 @@ static void dodge() {
   const Rocket& R = cur(); float ix = stick.x;
   S.dodgeDir = std::fabs(ix) > .2f ? (ix > 0 ? 1.f : -1.f) : (frand() < .5f ? -1.f : 1.f);
   S.dodgeT = .38f; S.dodgeCd = R.dcd; S.invuln = std::max(S.invuln, .55f); sWhoosh();
-  M4 ro = mEulerYXZ(S.pitch, S.yaw, 0); rgtV = mDir(ro, V3(1, 0, 0)); vel += rgtV * (S.dodgeDir * 36);
+  vel += rgtV * (S.dodgeDir * 36);
   sparkBurst(shipPos, -rgtV.x * S.dodgeDir, 0, -rgtV.z * S.dodgeDir, 10);
 }
 static void special() {
@@ -201,7 +204,7 @@ static void special() {
   S.spCd = R.cd;
   if (R.special == SP_CLONE) {
     for (float off : {-.3f, 0.f, .3f}) {
-      M4 ro = mEulerYXZ(S.pitch + (off == 0 ? .06f : 0), S.yaw + off, 0); V3 d = mDir(ro, V3(0, 0, -1)); clones.push_back({shipPos + fwdV * 2, d, 6});
+      V3 d = rotAxis(fwdV, upV, off); if (off == 0.f) d = rotAxis(d, rgtV, .06f); clones.push_back({shipPos + fwdV * 2, d, 6});
     }
     sWhoosh(); toast("Clones away", "3 homing rockets", 1.2f);
   } else if (R.special == SP_NOVA) {
@@ -248,8 +251,8 @@ static void fireMissile() {
   if (ammoLeft() == 0) { toast("Reloading", "", .6f); return; }
   if (fireCd > 0) return;
   int side = mount[0] ? 0 : 1; mount[side] = false; mountAnim[side] = 0; ms.side = side;
-  M4 pr = mEulerYXZ(S.pitch, S.yaw, 0); V3 rt = mDir(pr, V3(1, 0, 0)), up = mDir(pr, V3(0, 1, 0));
-  ms.on = true; ms.p = shipPos + rt * ((side ? -1.f : 1.f) * mntX * SHIP_S * shipK()) + up * (mntZ * SHIP_S * shipK()) + fwdV * (mntY * SHIP_S * shipK() + 3.f); ms.yaw = S.yaw; ms.pitch = S.pitch; ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
+  V3 rt = rgtV, up = upV;
+  ms.on = true; ms.p = shipPos + rt * ((side ? -1.f : 1.f) * mntX * SHIP_S * shipK()) + up * (mntZ * SHIP_S * shipK()) + fwdV * (mntY * SHIP_S * shipK() + 3.f); ms.yaw = std::atan2(-fwdV.x, -fwdV.z); ms.pitch = std::asin(clampf(fwdV.y, -1.f, 1.f)); ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
   ms.speed = std::max(vel.len() * 1.15f, 110.f) * look().mSpd; ms.life = MSL_LIFE; ms.d = fwdV; stick.x = stick.y = 0;
   sWhoosh(); flash(0xffffff, .15f); toast("Missile away", "Steer it - press again to detonate", 1.6f);
 }
@@ -290,12 +293,14 @@ static void recordBest() {
 }
 static void resetShip() {
   S.orbYaw = 0; S.orbPit = .1f; AIM = V3(0, 0, -1); shipPos = S.inf ? V3(0, 45, 0) : V3(0, 40, 330 * 1.7f);
-  S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .6f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
+  S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .7f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
+  fwdV = V3(0, 0, -1); rgtV = V3(1, 0, 0); upV = V3(0, 1, 0); gRollV = gPitchV = 0; shipBasisOn = SAVE.set.ctrl == 4;
   knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1;
 }
 static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float flameLen = 1; static int shipLook = 0;
+static M4 shipRotM() { return shipBasisOn ? attBasisM() : mEulerYXZ(shipPitch, shipYaw, 0); }
 static V3 shipLocal(V3 pos, float lx, float ly, float lz) {   // plane-local point -> world, with the same transform the plane is drawn with
-  M4 m = mul(mTrans(pos.x, pos.y, pos.z), mul(mEulerYXZ(shipPitch, shipYaw, 0), mul(mScale(shipScale, shipScale, shipScale), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)))));
+  M4 m = mul(mTrans(pos.x, pos.y, pos.z), mul(shipRotM(), mul(mScale(shipScale, shipScale, shipScale), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)))));
   return V3(m.m[0] * lx + m.m[4] * ly + m.m[8] * lz + m.m[12], m.m[1] * lx + m.m[5] * ly + m.m[9] * lz + m.m[13], m.m[2] * lx + m.m[6] * ly + m.m[10] * lz + m.m[14]);
 }
 static void endRun(const char* kick, const char* title) {
@@ -363,6 +368,33 @@ static void modeTick(float dt) {
   } else if (m == MD_FREE) S.dist += vel.len() * dt;
   if (S.inf) updateChunks(false);
 }
+// ---------- pilot flight (CONTROLS: Free): the plane is a free rigid body - roll about the nose, pitch about the wings, any attitude incl. inverted and loops.
+//   stick X: up to 85% = bank angle (the plane holds the bank and carves the turn by itself), full deflection = continuous barrel roll.
+//   stick Y: pitch rate (G-limited: slower at high speed, mushy near stall). Released stick = wings level. Pull + bank = hard turn.
+static void flyAttitude(float dt, float vSp, const Rocket& R, float sens) {
+  const float sx = S.sx, sy = S.sy, s = std::max(S.speed, 1.f), vr = s / vSp;
+  float auth = clampf(vr / .6f, .3f, 1.f); if (vr > 1) auth *= std::max(.5f, std::pow(1.f / vr, .4f));
+  const float rollMax = 4.6f * R.turn * sens, pitchMax = 2.0f * R.turn * sens * auth;
+  const V3 F = fwdV, Rg = rgtV, U = upV;
+  const float wpv = std::sqrt(std::max(0.f, 1 - F.y * F.y)), phi = std::atan2(-Rg.y, U.y);   // phi: bank angle, right wing down positive
+  const bool bankMode = wpv > .45f && std::fabs(phi) < 1.75f, pulling = std::fabs(sy) > .25f; const float asx = std::fabs(sx), sg = sx < 0 ? -1.f : 1.f;
+  float cmd = 0;
+  if (bankMode && asx <= .85f) { if (asx > .06f || !pulling) cmd = angDiff(sx / .85f * 1.3f - phi) * 4.2f; }
+  else if (bankMode) cmd = angDiff(sg * 1.3f - phi) * 4.2f + sg * ((asx - .85f) / .15f) * rollMax;
+  else if (asx > .06f) cmd = sx * rollMax;
+  else if (wpv > .45f && !pulling) cmd = angDiff(0 - phi) * 3.5f;
+  cmd = clampf(cmd, -rollMax * 1.05f, rollMax * 1.05f);
+  float pcmd = -sy * pitchMax;
+  if (std::fabs(sy) < .1f && bankMode && wpv > .5f && vr > .4f) pcmd = clampf(-std::asin(clampf(F.y, -1.f, 1.f)) * .5f, -.7f, .7f) * (1 - std::fabs(sy) * 10.f);   // stick released: the nose eases back toward the horizon
+  gRollV += (cmd - gRollV) * (1 - std::exp(-dt * 8.f)); gPitchV += (pcmd - gPitchV) * (1 - std::exp(-dt * 6.5f));
+  float wy = 0;   // a banked wing turns the plane by itself: coordinated level turn
+  if (bankMode) { float wv = clampf((wpv - .35f) / .4f, 0.f, 1.f) * clampf((1.75f - std::fabs(phi)) / .5f, 0.f, 1.f); wy = clampf(-std::tan(clampf(phi, -1.3f, 1.3f)) * 34.f / s * wv * (1 - .55f * clampf(std::fabs(sy) * 1.5f, 0.f, 1.f)) * (1 - clampf((asx - .8f) / .1f, 0.f, 1.f)), -1.7f, 1.7f); }
+  gTurnW = std::hypot(gPitchV, wy);
+  V3 w = F * gRollV + Rg * gPitchV + V3(0, wy, 0);
+  const float st = clampf(1 - vr / .32f, 0.f, 1.f); if (st > 0) w += F.cross(V3(0, -1, 0)).norm() * (st * 1.5f);   // stall: the nose drops toward the ground
+  float ang = w.len() * dt;
+  if (ang > 1e-6f) { V3 ax = w.norm(); fwdV = rotAxis(F, ax, ang); upV = rotAxis(U, ax, ang); rgtV = rotAxis(Rg, ax, ang); }
+}
 static void nextLevel();
 static void updatePlay(float dt) {
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
@@ -383,44 +415,50 @@ static void updatePlay(float dt) {
     }
     if (shipPos.y < 2.6f && AIM.y < 0) { AIM.y = 0; AIM = AIM.norm(); }
     float ny = std::atan2(-AIM.x, -AIM.z); S.yawV = clampf(angDiff(ny - S.yaw) / std::max(dt, .001f), -3, 3); S.yaw = ny; S.pitch = clampf(std::asin(clampf(AIM.y, -.99f, .99f)), -1.25f, 1.25f);
+  } else if (ci == 4) { flyAttitude(dt, vSp, R, sens);
   } else {
     S.yawV += (-S.sx * CT.rate * R.turn * sens - S.yawV) * ka; S.pitchV += (-S.sy * (ci == 4 ? 1.9f : 2.0f) * R.turn * sens - S.pitchV) * ka;
     S.yaw += S.yawV * dt; S.pitch += S.pitchV * dt; if (ci != 4 && std::fabs(S.sy) < .08f) S.pitch *= 1 - std::min(1.f, dt * .45f); S.pitch = clampf(S.pitch, ci == 4 ? -1.5f : -1.2f, ci == 4 ? 1.5f : 1.2f);
   }
   bool wantB = btnBoost && !ms.on && S.energy > .04f && !warping; S.boostOn = wantB;
   S.energy = clampf(S.energy + (wantB ? -R.use : R.regen) * dt, 0, 1);
-  if (warping) { S.warpT -= dt; S.speed += (230 - S.speed) * std::min(1.f, dt * 6); } else S.speed += ((wantB ? vBo : vSp) - S.speed) * std::min(1.f, dt * (wantB ? 3.5f : 1.8f));
+  if (warping) { S.warpT -= dt; S.speed += (230 - S.speed) * std::min(1.f, dt * 6); } else if (ci != 4) S.speed += ((wantB ? vBo : vSp) - S.speed) * std::min(1.f, dt * (wantB ? 3.5f : 1.8f));
   S.dodgeCd = std::max(0.f, S.dodgeCd - dt); S.invuln = std::max(0.f, S.invuln - dt); S.comboT = std::max(0.f, S.comboT - dt); S.spCd = std::max(0.f, S.spCd - dt);
   float spin = 0; if (S.dodgeT > 0) { S.dodgeT = std::max(0.f, S.dodgeT - dt); float q = S.dodgeT / .38f; spin = -S.dodgeDir * (1 - q) * PI_ * 2; }
   V3& p = shipPos; S.warn = false;
-  if (!S.inf && (std::fabs(p.x) > 340 * WK || std::fabs(p.z) > 370 * WK)) { S.warn = true; S.yaw += angDiff(std::atan2(p.x, p.z) - S.yaw) * std::min(1.f, dt * 2.2f); }
-  M4 ro = mEulerYXZ(S.pitch, S.yaw, 0); fwdV = mDir(ro, V3(0, 0, -1)); rgtV = mDir(ro, V3(1, 0, 0));
+  if (!S.inf && (std::fabs(p.x) > 340 * WK || std::fabs(p.z) > 370 * WK)) { S.warn = true; float da = angDiff(std::atan2(p.x, p.z) - S.yaw) * std::min(1.f, dt * 2.2f); S.yaw += da;
+    if (ci == 4) { const V3 Y(0, 1, 0); fwdV = rotAxis(fwdV, Y, da); rgtV = rotAxis(rgtV, Y, da); upV = rotAxis(upV, Y, da); } }
+  if (ci == 4) { shipBasisOn = true; fwdV = fwdV.norm(); rgtV = fwdV.cross(upV).norm(); upV = rgtV.cross(fwdV).norm(); S.yaw = std::atan2(-fwdV.x, -fwdV.z); S.pitch = std::asin(clampf(fwdV.y, -1.f, 1.f)); }
+  else { shipBasisOn = false; M4 ro = mEulerYXZ(S.pitch, S.yaw, 0); fwdV = mDir(ro, V3(0, 0, -1)); rgtV = mDir(ro, V3(1, 0, 0)); upV = mDir(ro, V3(0, 1, 0)); }
   V3 tv = fwdV * S.speed;
   if (ci == 4) {   // FREE flight: thrust along the nose, gravity, drag, inertia - the nose can point anywhere
-    float vt = 1.3f * vSp, c = 28.f / (vt * vt), thr = S.throttle, Tb = c * vBo * vBo;
+    float vt = 1.9f * vSp, c = 28.f / (vt * vt), thr = S.throttle, vtB = 1.7f * vBo, Tb = c * vtB * vtB;   // terminal speeds: full throttle 1.55x cruise, afterburner 1.5x boost
     float T = wantB ? Tb * std::max(thr, .7f) : 28.f * thr; S.thrustNow = T;
     if (warping) vel = fwdV * 230.f;
-    else {
-      float spd = vel.len(); V3 perp = vel - fwdV * vel.dot(fwdV); vel = vel - perp * (1 - std::exp(-.5f * dt));
-      float fv = vel.dot(fwdV), lq = clampf(fv / (.85f * vSp), 0.f, 1.f), lift = 14.f * lq * lq * std::max(0.f, 1 - std::fabs(fwdV.y) * 1.25f);   // wing lift: forward speed holds level flight, slow/steep = sink
-      V3 acc = fwdV * T + V3(0, -14 + lift, 0) - vel * (c * spd); vel += acc * dt;
+    else {   // energy flight: thrust - drag - climb/dive; the velocity follows the nose with a short lag, so hard turns bleed speed
+      float sp = S.speed, gl = sp * gTurnW; sp += (T - c * sp * sp - 11.f * fwdV.y - .0006f * gl * gl) * dt; sp = std::max(sp, 0.f);   // last term: induced drag, hard pulls bleed speed
+      float kv = 1 - std::exp(-dt * 5.5f); V3 vd = vel.len2() > 1 ? vel.norm() : fwdV; vd = (vd * (1 - kv) + fwdV * kv).norm(); vel = vd * sp;
     }
     S.speed = vel.len();
   } else if (warping) vel = tv; else { float kk = 1 - std::exp(-dt * (wantB ? CT.vb : CT.vl)); vel = vel * (1 - kk) + tv * kk; }
   if (!aim) AIM = fwdV;
   S.slip = 0; { float vs = vel.len(); if (vs > 5) S.slip = std::acos(clampf(fwdV.dot(vel) / vs, -1, 1)); }
-  p += vel * dt; p += knockV * dt; knockV = knockV * std::max(0.f, 1 - dt * 3.2f);
-  const float sk = shipK() * 1.3f; float gnd = ci == 4 ? std::max(2.3f * sk, (.5f + 4.7f * std::sin(std::max(0.f, S.pitch))) * sk) : 2.3f * sk;   // nose-up: the tail must not sink into the ground
+  const float sk = shipK() * 1.3f;
+  { V3 dp = (vel + knockV) * dt; int ns = ci == 4 ? (int)clampf(std::ceil(dp.len() / 2.2f), 1.f, 8.f) : 1;   // fast jets move in sub-steps so thin walls cannot be skipped
+    for (int i = 0; i < ns; i++) { p += dp * (1.f / ns); if (i + 1 < ns && !warping) { collideWorld(R.hit * sk); if (S.state != 1) return; } } }
+  knockV = knockV * std::max(0.f, 1 - dt * 3.2f);
+  auto liftNose = [&](float amt) { if (ci == 4) { fwdV = rotAxis(fwdV, rgtV, amt); upV = rotAxis(upV, rgtV, amt); } else S.pitch += amt; };
+  float gnd = ci == 4 ? std::max(2.3f * sk, (.5f + 4.7f * std::sin(std::max(0.f, S.pitch))) * sk) : 2.3f * sk;   // nose-up: the tail must not sink into the ground
   if (ci == 4 && p.y < gnd) {   // landing: gentle touchdown rests on the ground, hard impact hurts
-    p.y = gnd; if (S.pitch < -.1f) { S.pitch = -.1f; if (S.pitchV < 0) S.pitchV = 0; }   // cannot dig the nose into the ground
+    p.y = gnd; { float pn = ci == 4 ? std::asin(clampf(fwdV.y, -1.f, 1.f)) : S.pitch; if (pn < -.1f) { liftNose(-.1f - pn); if (S.pitchV < 0) S.pitchV = 0; } }   // cannot dig the nose into the ground
     float imp = -vel.y; if (vel.y < 0) vel.y = 0;
     if (imp > 24 && !warping) { sparkBurst(p, 0, 1, 0, 18); if (!planeSafe()) { S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) { die(); return; } } }
     float fr = std::exp(-(S.throttle < .3f ? 2.4f : .5f) * dt); vel.x *= fr; vel.z *= fr; S.grounded = S.throttle < .3f || vel.y <= 0;
-    if (S.throttle < .12f && vel.len() < 6) S.pitch += (0.f - S.pitch) * std::min(1.f, dt * .6f);
+    if (S.throttle < .12f && vel.len() < 6) liftNose(-S.pitch * std::min(1.f, dt * .6f));
     if (imp > 6) sparkBurst(p, 0, 1, 0, 3);
   } else if (p.y < gnd) { p.y = gnd; if (vel.y < 0) vel.y = 0; if (S.pitch < 0) S.pitch += dt * 1.6f; if (S.speed > 30) sparkBurst(p, 0, 1, 0, 2); }
-  if (p.y > 260) p.y = 260;
-  S.roll += ((S.yawV * (ci == 2 ? 1.1f : .85f)) - S.roll) * std::min(1.f, dt * 5); shipBodyRoll = S.roll + spin;
+  { float cap = ci == 4 ? 560.f : 260.f; if (p.y > cap) { p.y = cap; if (ci == 4) { if (vel.y > 0) vel.y = 0; if (fwdV.y > 0) liftNose(-dt * 1.3f); } } }
+  S.roll += ((S.yawV * (ci == 2 ? 1.1f : .85f)) - S.roll) * std::min(1.f, dt * 5); shipBodyRoll = (ci == 4 ? 0.f : S.roll) + spin;
   shipPitch = S.pitch; shipYaw = S.yaw;
   if (!warping) collideWorld(R.hit * sk);
   if (S.state != 1) return;
@@ -480,6 +518,7 @@ static void updateTargets(float dt) {
 // ---------- camera
 static float menuT = 0;
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
+  camUp = V3(0, 1, 0);
   if (mode == 0) { float a = S.t * .12f; camPos = V3(std::sin(a) * 520, 200, std::cos(a) * 520); camLook = V3(0, 40, 0); camFov = 62; camFwd = (camLook - camPos).norm(); return; }
   if (mode == 1) {   // hangar / workshop: the plane turns against open sky. The hangar keeps it in the free middle between its text panels.
     V3 off = wsOpen ? V3(0, 0, 0) : V3(-3.0f, -1.7f, 0);
@@ -491,13 +530,16 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
     camFwd = (camLook - camPos).norm(); camFov = lerpf(camFov, 78 + (ms.speed - 118) * .25f, std::min(1.f, dt * 5)); return;
   }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
-  V3 camDir = fwdV; if (vel.len2() > 4) camDir = (fwdV * (1 - CT.cb) + vel.norm() * CT.cb).norm();
-  V3 lf = fwdV; if (SAVE.set.ctrl == 4 && S.state == 1) { V3 hz(-std::sin(S.yaw), 0, -std::cos(S.yaw)); camDir = (hz + V3(0, fwdV.y * .45f, 0)).norm(); lf = camDir; }
+  const bool pilot = SAVE.set.ctrl == 4 && S.state == 1; static V3 cF(0, 0, -1), cU(0, 1, 0);   // pilot flight: the camera follows the plane's attitude, its up-vector lags a little so rolls and loops read well
+  if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm(); cU = cU * (1 - kU) + upV * kU; cU = (cU - cF * cU.dot(cF)).norm(); }
+  camUp = V3(0, 1, 0);
+  V3 camDir = fwdV; if (vel.len2() > 4 && !pilot) camDir = (fwdV * (1 - CT.cb) + vel.norm() * CT.cb).norm();
+  V3 lf = fwdV; if (pilot) { camDir = cF; lf = cF; if (cm <= 1) camUp = cU; }
   float back = 15 + (S.boostOn ? 2.5f : 0) + (S.warpT > 0 ? 4 : 0), up = 4.4f, look = 14, fovBase = 62; V3 tmp;
   if (cm == 1) { back = 27 + (S.boostOn ? 3 : 0); up = 9; }
   { float kc = (.55f + .45f * shipK()) * 1.35f; back *= kc; up *= kc; }
-  if (cm == 0 || cm == 1) { tmp = p + camDir * -back; tmp.y += up; }
-  else if (cm == 2) { tmp = p + fwdV * 3.2f; tmp.y += 1.1f; look = 60; fovBase = 76; }
+  if (cm == 0 || cm == 1) { tmp = p + camDir * -back; if (pilot) tmp += cU * up; else tmp.y += up; }
+  else if (cm == 2) { tmp = p + fwdV * 3.2f; if (pilot) { tmp += upV * 1.1f; camUp = upV; lf = fwdV; } else tmp.y += 1.1f; look = 60; fovBase = 76; }
   else if (cm == 3) { tmp = p + camDir * -14; tmp.y += 46; look = 2; }
   else { float ang = S.yaw + S.orbYaw, pt = .22f + S.orbPit; tmp = V3(p.x + std::sin(ang) * std::cos(pt) * 22, p.y + std::sin(pt) * 22, p.z + std::cos(ang) * std::cos(pt) * 22); look = 6; }
   static V3 cp, cl;
@@ -604,7 +646,7 @@ static void renderScene() {
   resizeFbo(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   drawCalls = 0; glDisable(GL_CULL_FACE);
-  M4 proj = mPersp(camFov, (float)SW / SH, .5f, 2600), view = mLookAt(camPos, camLook, V3(0, 1, 0)); gVP = mul(proj, view);
+  M4 proj = mPersp(camFov, (float)SW / SH, .5f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
   // sky (rotation-only view)
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
     glUseProgram(progS); glUniformMatrix4fv(glGetUniformLocation(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(glGetUniformLocation(progS, "u_tex"), 0);
@@ -637,7 +679,7 @@ static void renderScene() {
   }
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
-    M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(mEulerYXZ(shipPitch, shipYaw, 0), mScale(shipScale, shipScale, shipScale)));
+    M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale)));
     drawShipModel(sb, flameLen, true);
     if (S.state == 1 || S.state == 3) {   // missiles hanging under the wings (same local frame as the plane mesh)
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
