@@ -580,10 +580,10 @@ static void perfTick(float raw) {
   if (perf.ema > 36) { perf.slow += raw; if (perf.slow > 2.2f) { perf.lvl++; perf.slow = 0; perf.ema = 22; applyPerf(); } } else perf.slow = std::max(0.f, perf.slow - raw);
 }
 static int blockSize() {
-  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(2, (int)std::lround(SH / 170.0));
+  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 360.0));   // Auto: ~360 lines, smoothed
   return b + (perf.lvl >= 3 ? 1 : 0);
 }
-static void resizeFbo() { int b = blockSize(); setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
+static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
 
 // ---------- game flow
 static void applyLookNow(int ri) { if (shipLookIdx != lookKey(ri)) buildShip(ri); shipLook = ri; }
@@ -617,6 +617,7 @@ static void setSceneUniforms(const M4& vp) {
   glUniform4f(wU[U_PL1], env.pl1.x, env.pl1.y, env.pl1.z, env.pr1); glUniform3f(wU[U_PLC1], c1.x, c1.y, c1.z);
   glUniform3f(wU[U_FOGC], env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(wU[U_FOGD], env.fogD); glUniform1f(wU[U_SAT], env.sat);
   glUniform3f(wU[U_CAM], camPos.x, camPos.y, camPos.z); glUniform3f(wU[U_CAMF], camFwd.x, camFwd.y, camFwd.z);
+  glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
 static M4 targetBase(const Target* t) {
@@ -646,7 +647,10 @@ static void renderScene() {
   resizeFbo(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   drawCalls = 0; glDisable(GL_CULL_FACE);
-  M4 proj = mPersp(camFov, (float)SW / SH, .5f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
+  M4 proj = mPersp(camFov, (float)SW / SH, 1.f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
+  { const float* m = gVP.m; V3 sp = camPos + env.sunD * 1000.f;   // where the sun is on screen (for the lens glare in the post pass)
+    float x = m[0] * sp.x + m[4] * sp.y + m[8] * sp.z + m[12], y = m[1] * sp.x + m[5] * sp.y + m[9] * sp.z + m[13], w = m[3] * sp.x + m[7] * sp.y + m[11] * sp.z + m[15];
+    post.sunI = 0; if (w > 1) { float sx = x / w * .5f + .5f, sy = y / w * .5f + .5f; if (sx > .02f && sx < .98f && sy > .02f && sy < .98f) { post.sunX = sx; post.sunY = sy; post.sunI = .85f * clampf(MAPS[curMapIdx].sunI, .4f, 1.2f); } } }
   // sky (rotation-only view)
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
     glUseProgram(progS); glUniformMatrix4fv(glGetUniformLocation(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(glGetUniformLocation(progS, "u_tex"), 0);
@@ -658,7 +662,7 @@ static void renderScene() {
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { M4 gm = mTrans(std::floor(camPos.x / 50) * 50, 0, std::floor(camPos.z / 50) * 50); setMat(matGround); drawMesh(groundMesh, gm); }
+  { M4 gm = mTrans(std::floor(camPos.x / 50) * 50, 0, std::floor(camPos.z / 50) * 50); setMat(matGround); glUniform1f(wU[U_MACRO], MAPS[curMapIdx].gk == GK_SEA ? 2.f : 1.f); drawMesh(groundMesh, gm); glUniform1f(wU[U_MACRO], 0); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
@@ -712,6 +716,42 @@ static void renderScene() {
     for (auto& p : t->parts) if (p.type == PT_BEACON && p.visible) {
       Mat m = p.mat; m.alpha = .3f + .1f * std::sin(S.t * 3 + (t->tank ? t->ph : t->w)); setMat(m); drawMesh(*p.mesh, mul(base, p.local));
     }
+  }
+  // shadows: everything is flattened along the sun ray onto the ground; drawn late with a depth bias so they never z-fight
+  if (env.sunD.y > .12f && S.state != 3 && S.state != 0) {
+    const V3 sd = env.sunD; const float sy = std::max(sd.y, .34f), kx = sd.x / sy, kz = sd.z / sy; const bool island = MAPS[curMapIdx].kind == MK_ISLAND;
+    static GLuint shVbo = 0; if (!shVbo) glGenBuffers(1, &shVbo);
+    Mat sh; sh.unlit = true; sh.tint = rgbV(0x03050c); sh.blend = true; sh.depthWrite = false;
+    glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-2.f, -8.f);
+    if (shipVisible && S.state == 1) {   // the plane's own shadow: it grows sharper as you drop toward the ground
+      float al = .44f * clampf(1.f - (shipPos.y - 6.f) / 260.f, 0.f, 1.f);
+      if (al > .02f) { sh.alpha = al; setMat(sh); M4 SM; SM.m[4] = -kx; SM.m[5] = 0; SM.m[6] = -kz; SM.m[13] = .05f;
+        M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale)));
+        M4 m = mul(SM, mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)))); drawMesh(shipA, m); drawMesh(shipR, m); }
+    }
+    if (!island) {   // buildings and other solids near the camera
+      static std::vector<Vert> shV; shV.clear();
+      struct P2 { float x, y; };
+      auto addBox = [&](const AABB& b) {
+        P2 pt[8]; int n = 0; const float ys[2] = {std::max(b.y0, 0.f), b.y1};
+        for (int a = 0; a < 2; a++) for (int c = 0; c < 2; c++) for (int d = 0; d < 2; d++) pt[n++] = {(c ? b.x1 : b.x0) - ys[a] * kx, (d ? b.z1 : b.z0) - ys[a] * kz};
+        std::sort(pt, pt + 8, [](const P2& p, const P2& q) { return p.x < q.x || (p.x == q.x && p.y < q.y); });
+        P2 h[16]; int k = 0; auto cr = [](const P2& o, const P2& a, const P2& b2) { return (a.x - o.x) * (b2.y - o.y) - (a.y - o.y) * (b2.x - o.x); };
+        for (int i = 0; i < 8; i++) { while (k >= 2 && cr(h[k - 2], h[k - 1], pt[i]) <= 0) k--; h[k++] = pt[i]; }
+        for (int i = 6, t = k + 1; i >= 0; i--) { while (k >= t && cr(h[k - 2], h[k - 1], pt[i]) <= 0) k--; h[k++] = pt[i]; }
+        k--; if (k < 3) return; P2 c0{0, 0}; for (int i = 0; i < k; i++) { c0.x += h[i].x; c0.y += h[i].y; } c0.x /= k; c0.y /= k;
+        for (int i = 0; i < k; i++) { P2 a = h[i], b2 = h[(i + 1) % k];
+          shV.push_back({c0.x, .05f, c0.y, 0, 1, 0, 0, 0, 255, 255, 255, 255}); shV.push_back({a.x, .05f, a.y, 0, 1, 0, 0, 0, 255, 255, 255, 255}); shV.push_back({b2.x, .05f, b2.y, 0, 1, 0, 0, 0, 255, 255, 255, 255}); }
+      };
+      for (Chunk* c : chunks) for (auto& b : c->ob) {
+        if (b.y1 < 5 || b.y0 > 6 || shV.size() > 5400) continue; if (b.x1 - b.x0 < 1.f && b.z1 - b.z0 < 1.f) continue;
+        float dx = (b.x0 + b.x1) * .5f - camPos.x, dz = (b.z0 + b.z1) * .5f - camPos.z; if (dx * dx + dz * dz > 380.f * 380.f) continue; addBox(b); }
+      for (Target* t : targets) { if (!t->alive || !t->visible || t->tank || t->b.y1 < 5 || shV.size() > 5400) continue;
+        float dx = (t->b.x0 + t->b.x1) * .5f - camPos.x, dz = (t->b.z0 + t->b.z1) * .5f - camPos.z; if (dx * dx + dz * dz > 380.f * 380.f) continue; addBox(t->b); }
+      if (!shV.empty()) { sh.alpha = .3f; setMat(sh); glBindBuffer(GL_ARRAY_BUFFER, shVbo); glBufferData(GL_ARRAY_BUFFER, shV.size() * sizeof(Vert), shV.data(), GL_STREAM_DRAW);
+        Mesh dm; dm.vbo = shVbo; dm.n = (int)shV.size(); drawMesh(dm, M4()); }
+    }
+    glDisable(GL_POLYGON_OFFSET_FILL);
   }
   // particles
   { glUseProgram(progP); glUniformMatrix4fv(glGetUniformLocation(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(glGetUniformLocation(progP, "u_tex"), 0);

@@ -16,6 +16,7 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_LEQUAL 0x203
 #define GL_CULL_FACE 0xB44
 #define GL_DEPTH_TEST 0xB71
+#define GL_POLYGON_OFFSET_FILL 0x8037
 #define GL_BLEND 0xBE2
 #define GL_UNPACK_ALIGNMENT 0xCF5
 #define GL_TEXTURE_2D 0xDE1
@@ -46,7 +47,7 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 void glActiveTexture(GLenum); void glAttachShader(GLuint, GLuint); void glBindAttribLocation(GLuint, GLuint, const GLchar*); void glBindBuffer(GLenum, GLuint); void glBindFramebuffer(GLenum, GLuint);
 void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield);
 void glClearColor(GLfloat, GLfloat, GLfloat, GLfloat); void glCompileShader(GLuint); GLuint glCreateProgram(void); GLuint glCreateShader(GLenum); void glDeleteBuffers(GLsizei, const GLuint*);
-void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GLsizei, const GLuint*); void glDeleteTextures(GLsizei, const GLuint*); void glDepthFunc(GLenum); void glDepthMask(GLboolean);
+void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GLsizei, const GLuint*); void glDeleteTextures(GLsizei, const GLuint*); void glDepthFunc(GLenum); void glPolygonOffset(GLfloat, GLfloat); void glDepthMask(GLboolean);
 void glDisable(GLenum); void glDisableVertexAttribArray(GLuint); void glDrawArrays(GLenum, GLint, GLsizei); void glEnable(GLenum); void glEnableVertexAttribArray(GLuint);
 void glFramebufferRenderbuffer(GLenum, GLenum, GLenum, GLuint); void glFramebufferTexture2D(GLenum, GLenum, GLenum, GLuint, GLint); void glGenBuffers(GLsizei, GLuint*); void glGenFramebuffers(GLsizei, GLuint*);
 void glGenRenderbuffers(GLsizei, GLuint*); void glGenTextures(GLsizei, GLuint*); void glGenerateMipmap(GLenum); void glGetShaderInfoLog(GLuint, GLsizei, GLsizei*, GLchar*); void glGetShaderiv(GLuint, GLenum, GLint*);

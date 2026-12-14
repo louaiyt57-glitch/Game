@@ -17,15 +17,15 @@ enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
-  {"Industrial Quarter", "Concrete · smog", MK_STD, {0x06070a, 0x1b1c20, 0x5a3a26, 0x201c1b, 0x0e1012}, 0x231f1f, .0058f, 0x8f99a6, 0x1b1612, .95f, 0xffc690, .85f, 0x24272a, GK_NONE, {0x6d7176, 0x3f4246, 0x5c534b, 0x48505a}, 0x5b5f64, 0x17191c, 0x7a3f22, 0xc98a2a, 0x161b21, 0x4d5640, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
-  {"Sahara Outpost", "Sandstone · heat haze", MK_STD, {0x2f5a8a, 0x8fb0cc, 0xf2cf94, 0xc99a5e, 0x7b5530}, 0xcfa879, .0046f, 0xffe2b0, 0x6a4a28, 1.05f, 0xfff0c0, 1.1f, 0xb48a55, GK_SAND, {0xb99565, 0xa37f52, 0xc8a574, 0x8f7048}, 0xa58a64, 0x3a2e22, 0x8a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
-  {"Arctic Port", "Ice · containers · snow", MK_STD, {0x0f2238, 0x5f8bb0, 0xc9e2f2, 0x9cc0d8, 0x5d7f99}, 0xa9c4d6, .0052f, 0xcfe4ff, 0x5a6a78, 1.05f, 0xe8f4ff, .9f, 0xc3d0da, GK_SNOW, {0x8e9aa6, 0x5b6c7c, 0x7b8fa3, 0xb0bcc7}, 0x9aa7b3, 0x2a3540, 0x9a4a30, 0xffdca0, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
-  {"Neon District", "Night · synth glow", MK_STD, {0x050011, 0x1a0b3a, 0xff2f9e, 0x2a0a4a, 0x0a0418}, 0x1c0b36, .0056f, 0x7f6bff, 0x1a0a30, .95f, 0xff66cc, .6f, 0x120d22, GK_NONE, {0x2a2350, 0x1d2a55, 0x40235a, 0x233a66}, 0x3a3560, 0x0f0b1f, 0xc0307a, 0x22e8ff, 0x0b0b25, 0x5a2a8a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
-  {"Ember Foundry", "Slag · lava glow", MK_STD, {0x120404, 0x3a0e0a, 0xff6a1a, 0x4a1208, 0x1a0806}, 0x2a0f0a, .006f, 0xff8a60, 0x2a0e08, .9f, 0xff7a30, .8f, 0x2a1714, GK_LAVA, {0x4a3a36, 0x3a2a28, 0x5a3a30, 0x33292a}, 0x4f403b, 0x1a1110, 0xb04a1a, 0xff7a1a, 0x140a08, 0x6a2a1a, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
-  {"Metropolis", "Skyscrapers · neon night", MK_METRO, {0x060a1c, 0x152a52, 0xe86a8a, 0x2a2040, 0x0a0d16}, 0x1a2038, .0048f, 0x9db8ff, 0x1a1c2a, .95f, 0xffb0a0, .7f, 0x1c1f26, GK_ROAD, {0x26364f, 0x1d2a40, 0x34425e, 0x2c3a54}, 0x4a5266, 0x12151c, 0x7a3050, 0xffe08a, 0x0c1220, 0x3a4a5a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
-  {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x02070a, 0x0a2a30, 0x2fd0b0, 0x0b2024, 0x04090b}, 0x0a2a30, .0062f, 0x6fd0c0, 0x0a1a1c, 1.f, 0xa0fff0, .7f, 0x0c1416, GK_NONE, {0x2a4a4e, 0x1f3a40, 0x35585c, 0x28464a}, 0x3a5258, 0x0f1a1d, 0xe05a1a, 0x30ffd0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
-  {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x120006, 0x3a0a1c, 0xff2a4a, 0x2a0612, 0x0c0206}, 0x2a0a16, .0068f, 0xff8aa0, 0x1a0610, 1.f, 0xff6a7a, .75f, 0x120408, GK_NONE, {0x4a1e2c, 0x3a1622, 0x5a2a38, 0x40202c}, 0x5a3a44, 0x1a0a10, 0xffb020, 0xff3a5a, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
-  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x174f9e, 0x4b93dc, 0xbfe0f4, 0xa6cbe4, 0x2a6db8}, 0xa9cde6, .0022f, 0xc4dcff, 0x4a5a3c, .74f, 0xffe6bc, 1.2f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
+  {"Industrial Quarter", "Concrete · golden smog", MK_STD, {0x203f6a, 0xd89468, 0xf2b27a, 0xc07a50, 0x6a4a3a}, 0xb98a68, .0042f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
+  {"Sahara Outpost", "Sandstone · heat haze", MK_STD, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
+  {"Arctic Port", "Ice · containers · snow", MK_STD, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
+  {"Neon District", "Night · synth glow", MK_STD, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0050f, 0x6a5cff, 0x2a0a40, .9f, 0x8fa8ff, .6f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
+  {"Ember Foundry", "Slag · lava glow", MK_STD, {0x0a0505, 0x3a1a14, 0xff7a28, 0x7a2810, 0x1a0a08}, 0x6a2e12, .0050f, 0xa88a80, 0x8a3c16, 1.1f, 0xff9050, 1.5f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
+  {"Metropolis", "Skyscrapers · sunset", MK_METRO, {0x161c58, 0x9a5a98, 0xff9a58, 0xa8486a, 0x28203a}, 0x84608c, .0040f, 0x9aa0e8, 0x4a3048, .95f, 0xffa868, 1.2f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
+  {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x040e14, 0x0e3640, 0x3ad0c0, 0x143a40, 0x040a0c}, 0x143e46, .0056f, 0x78d8d0, 0x103038, .95f, 0xb8fff0, .85f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
+  {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x0c0414, 0x3a0c3a, 0xff3050, 0x701428, 0x0c0206}, 0x2c0c26, .0056f, 0x9aa6ff, 0x4a1030, 1.0f, 0xffb0b8, 1.1f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
+  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targets", false}, {"endless", "Endless", "Infinite map · survive", true}, {"free", "Free flight", "No goal · no damage", true},
@@ -280,13 +280,16 @@ static uint32_t satColor(uint32_t c, float k) {
   float r = ((c >> 16) & 255) / 255.f, g = ((c >> 8) & 255) / 255.f, b = (c & 255) / 255.f, y = .299f * r + .587f * g + .114f * b;
   auto f = [&](float v) { return (uint32_t)(clampf(y + (v - y) * k, 0, 1) * 255.f + .5f); }; return (f(r) << 16) | (f(g) << 8) | f(b);
 }
+#include "fx.inc"
 static void applyMap(int mi) {
-  const MapDef& M = MAPS[mi]; buildShared();
-  env.sat = 2.0f;   // every map: colours pushed to double saturation
-  uint32_t sk5[5]; for (int i = 0; i < 5; i++) sk5[i] = satColor(M.sky[i], 2.0f);
-  freeTex(tSky); tSky = texSky(sk5);
-  env.fogC = rgbV(satColor(M.fog, 2.0f)); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
-  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = (M.kind == MK_ISLAND ? V3(-.62f, .8f, .5f) : V3(-.7f, 1, .55f)).norm();   // island: lower sun = stronger shading on terraces and walls
+  const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared();
+  static const float MSAT[MAPS_N] = {1.34f, 1.1f, 1.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f};   // vivid but balanced: the palettes carry the colour, the grade adds vibrance
+  const float SATK = MSAT[mi];
+  env.sat = SATK;
+  freeTex(tSky); tSky = texSkyDome(M, FX, SATK);
+  env.fogC = rgbV(satColor(M.fog, SATK)); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
+  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = FX.sun.norm();
+  post.shT = rgbV(FX.shT); post.hiT = rgbV(FX.hiT); post.con = FX.con; post.vib = FX.vib; post.bloom = FX.bloom; post.expo = FX.expo; post.vig = FX.vig; post.thr = FX.thr; post.sunCol = rgbV(FX.disc) * .95f; post.sunI = 0;
   for (int i = 0; i < 4; i++) freeTex(texWallT[i]); freeTex(texConcT); freeTex(texDarkT); freeTex(texRustT); freeTex(texGroundT); freeTex(texHazT);
   texHazT = texHazard();
   for (int i = 0; i < K_N; i++) matK[i] = Mat();
