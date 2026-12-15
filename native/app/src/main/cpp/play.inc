@@ -34,6 +34,7 @@ static void emitSlab(std::vector<Vert>& o, const std::vector<std::pair<float, fl
   for (int i = 0; i < n; i++) { int j = (i + 1) % n; V3 a0 = M(P[i], z0), b0 = M(P[j], z0), b1 = M(P[j], z1), a1 = M(P[i], z1); pushTri(o, a0, b0, b1, col); pushTri(o, a0, b1, a1, col); }
 }
 #include "planes.inc"
+static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r);   // defined in enemy.inc
 static void buildShip(int ri) {
   const Look LKB = composeLook(ri, pvCat, pvId); const Rocket& R = LKB.R; shipA.release(); shipR.release(); flameMesh.release(); msA.release(); msR.release(); shipLookIdx = lookKey(ri); shipAccC = R.acc; shipFlameC = LKB.flame;
   const uint32_t DK = 0x2a2d31, WH = 0xdadee2, GL = LKB.glass; const float g = R.girth;
@@ -209,7 +210,7 @@ static void special() {
     sWhoosh(); toast("Clones away", "3 homing rockets", 1.2f);
   } else if (R.special == SP_NOVA) {
     PEmit e; e.life = .7f; e.s0 = 3; e.s1 = 95; e.c0 = 0xffffff; e.c1 = 0xff3f9a; e.a = .9f; pRing.emit(shipPos, 0, 0, 0, e);
-    explode(shipPos, 1.5f); flash(0xff3f9a, .35f);
+    explode(shipPos, 1.5f); flash(0xff3f9a, .35f); enemyBlast(shipPos, 150, 12);
     for (Target* t : targets) { if (!t->alive) continue; float d = t->center.dist(shipPos); if (d < (t->tank ? 170 : 130)) delayed.push_back({(40 + d * 6) / 1000.f, 0, t, t->center, 0}); }
     toast("Nova", "Shockwave", 1.f);
   } else if (R.special == SP_WARP) { S.warpT = 2.5f; S.invuln = std::max(S.invuln, 2.7f); sWhoosh(); flash(0x9ad0ff, .4f); toast("Light speed", "Nothing can touch you", 1.3f); }
@@ -244,6 +245,7 @@ static void endMissile(V3 p, Target* direct) {
     if (!t->alive || t == direct) continue; float d = t->center.dist(p);
     if (d < 38 * bl + (t->tank ? 6.f : std::max(t->w, t->d) * .3f)) delayed.push_back({(30 + d * 5) / 1000.f, 0, t, t->center, 0});
   }
+  enemyBlast(p, 38 * bl + 14, 9.f);
 }
 static void fireMissile() {
   if (!livePlay()) return;
@@ -271,6 +273,7 @@ static void updateMissile(float dt) {
     ms.p += ms.d * (ms.speed * sdt);
     for (Target* t : targets) if (t->alive && hitTarget(t, ms.p, 2.2f)) { hitT = t; dead = true; break; }
     if (!dead) for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (ms.p.x > b.x0 - 1 && ms.p.x < b.x1 + 1 && ms.p.y > b.y0 - 1 && ms.p.y < b.y1 + 1 && ms.p.z > b.z0 - 1 && ms.p.z < b.z1 + 1) { dead = true; break; } if (dead) break; }
+    if (!dead && missileHitsEnemy(ms.p, 2.2f)) dead = true;
     if (!dead && ms.p.y < 1.2f) dead = true;
   }
   if (!dead && ms.life <= 0) dead = true;
@@ -295,7 +298,7 @@ static void resetShip() {
   S.orbYaw = 0; S.orbPit = .1f; AIM = V3(0, 0, -1); shipPos = S.inf ? V3(0, 45, 0) : V3(0, 40, 330 * 1.7f);
   S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .7f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
   fwdV = V3(0, 0, -1); rgtV = V3(1, 0, 0); upV = V3(0, 1, 0); gRollV = gPitchV = 0; shipBasisOn = SAVE.set.ctrl == 4;
-  knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1;
+  knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1; S.dmgAcc = 0;
 }
 static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float flameLen = 1; static int shipLook = 0;
 static M4 shipRotM() { return shipBasisOn ? attBasisM() : mEulerYXZ(shipPitch, shipYaw, 0); }
@@ -515,6 +518,8 @@ static void updateTargets(float dt) {
   }
 }
 
+#include "enemy.inc"
+
 // ---------- camera
 static float menuT = 0;
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
@@ -594,16 +599,16 @@ static void startRun() {
   S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
   S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
   perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear();
-  applyMap(SAVE.map); resetShip(); if (S.inf) initInfinite(); else buildLevel();
+  applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel();
   S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0;
   if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
   else { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Sector 1", "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.6f); }
 }
 static void nextLevel() {
-  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); flash(0xffffff, .5f);
+  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f);
   int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Sector " + std::to_string(S.level), "Destroy " + std::to_string(n) + " targets - hull +1", 2.6f);
 }
-static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); buildLevel(); }
+static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); }
 static void ensurePreview() { if (infActive) previewLevel(); }
 
 // ---------- scene rendering
@@ -681,6 +686,7 @@ static void renderScene() {
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
   }
+  drawEnemies(); drawEnemyMissiles();
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
     M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale)));
@@ -729,6 +735,7 @@ static void renderScene() {
         M4 sb = mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale)));
         M4 m = mul(SM, mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)))); drawMesh(shipA, m); drawMesh(shipR, m); }
     }
+    if (S.state == 1 || S.state == 2) enemyShadows(kx, kz, sh);
     if (!island) {   // buildings and other solids near the camera
       static std::vector<Vert> shV; shV.clear();
       struct P2 { float x, y; };
@@ -759,7 +766,7 @@ static void renderScene() {
     glUniform3f(glGetUniformLocation(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(glGetUniformLocation(progP, "u_fogD"), env.fogD);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]);
-    pSmoke.draw(right, up); pFire.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+    pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
   blitFbo();
 }

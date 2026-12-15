@@ -28,7 +28,7 @@ static const MapDef MAPS[] = {
   {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
-static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · clear targets", false}, {"endless", "Endless", "Infinite map · survive", true}, {"free", "Free flight", "No goal · no damage", true},
+static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · targets & jets", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
   {"houses", "House strike", "90 s · hit the houses", true}, {"race", "Race", "10 rings · beat the clock", true}};
 static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
@@ -114,6 +114,7 @@ struct Target {
   AABB b{}, b0{}; V3 center; std::string nm;   // nm: 'Ship' / 'Plane' / 'Car' for toasts
   // tank
   bool axisX = false; float lane = 0, a = 0, b2 = 0, u = 0, sp = 10, ph = 0, puff = 0; int dir = 1; float turAng = 0;
+  float gunCd = 2.5f, armor = 1.f, aimA = 0; bool aimInit = false;   // tank gun (enemy.inc)
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
@@ -714,6 +715,7 @@ struct State {
   float clearT = 0, deadT = 0, t = 0, spCd = 0, warpT = 0, amb = 0, orbYaw = 0, orbPit = .1f, dist = 0, timeLeft = 90, raceT = 0, slip = 0, prevS = 0, fps = 0;
   float throttle = .6f, thrustNow = 0; bool grounded = false;
   bool boostOn = false, warn = false, snap = true, raceDone = false, hasPrev = false;
+  float dmgAcc = 0;   // fractional enemy damage toward the next hull pip
   std::string endKick, endTitle;
 };
 static State S;

@@ -15,6 +15,10 @@ static void noiseHit(float f0, float f1, float dur, float gain, bool hp) {
 static void sBoom(float size) { noiseHit(2200, 70, 1.1f + size * .2f, std::min(1.f, .3f + size * .25f), false); }
 static void sThud() { noiseHit(700, 60, .35f, .8f, false); }
 static void sWhoosh() { noiseHit(500, 3200, .35f, .35f, true); }
+static void sGun() { noiseHit(4200, 1500, .05f, .2f, true); }
+static void sEnemyGun() { noiseHit(3000, 900, .06f, .1f, true); }
+static void sShell() { noiseHit(1200, 140, .3f, .55f, false); }
+static void sAlarm() { noiseHit(1700, 1700, .13f, .3f, true); }
 static inline float rn() { return (float)((int32_t)mulberry(aSeed)) / 2147483648.f; }
 static inline float lpCoef(float fc) { return 1.f - std::exp(-2.f * PI_ * fc / AR); }
 
