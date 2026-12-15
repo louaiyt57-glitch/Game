@@ -19,6 +19,8 @@ static void sGun() { noiseHit(4200, 1500, .05f, .2f, true); }
 static void sEnemyGun() { noiseHit(3000, 900, .06f, .1f, true); }
 static void sShell() { noiseHit(1200, 140, .3f, .55f, false); }
 static void sAlarm() { noiseHit(1700, 1700, .13f, .3f, true); }
+static void sBossWarn() { noiseHit(520, 520, .5f, .55f, false); noiseHit(780, 780, .5f, .35f, false); }
+static void sLaser() { noiseHit(2600, 1500, .5f, .3f, true); }
 static inline float rn() { return (float)((int32_t)mulberry(aSeed)) / 2147483648.f; }
 static inline float lpCoef(float fc) { return 1.f - std::exp(-2.f * PI_ * fc / AR); }
 

@@ -8,11 +8,12 @@ struct Enemy {
   float sp = 60, hp = 8, R = 6, t = 0, fireCd = 2, gunT = 0, missCd = 6, brkT = 0, bank = 0, spin = 0, ph = 0, flashT = 0, smk = 0;
   int burstN = 0, state = 0, side = 0;
 };
-struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0; };   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell
+struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0; };   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell, 3 = boss plasma orb / mine
 struct EMsl { V3 p, d; float life = 0, speed = 90; };           // hostile homing missile
 struct Flare { V3 p, v; float life = .08f, max = .08f, size = 2; uint32_t col = 0xffffff; };   // muzzle flash / hit flash, drawn as a star
 static std::vector<Enemy> enemies; static std::vector<Shot> shots; static std::vector<EMsl> emsls; static std::vector<Flare> flares;
 static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3()) { if (flares.size() < 80) { Flare f; f.p = p; f.v = v; f.life = f.max = life; f.size = size; f.col = col; flares.push_back(f); } }
+static bool bossHitSeg(V3 p0, V3 p1, float r, float dmg); static void bossBlast(V3 p, float r, float dmg); static V3 bossAimPoint(); static bool bossActive(); static void bossReset(); static void bossForgetGl(); static void updateBoss(float dt);
 static float waveT = 6, alarmT = 0, gunHeat = 0, gunCd = 0, lockDist = 0; static int waveN = 0, gunSide = 0, gunSnd = 0;
 static bool btnGun = false, gunHot = false, lockOn = false, mslWarn = false; static int gunId = -1; static V3 lockPos, lockVel;
 
@@ -62,9 +63,12 @@ static void damageEnemy(Enemy& e, float dmg, V3 pos) {
 static void enemyBlast(V3 p, float r, float dmg) {   // missile / nova shockwave
   for (Enemy& e : enemies) { if (!e.alive) continue; float d = e.p.dist(p), reach = r + e.R; if (d < reach) damageEnemy(e, dmg * (1.f - .5f * d / reach), e.p); }
   for (EMsl& m : emsls) if (m.life > 0 && m.p.dist(p) < r) { m.life = 0; explode(m.p, 1.2f); }
+  for (Shot& s : shots) if (s.kind == 3 && s.life > 0 && s.p.dist(p) < r) { s.life = 0; addFlare(s.p, 5.f, s.col, .1f); }
+  bossBlast(p, r, dmg);
 }
 static bool missileHitsEnemy(V3 p, float r) {   // the player's steered missile
   for (Enemy& e : enemies) if (e.alive && e.p.dist(p) < e.R + r) { damageEnemy(e, 14.f, p); return true; }
+  if (bossHitSeg(p, p, r, 14.f)) return true;
   for (EMsl& m : emsls) if (m.life > 0 && m.p.dist(p) < 3.f + r) { m.life = 0; explode(m.p, 1.4f); return true; }
   return false;
 }
@@ -105,12 +109,12 @@ static void spawnWave() {
   toast(nJ > 0 ? "Hostile aircraft" : "Drones inbound", std::to_string(nJ) + (nJ == 1 ? " jet" : " jets") + " - " + std::to_string(nD) + (nD == 1 ? " drone" : " drones"), 2.1f); sWhoosh(); waveN++;
 }
 static void updateWaves(float dt) {
-  if (S.clearT > 0) return;   // sector cleared: no reinforcements
+  if (S.clearT > 0 || bossActive()) return;   // sector cleared or boss fight: no extra waves
   waveT -= dt; if (waveT > 0) return;
   if (liveEnemies() <= 1) { spawnWave(); waveT = 13.f + (waveN % 3) * 3.f; } else waveT = 2.f;
 }
 static void resetCombat() {
-  enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0;
+  enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
 }
 
 // ---------- jets
@@ -215,6 +219,7 @@ static void updateGun(float dt) {
     float score = (1.f - cs) * 40.f + dist * .0012f; if (score < best) { best = score; lockOn = true; lockPos = pos; lockVel = pv; lockDist = dist; } };
   for (const Enemy& e : enemies) if (e.alive) consider(e.p, e.v, 450.f);
   for (const EMsl& m : emsls) if (m.life > 0) consider(m.p, m.d * m.speed, 380.f);
+  if (bossActive()) consider(bossAimPoint(), V3(), 900.f);
   for (Target* t : targets) if (t->alive && t->tank && t->visible) { V3 tv = t->axisX ? V3(t->dir * t->sp, 0, 0) : V3(0, 0, t->dir * t->sp); consider(t->center + V3(0, 1.6f, 0), tv, 420.f); }
   if (btnGun && !gunHot) {
     gunCd -= dt; int guard = 0;
@@ -242,8 +247,10 @@ static void updateShots(float dt) {
       for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); dead = true; break; }
       if (!dead) for (EMsl& m : emsls) if (m.life > 0 && segSphere(p0, s.p, m.p, 3.2f)) { m.life = 0; explode(m.p, 1.3f); dead = true; break; }
       if (!dead) for (Target* t : targets) if (t->alive && t->tank && t->visible && segSphere(p0, s.p, t->center + V3(0, 1.8f, 0), 5.8f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); gunHitTank(t, s.p); dead = true; break; }
+      if (!dead && bossHitSeg(p0, s.p, s.r, 1.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }
+      if (!dead) for (Shot& o : shots) if (o.kind == 3 && o.life > 0 && segSphere(p0, s.p, o.p, o.r + 1.f)) { o.life = 0; addFlare(o.p, 6.f, o.col, .09f); sparkBurst(o.p, 0, 1, 0, 4); dead = true; break; }
     } else if (!dead && s.kind != 0) {
-      if (segSphere(p0, s.p, shipPos, pr + s.r)) { addFlare(s.p, s.kind == 2 ? 9.f : 4.4f, s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); damagePlayer(s.kind == 2 ? 1.f : .2f, s.kind == 2); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 6); dead = true; }
+      if (segSphere(p0, s.p, shipPos, pr + s.r)) { float dm = s.dmg > 0 ? s.dmg : (s.kind == 2 ? 1.f : .2f); addFlare(s.p, s.kind == 3 ? 7.f : s.kind == 2 ? 9.f : 4.4f, s.kind == 3 ? s.col : s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); damagePlayer(dm, dm >= .9f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 6); dead = true; }
       else if (s.kind == 2 && Q() > 0) { if (frand() < .9f * Q()) { PEmit sm; sm.life = .9f; sm.s0 = 1.6f; sm.s1 = 5.f; sm.c0 = 0x6a645e; sm.c1 = 0x24221f; sm.a = .55f; sm.drag = 1.4f; pSmoke.emit(s.p - s.v.norm() * 2.f, (frand() - .5f) * 2, .8f, (frand() - .5f) * 2, sm); }
         PEmit fp; fp.life = .22f; fp.s0 = 2.2f; fp.s1 = .5f; fp.c0 = 0xffc060; fp.c1 = 0xff4a10; fp.a = .9f; fp.drag = 3; pFire.emit(s.p - s.v.norm() * 1.4f, 0, 0, 0, fp); }
     }
@@ -270,6 +277,8 @@ static void updateEMsls(float dt) {
   }
 }
 
+#include "boss.inc"
+#include "bossai.inc"
 static void updateCombat(float dt) {
   if (S.state != 1 || S.pause) return;
   updateGun(dt);
@@ -279,6 +288,7 @@ static void updateCombat(float dt) {
     if (e.type == EN_JET) updateJet(e, dt); else updateDrone(e, dt);
     if (S.state != 1) return;
   }
+  updateBoss(dt); if (S.state != 1) return;
   updateShots(dt); if (S.state != 1) return;
   updateEMsls(dt); if (S.state != 1) return;
   { size_t w = 0; for (size_t i = 0; i < flares.size(); i++) { Flare f = flares[i]; f.life -= dt; if (f.life <= 0) continue; f.p += f.v * dt; flares[w++] = f; } flares.resize(w); }
@@ -310,10 +320,11 @@ static void buildEnemyMeshes() {
   emitCol(vt, V3(-1.9f, -.03f, -.18f), V3(1.9f, .03f, .18f), 0x20242a); emitCol(vt, V3(-.18f, -.03f, -1.9f), V3(.18f, .03f, 1.9f), 0x20242a);
   enDroneBody = makeMesh(vb); enDroneGlow = makeMesh(vg); enRotor = makeMesh(vt);
 }
-static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; shotVbo = 0; enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
+static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
 
 // ---------- drawing
 static void drawEnemies() {
+  drawBoss();
   if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
   for (Enemy& e : enemies) {
     if (!e.alive || !clipVisible(e.p, 16.f)) continue;
@@ -338,6 +349,7 @@ static void drawEnemies() {
   }
 }
 static void enemyShadows(float kx, float kz, Mat& sh) {
+  bossShadow(kx, kz, sh);
   for (Enemy& e : enemies) {
     if (!e.alive || e.type != EN_JET || !clipVisible(e.p, 20.f)) continue;
     float al = .4f * clampf(1.f - (e.p.y - 6.f) / 260.f, 0.f, 1.f); if (al < .03f) continue;
@@ -349,7 +361,7 @@ static void enemyShadows(float kx, float kz, Mat& sh) {
 // tracers, shells and flashes. Drawn inside the particle pass (progP: per-vertex alpha, fog): a saturated alpha-blended body so they read on bright skies,
 // then additive hot layers (colour, then white core) that the bloom turns into a glow, and a small star flare at the head instead of a round blob.
 static void drawShots(V3 right, V3 up) {
-  if (shots.empty() && flares.empty()) return;
+  if (shots.empty() && flares.empty() && beams.empty()) return;
   static std::vector<PVert> body, add; body.clear(); add.clear();
   auto pv = [&](std::vector<PVert>& o, V3 q, uint32_t col, float a) { o.push_back({q.x, q.y, q.z, .5f, .5f, (uint8_t)((col >> 16) & 255), (uint8_t)((col >> 8) & 255), (uint8_t)(col & 255), (uint8_t)(clampf(a, 0.f, 1.f) * 255.f)}); };
   auto streak = [&](std::vector<PVert>& o, V3 tail, V3 head, float w, float cap, uint32_t col, float aMax) {   // tapered ribbon, camera-facing about its axis, pointed tail and head
@@ -378,11 +390,21 @@ static void drawShots(V3 right, V3 up) {
       float len = std::min(7.5f, flown); V3 tail = s.p - dn * len, head = s.p;
       streak(body, tail, head, .62f * k, 1.f * k, 0xff3a14, .92f); streak(add, tail + dn * (len * .2f), head, .36f * k, .9f * k, 0xffa050, .95f); streak(add, tail + dn * (len * .4f), head + dn * .5f, .15f * k, .6f * k, 0xfff4d8, 1.f);
       star(head + dn * .6f, 3.0f * k, .26f * k, 0xff9a60, .9f);
+    } else if (s.kind == 3) {   // boss plasma orb / mine: saturated ball with a hot core and a sparkle
+      float pu = 1.f + .12f * std::sin(S.t * 14.f + s.p.x * .3f), rr = s.r * 1.2f * k * pu; uint32_t cc = s.col ? s.col : 0xff60d0;
+      for (int q = 0; q < 12; q++) { float a0 = q * .5235988f, a1 = (q + 1) * .5235988f; pv(body, s.p, cc, .95f); pv(body, s.p + right * (std::cos(a0) * rr) + up * (std::sin(a0) * rr), cc, .8f); pv(body, s.p + right * (std::cos(a1) * rr) + up * (std::sin(a1) * rr), cc, .8f); }
+      disc(s.p, rr * 2.1f, cc, .5f); disc(s.p, rr * .55f, 0xffffff, 1.f); star(s.p, rr * 2.4f, rr * .22f, cc, .8f);
     } else {                    // tank shell: fireball with a long flame tail
       float len = std::min(20.f, flown); V3 tail = s.p - dn * len, head = s.p;
       streak(body, tail, head, 1.5f * k, 2.f * k, 0xff6a10, .9f); streak(add, tail + dn * (len * .2f), head, .9f * k, 1.6f * k, 0xffc060, .95f); streak(add, tail + dn * (len * .4f), head, .4f * k, 1.f * k, 0xfff0c8, 1.f);
       disc(head, 3.2f * k, 0xff8a30, .9f); disc(head, 1.5f * k, 0xffe8b0, 1.f); star(head, 8.f * k, .5f * k, 0xffd090, .9f);
     }
+  }
+  for (const BsBeam& bm : beams) {   // lasers: a soft ribbon (alpha blended) with an additive hot core
+    V3 ax = bm.b - bm.a; float len = ax.len(); if (len < 1.f) continue; V3 dn = ax * (1.f / len), sd = dn.cross(camPos - (bm.a + bm.b) * .5f); float sl = sd.len(); if (sl < 1e-4f) continue; sd = sd * (1.f / sl);
+    auto rib = [&](std::vector<PVert>& o, float w, uint32_t col, float al) { for (int k = 0; k < 2; k++) { float o0 = k ? 0.f : -1.f, o1 = k ? 1.f : 0.f, a0 = k ? 1.f : 0.f, a1 = k ? 0.f : 1.f;
+        V3 l0 = bm.a + sd * (w * o0), l1 = bm.b + sd * (w * o0), r0 = bm.a + sd * (w * o1), r1 = bm.b + sd * (w * o1); pv(o, l0, col, al * a0 * a0 * 0 + al * (k ? 1.f : 0.f)); pv(o, l1, col, al * (k ? .6f : 0.f)); pv(o, r1, col, al * (k ? 0.f : .6f)); pv(o, l0, col, al * (k ? 1.f : 0.f)); pv(o, r1, col, al * (k ? 0.f : .6f)); pv(o, r0, col, al * (k ? 0.f : 1.f)); (void)a1; } };
+    rib(body, bm.w * 1.6f, bm.col, bm.al * .8f); rib(add, bm.w, bm.col, bm.al); rib(add, bm.w * .45f, 0xffffff, bm.al);
   }
   for (const Flare& f : flares) { float q = clampf(f.life / f.max, 0.f, 1.f), sz = f.size * (.55f + .45f * q); star(f.p, sz, sz * .14f, f.col, q); disc(f.p, sz * .26f, f.col, q * .9f); }
   if (!shotVbo) glGenBuffers(1, &shotVbo);

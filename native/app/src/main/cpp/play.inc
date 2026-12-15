@@ -34,7 +34,7 @@ static void emitSlab(std::vector<Vert>& o, const std::vector<std::pair<float, fl
   for (int i = 0; i < n; i++) { int j = (i + 1) % n; V3 a0 = M(P[i], z0), b0 = M(P[j], z0), b1 = M(P[j], z1), a1 = M(P[i], z1); pushTri(o, a0, b0, b1, col); pushTri(o, a0, b1, a1, col); }
 }
 #include "planes.inc"
-static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r);   // defined in enemy.inc
+static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r); static bool bossBegin();   // defined in enemy.inc
 static void buildShip(int ri) {
   const Look LKB = composeLook(ri, pvCat, pvId); const Rocket& R = LKB.R; shipA.release(); shipR.release(); flameMesh.release(); msA.release(); msR.release(); shipLookIdx = lookKey(ri); shipAccC = R.acc; shipFlameC = LKB.flame;
   const uint32_t DK = 0x2a2d31, WH = 0xdadee2, GL = LKB.glass; const float g = R.girth;
@@ -178,7 +178,7 @@ static void destroyTarget(Target* t, bool viaAoe = false) {
   else if (S.mode == MD_CAMPAIGN) {
     int left = 0; for (Target* x : targets) if (x->alive && !x->deco) left++;
     if (left > 0) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : "Target down", "+" + std::to_string(pts) + cmb + " - " + std::to_string(left) + " left", 1.4f);
-    else { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Sector clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
+    else if (!bossBegin()) { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Sector clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
   } else if (!freeM) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : t->house ? "House down" : "Target down", "+" + std::to_string(pts) + cmb, 1.f);
 }
 static void damageTarget(Target* t, int amt, V3 pos) {

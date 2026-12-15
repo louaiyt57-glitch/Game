@@ -202,7 +202,15 @@ static void drawCombatHud() {
     float a = (((int)std::floor(S.t * 5.f)) & 1) == 0 ? 1.f : .45f; drawText("! MISSILE INBOUND !", SW / 2.f, 33.f * U, 3.2f * U, rgba(RED, a), 1);
     float e = 1.2f * U; fillRect(0, 0, e, (float)SH, rgba(RED, .35f * a)); fillRect(SW - e, 0, e, (float)SH, rgba(RED, .35f * a));
   }
-  int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); drawText(b, SW / 2.f, 13.4f * U, 1.9f * U, rgba(RED, 1), 1); }
+  if (bs.on) {   // boss: name, health bar with phase notches, sub-part pips, bracket or edge arrow
+    uint32_t bc = BOSSD[bs.id].col; float bw = 40.f * U, bx = SW / 2.f - bw / 2, by = 15.2f * U, bh = 1.8f * U, f = clampf(bs.hp / bs.maxHp, 0.f, 1.f);
+    drawText(bossName().c_str(), SW / 2.f, 12.4f * U, 2.4f * U, rgba(bc, 1), 1);
+    fillRect(bx - t, by - t, bw + 2 * t, bh + 2 * t, rgba(0x000000, .7f)); fillRect(bx, by, bw * f, bh, rgba(f < .34f ? RED : bc, .95f));
+    fillRect(bx + bw * .33f, by - t, t * .7f, bh + 2 * t, rgba(0xffffff, .7f)); fillRect(bx + bw * .66f, by - t, t * .7f, bh + 2 * t, rgba(0xffffff, .7f));
+    for (int k = 0; k < bs.nsub; k++) { float sf = bs.subMax > 0 ? clampf(bs.sub[k] / bs.subMax, 0.f, 1.f) : 0.f; fillRect(SW / 2.f - bs.nsub * 1.3f * U + k * 2.6f * U, by + bh + 1.f * U, 2.f * U, .8f * U, rgba(sf > 0 ? 0xffffff : 0x555555, sf > 0 ? .9f : .6f)); }
+    float px, py, ang; V3 bp = bs.p; if (hudPoint(bp, px, py, ang)) hudBracket(px, py, clampf(hudRadius(bp, BOSSD[bs.id].R) * 1.2f, 3.f * U, 12.f * U), t, rgba(bc, .9f)); else hudArrow(px, py, ang, rgba(bc, .95f));
+    char b[24]; std::snprintf(b, 24, "%dm", (int)(bs.p - shipPos).len()); drawText(b, SW / 2.f, 18.6f * U, 1.6f * U, rgba(0xffffff, .8f), 1);
+  } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); drawText(b, SW / 2.f, 13.4f * U, 1.9f * U, rgba(RED, 1), 1); } }
 }
 static void drawMenu() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
