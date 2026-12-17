@@ -236,10 +236,10 @@ static void drawBoss() {
   buildBossMesh(bs.id); BsMesh& m = BM[bs.id];
   M4 B = mul(mTrans(bs.p.x, bs.p.y, bs.p.z), basisM(bs.rgt, bs.up, bs.fwd));
   float fl = std::min(1.f, bs.flashT * 8.f); V3 tint = bs.tier == 0 ? V3(1, 1, 1) : bs.tier == 1 ? V3(1.25f, .85f, .8f) : V3(.85f, .92f, 1.3f);
-  Mat a; a.vc = true; a.tint = tint; a.emis = V3(.7f, .16f, .1f) * fl + (bs.stun ? V3(.35f, .05f, .0f) : V3());
+  Mat a; a.vc = true; a.metal = true; a.tint = tint; a.emis = V3(.7f, .16f, .1f) * fl + (bs.stun ? V3(.35f, .05f, .0f) : V3());
   if (bs.id == 2) { a.blend = true; a.alpha = clampf(bs.cloak, .12f, 1.f); }
   setMat(a); drawMesh(m.a, B);
-  Mat r; r.vc = true; r.emis = rgbV(D.col) * (.32f + fl * .7f + (bs.stun ? 0.f : .06f * std::sin(S.t * 5.f))); if (bs.id == 2) { r.blend = true; r.alpha = clampf(bs.cloak + .2f, .2f, 1.f); } setMat(r); drawMesh(m.r, B);
+  Mat r; r.vc = true; r.metal = true; r.emis = rgbV(D.col) * (.32f + fl * .7f + (bs.stun ? 0.f : .06f * std::sin(S.t * 5.f))); if (bs.id == 2) { r.blend = true; r.alpha = clampf(bs.cloak + .2f, .2f, 1.f); } setMat(r); drawMesh(m.r, B);
   Mat g; g.vc = true; g.tint = tint; setMat(g);
   switch (bs.id) {
     case 0: for (int sx = -1; sx <= 1; sx += 2) for (int sz = -1; sz <= 1; sz += 2) drawMesh(m.x0, mul(B, mul(mTrans(sx * 13.f, 4.4f, sz * 6.f), mRotY(S.t * 38.f * (sx * sz)))));

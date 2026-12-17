@@ -36,11 +36,15 @@ static const char* WFS =
   "void main(){\n"
   " vec3 vd=normalize(v_pos-u_cam);\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
-  " float wat=step(1.5,u_macro);\n"
-  " if(u_macro>.5&&wat<.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.72+.56*q;}\n"   // ground: large-scale patchiness so the floor is never one flat colour
+  " float gnd=step(.5,u_macro)*step(u_macro,1.5);float wat=step(1.5,u_macro)*step(u_macro,2.5);float met=step(2.5,u_macro);\n"   // macro: 1 ground, 2 water, 3 painted metal (aircraft, tanks)
+  " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
+  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.72+.56*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
+  "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));\n"      // fine grain, cracks, and a micro bump that catches the sun
+  "  alb*=1.0-cdf*(.12*(1.0-f2)+.1*(1.0-f3)+.26*crk);\n"
+  "  gn=vec3((f2-.5)*.5+(f3-.5)*.3,0.0,(vn(gp*1.9+41.0)-.5)*.5+(vn(gp*6.3+13.0)-.5)*.3)*cdf;}\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
-  "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;\n"
+  "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;n=normalize(n+gn*.45);\n"
   "  if(wat>.5){vec2 w=v_pos.xz;vec2 g=vec2(sin(w.x*.21+u_time*1.1)+sin(w.y*.17-u_time*.9)+sin((w.x+w.y)*.09+u_time*.6),cos(w.y*.23+u_time*1.3)+cos(w.x*.13+u_time*.7)+cos((w.x-w.y)*.11-u_time*.5));n=normalize(n+vec3(g.x,0.0,g.y)*.05);}\n"
   "  float ndl=max(dot(n,u_sunD),0.0);\n"
   "  vec3 l=mix(u_hemiG,u_hemiS,n.y*.5+.5)+u_sunC*ndl;\n"
@@ -51,6 +55,8 @@ static const char* WFS =
   "  col=alb*l*ao+u_emis;\n"
   "  vec3 hh=normalize(u_sunD-vd);float sp=pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat))*step(.001,ndl);col+=u_sunC*sp*mix(.09,1.1,wat);\n"
   "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*mix(.12,.5,wat);\n"
+  "  if(met>.5){vec3 rf=reflect(vd,n);float up=smoothstep(-.25,.55,rf.y);vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=pow(max(dot(rf,u_sunD),0.0),40.0);\n"
+  "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.6,.55),fe*.55+.1)+u_sunC*sl*.25;}\n"
   "  if(wat>.5)col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);\n"
   " }\n"
   " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat),0.0);\n"
@@ -84,9 +90,16 @@ static const char* FFS =
   "uniform sampler2D u_tex;uniform vec2 u_texel;uniform vec3 u_shT;uniform vec3 u_hiT;uniform vec4 u_g;uniform vec4 u_sun;uniform vec3 u_sunCol;uniform vec3 u_vg;varying vec2 v_uv;varying vec4 v_col;\n"
   // bright pass: judged by a mix of peak channel and luma so saturated emissives glow but a plain blue sky does not
   "vec3 bp(vec3 s){float l=dot(s,vec3(.299,.587,.114));return s*smoothstep(u_sun.z,u_sun.z+.32,.5*(max(s.r,max(s.g,s.b))+l));}\n"
+  "vec3 fx(vec2 uv){vec2 t=u_texel;const vec3 K=vec3(.299,.587,.114);vec3 rM=texture2D(u_tex,uv).rgb;float lM=dot(rM,K);\n"   // FXAA-lite: blur along detected edges only
+  " float lNW=dot(texture2D(u_tex,uv+vec2(-1.0,-1.0)*t).rgb,K),lNE=dot(texture2D(u_tex,uv+vec2(1.0,-1.0)*t).rgb,K),lSW=dot(texture2D(u_tex,uv+vec2(-1.0,1.0)*t).rgb,K),lSE=dot(texture2D(u_tex,uv+vec2(1.0,1.0)*t).rgb,K);\n"
+  " float lmin=min(lM,min(min(lNW,lNE),min(lSW,lSE))),lmax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));\n"
+  " if(lmax-lmin<max(.0312,lmax*.125))return rM;\n"
+  " vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)),(lNW+lSW)-(lNE+lSE));float dr=max((lNW+lNE+lSW+lSE)*.03125,.0078);float rc=1.0/(min(abs(dir.x),abs(dir.y))+dr);dir=clamp(dir*rc,-8.0,8.0)*t;\n"
+  " vec3 a=.5*(texture2D(u_tex,uv+dir*(1.0/3.0-.5)).rgb+texture2D(u_tex,uv+dir*(2.0/3.0-.5)).rgb);\n"
+  " vec3 b=a*.5+.25*(texture2D(u_tex,uv+dir*-.5).rgb+texture2D(u_tex,uv+dir*.5).rgb);float lb=dot(b,K);return (lb<lmin||lb>lmax)?a:b;}\n"
   "void main(){\n"
   " vec2 uv=v_uv;vec2 ca=(uv-.5)*.0025;\n"
-  " vec3 c=vec3(texture2D(u_tex,uv+ca).r,texture2D(u_tex,uv).g,texture2D(u_tex,uv-ca).b);\n"
+  " vec3 c=fx(uv);c.r=mix(c.r,texture2D(u_tex,uv+ca).r,.6);c.b=mix(c.b,texture2D(u_tex,uv-ca).b,.6);\n"
   " if(u_g.z>.001){vec2 t=u_texel*u_vg.z;\n"
   "  vec3 b=bp(texture2D(u_tex,uv+t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(0.0,4.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(0.0,4.0)).rgb);\n"
   "  b+=.7*(bp(texture2D(u_tex,uv+t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(10.0,-10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,-10.0)).rgb));\n"
@@ -134,7 +147,7 @@ static Mesh makeMesh(const std::vector<Vert>& v) {
 }
 
 // ---------- materials
-struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; };
+struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; bool metal = false; };
 
 static void setMat(const Mat& m) {
   glUniform1f(wU[U_USETEX], m.tex ? 1.f : 0.f);
@@ -142,7 +155,7 @@ static void setMat(const Mat& m) {
   glUniform1f(wU[U_USEVC], m.vc ? 1.f : 0.f);
   glUniform3f(wU[U_TINT], m.tint.x, m.tint.y, m.tint.z);
   glUniform3f(wU[U_EMIS], m.emis.x, m.emis.y, m.emis.z);
-  glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f);
+  glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f); glUniform1f(wU[U_MACRO], m.metal ? 3.f : 0.f);
   if (m.blendAdd) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); }
   else if (m.blend) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
   else glDisable(GL_BLEND);

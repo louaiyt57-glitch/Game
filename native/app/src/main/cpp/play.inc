@@ -591,7 +591,7 @@ static void perfTick(float raw) {
   if (perf.ema > 36) { perf.slow += raw; if (perf.slow > 2.2f) { perf.lvl++; perf.slow = 0; perf.ema = 22; applyPerf(); } } else perf.slow = std::max(0.f, perf.slow - raw);
 }
 static int blockSize() {
-  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 360.0));   // Auto: ~360 lines, smoothed
+  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 480.0));   // Auto: ~480 lines, smoothed + edge anti-aliasing
   return b + (perf.lvl >= 3 ? 1 : 0);
 }
 static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
@@ -638,8 +638,8 @@ static M4 targetBase(const Target* t) {
 }
 static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   M4 m = mul(base, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
-  Mat a; a.vc = true; setMat(a); drawMesh(shipA, m);
-  Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(shipR, m);
+  Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(shipA, m);
+  Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(shipR, m);
   if (flameOn) {   // every engine gets a flame in the colour of the plane: a soft coloured cone plus a hot pale core
     const uint32_t fc = S.warpT > 0 ? 0xffffff : S.boostOn ? 0x9ad0ff : shipFlameC;
     V3 c = rgbV(fc), hot = c * .45f + V3(.55f, .55f, .55f);
@@ -684,7 +684,7 @@ static void renderScene() {
     M4 base = targetBase(t);
     if (t->tank) {
       if (!clipVisible(t->center, 12)) continue;
-      Mat tm; tm.vc = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng))));
+      Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng))));
       continue;
     }
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
@@ -701,12 +701,12 @@ static void renderScene() {
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
       for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k)));
-        Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
+        Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
     }
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
-    Mat a; a.vc = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m);
+    Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m);
     float fl = 1.6f + .3f * std::sin(S.t * 55); Mat f; f.unlit = true; f.tint = rgbV(0xffd080); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
     drawMesh(flameMesh, mul(m, mul(mTrans(0, FL0 - (fl - 1) * 1.2f, 0), mScale(1, fl, 1))));
   }

@@ -350,8 +350,8 @@ static void drawEnemies() {
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
-      Mat a; a.vc = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
-      Mat r; r.vc = true; r.emis = rgbV(JET_ACC[e.var]) * (.3f + e.flashT * 3.f); setMat(r); drawMesh(enJet[e.var].r, m);
+      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
+      Mat r; r.vc = true; r.metal = true; r.emis = rgbV(JET_ACC[e.var]) * (.3f + e.flashT * 3.f); setMat(r); drawMesh(enJet[e.var].r, m);
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);
       for (const EngPt& en : enJet[e.var].eng) {
         float s = en.r / .5f * .85f, len = fl * (.55f + .4f * s), cy = en.y - 1.2f * len + .06f;
@@ -360,7 +360,7 @@ static void drawEnemies() {
       }
     } else {
       M4 m = mul(B, mScale(1.15f, 1.15f, 1.15f));
-      Mat a; a.vc = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enDroneBody, m);
+      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enDroneBody, m);
       Mat g; g.vc = true; g.emis = V3(1, .25f, .15f) * (.7f + e.flashT * 3.f); setMat(g); drawMesh(enDroneGlow, m);
       Mat rt; rt.vc = true; setMat(rt);
       for (int k = 0; k < 4; k++) { float sx = (k & 1) ? 1.f : -1.f, sz = (k & 2) ? 1.f : -1.f; drawMesh(enRotor, mul(m, mul(mTrans(sx * 2.4f, .68f, sz * 2.4f), mRotY(e.spin * ((k == 0 || k == 3) ? 1.f : -1.f) + k)))); }
@@ -440,7 +440,7 @@ static void drawEnemyMissiles() {
   for (const EMsl& m : emsls) {
     if (m.life <= 0 || !clipVisible(m.p, 8.f)) continue; V3 d = m.d; float yaw = std::atan2(-d.x, -d.z), pitch = std::asin(clampf(d.y, -1.f, 1.f));
     M4 mm = mul(mul(mTrans(m.p.x, m.p.y, m.p.z), mul(mEulerYXZ(pitch, yaw, 0), mScale(.95f, .95f, .95f))), mRotX(-PI_ / 2));
-    Mat a; a.vc = true; a.tint = V3(1.f, .45f, .4f); setMat(a); drawMesh(msA, mm); Mat r; r.vc = true; r.emis = V3(.8f, .15f, .1f); setMat(r); drawMesh(msR, mm);
+    Mat a; a.vc = true; a.metal = true; a.tint = V3(1.f, .45f, .4f); setMat(a); drawMesh(msA, mm); Mat r; r.vc = true; r.metal = true; r.emis = V3(.8f, .15f, .1f); setMat(r); drawMesh(msR, mm);
     float fl = 1.5f + .3f * std::sin(S.t * 55.f); Mat f; f.unlit = true; f.tint = rgbV(0xff7040); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
     drawMesh(flameMesh, mul(mm, mul(mTrans(0, FL0 - (fl - 1) * 1.2f, 0), mScale(1, fl, 1))));
   }
