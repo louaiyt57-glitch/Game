@@ -16,6 +16,7 @@ static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V
 static bool bossHitSeg(V3 p0, V3 p1, float r, float dmg); static void bossBlast(V3 p, float r, float dmg); static V3 bossAimPoint(); static bool bossActive(); static void bossReset(); static void bossForgetGl(); static void updateBoss(float dt);
 static float waveT = 6, alarmT = 0, gunHeat = 0, gunCd = 0, lockDist = 0; static int waveN = 0, gunSide = 0, gunSnd = 0;
 static bool btnGun = false, gunHot = false, lockOn = false, mslWarn = false; static int gunId = -1; static V3 lockPos, lockVel;
+static bool prevLockOn = false; static V3 prevLock;
 
 struct JetDef { const char* name; float hp, speed, turn, R; int pts; };
 static const JetDef JET[3] = {{"Raider", 7, 66, 1.75f, 6.5f, 500}, {"Phantom", 10, 60, 1.5f, 6.5f, 750}, {"Gunship", 22, 48, 1.05f, 8.5f, 1300}};
@@ -67,10 +68,26 @@ static void enemyBlast(V3 p, float r, float dmg) {   // missile / nova shockwave
   bossBlast(p, r, dmg);
 }
 static bool missileHitsEnemy(V3 p, float r) {   // the player's steered missile
-  for (Enemy& e : enemies) if (e.alive && e.p.dist(p) < e.R + r) { damageEnemy(e, 14.f, p); return true; }
+  for (Enemy& e : enemies) if (e.alive && e.p.dist(p) < e.R + r + 3.f) { damageEnemy(e, 14.f, p); return true; }   // a little forgiving: a near miss still counts
   if (bossHitSeg(p, p, r, 14.f)) return true;
   for (EMsl& m : emsls) if (m.life > 0 && m.p.dist(p) < 3.f + r) { m.life = 0; explode(m.p, 1.4f); return true; }
   return false;
+}
+// aim assist: while GUN is held with a target locked, the nose drifts gently toward the lead point (the player can still fly away)
+static bool noseAssist(V3& want) {
+  if (!lockOn || ms.on || !btnGun || gunHot) return false;
+  V3 tp = lockPos + lockVel * (lockDist / PB_SPD); want = (tp - shipPos).norm(); return true;
+}
+// steered missile: bends softly toward the best target in a cone ahead of it, with lead; stick input takes priority
+static bool missileAssist(V3 p, V3 d, V3& want) {
+  float bestCs = .93f; bool found = false; const float spd = 118.f;
+  auto consider = [&](V3 pos, V3 pv, float range) {
+    V3 to = pos - p; float dist = to.len(); if (dist < 6.f || dist > range) return; float cs = to.dot(d) / dist;
+    if (cs > bestCs) { bestCs = cs; V3 tp = pos + pv * (dist / spd); want = (tp - p).norm(); found = true; } };
+  for (const Enemy& e : enemies) if (e.alive) consider(e.p, e.v, 360.f);
+  if (bossActive()) consider(bossAimPoint(), V3(), 600.f);
+  for (Target* t : targets) if (t->alive && t->tank && t->visible) { V3 tv = t->axisX ? V3(t->dir * t->sp, 0, 0) : V3(0, 0, t->dir * t->sp); consider(t->center + V3(0, 1.6f, 0), tv, 360.f); }
+  return found;
 }
 static void gunHitTank(Target* t, V3 p) {
   t->armor -= .1f; sparkBurst(p, frand() - .5f, 1, frand() - .5f, 3);
@@ -212,22 +229,24 @@ static void updateTankGuns(float dt) {
 static void updateGun(float dt) {
   gunHeat = std::max(0.f, gunHeat - dt * (btnGun && !gunHot ? .12f : .5f));
   if (gunHot && gunHeat < .4f) gunHot = false;
-  lockOn = false; if (ms.on) { gunCd = std::min(gunCd, 0.f); return; }
+  lockOn = false; if (ms.on) { prevLockOn = false; gunCd = std::min(gunCd, 0.f); return; }
   V3 from = shipPos + fwdV * 5.f; float best = 1e9f;
-  auto consider = [&](V3 pos, V3 pv, float range) {
-    V3 d = pos - from; float dist = d.len(); if (dist < 12.f || dist > range) return; float cs = d.dot(fwdV) / dist; if (cs < .982f) return;
-    float score = (1.f - cs) * 40.f + dist * .0012f; if (score < best) { best = score; lockOn = true; lockPos = pos; lockVel = pv; lockDist = dist; } };
+  auto consider = [&](V3 pos, V3 pv, float range) {   // wide cone, and the current target is kept until it leaves a wider one (no flicker between targets)
+    V3 d = pos - from; float dist = d.len(); if (dist < 12.f || dist > range) return; float cs = d.dot(fwdV) / dist;
+    bool keep = prevLockOn && pos.dist(prevLock) < 40.f; if (cs < (keep ? .90f : .955f)) return;
+    float score = (1.f - cs) * 40.f + dist * .0012f - (keep ? 1.2f : 0.f); if (score < best) { best = score; lockOn = true; lockPos = pos; lockVel = pv; lockDist = dist; } };
   for (const Enemy& e : enemies) if (e.alive) consider(e.p, e.v, 450.f);
   for (const EMsl& m : emsls) if (m.life > 0) consider(m.p, m.d * m.speed, 380.f);
   if (bossActive()) consider(bossAimPoint(), V3(), 900.f);
   for (Target* t : targets) if (t->alive && t->tank && t->visible) { V3 tv = t->axisX ? V3(t->dir * t->sp, 0, 0) : V3(0, 0, t->dir * t->sp); consider(t->center + V3(0, 1.6f, 0), tv, 420.f); }
+  prevLockOn = lockOn; prevLock = lockPos;
   if (btnGun && !gunHot) {
     gunCd -= dt; int guard = 0;
     while (gunCd <= 0 && guard++ < 4) {
       gunCd += 1.f / 17.f; gunHeat += .034f;
       V3 o = shipPos + rgtV * ((gunSide ? -1.f : 1.f) * 1.9f * shipK()) + fwdV * (5.f * shipK()) - upV * .25f; gunSide ^= 1;
       V3 d = fwdV; if (lockOn) { V3 tp = lockPos + lockVel * (o.dist(lockPos) / PB_SPD); d = (tp - o).norm(); }
-      d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .012f).norm();
+      d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .006f).norm();
       shots.push_back({o, d * PB_SPD + vel * .3f, 1.3f, 1.2f, 0});
       if ((gunSnd++ % 3) == 0) sGun();
       addFlare(o + d * 1.4f, 2.6f + frand() * 1.2f, 0xfff0b0, .055f, vel);
@@ -244,7 +263,7 @@ static void updateShots(float dt) {
     if (!dead && s.p.y < .6f) { sparkBurst(s.p, 0, 1, 0, 2); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
-      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); dead = true; break; }
+      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); dead = true; break; }
       if (!dead) for (EMsl& m : emsls) if (m.life > 0 && segSphere(p0, s.p, m.p, 3.2f)) { m.life = 0; explode(m.p, 1.3f); dead = true; break; }
       if (!dead) for (Target* t : targets) if (t->alive && t->tank && t->visible && segSphere(p0, s.p, t->center + V3(0, 1.8f, 0), 5.8f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); gunHitTank(t, s.p); dead = true; break; }
       if (!dead && bossHitSeg(p0, s.p, s.r, 1.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }

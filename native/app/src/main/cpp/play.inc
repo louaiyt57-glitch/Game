@@ -34,7 +34,7 @@ static void emitSlab(std::vector<Vert>& o, const std::vector<std::pair<float, fl
   for (int i = 0; i < n; i++) { int j = (i + 1) % n; V3 a0 = M(P[i], z0), b0 = M(P[j], z0), b1 = M(P[j], z1), a1 = M(P[i], z1); pushTri(o, a0, b0, b1, col); pushTri(o, a0, b1, a1, col); }
 }
 #include "planes.inc"
-static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r); static bool bossBegin();   // defined in enemy.inc
+static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r); static bool bossBegin(); static bool noseAssist(V3& want); static bool missileAssist(V3 p, V3 d, V3& want);   // defined in enemy.inc
 static void buildShip(int ri) {
   const Look LKB = composeLook(ri, pvCat, pvId); const Rocket& R = LKB.R; shipA.release(); shipR.release(); flameMesh.release(); msA.release(); msR.release(); shipLookIdx = lookKey(ri); shipAccC = R.acc; shipFlameC = LKB.flame;
   const uint32_t DK = 0x2a2d31, WH = 0xdadee2, GL = LKB.glass; const float g = R.girth;
@@ -265,6 +265,9 @@ static void updateMissile(float dt) {
   float ka = 1 - std::exp(-dt * 7);
   ms.yawV += (-ms.sx * 2.9f * sens - ms.yawV) * ka; ms.pitchV += (-ms.sy * 2.5f * sens - ms.pitchV) * ka;
   ms.yaw += ms.yawV * dt; ms.pitch = clampf(ms.pitch + ms.pitchV * dt, -1.45f, 1.45f);
+  { V3 aw; if (missileAssist(ms.p, ms.d, aw)) {   // soft homing: weaker the harder the player steers
+      float steer = 1.f - std::min(1.f, (std::fabs(ms.sx) + std::fabs(ms.sy)) * 1.2f), k2 = std::min(1.f, dt * 2.6f) * (.3f + .7f * steer);
+      ms.yaw += angDiff(std::atan2(-aw.x, -aw.z) - ms.yaw) * k2; ms.pitch = clampf(ms.pitch + (std::asin(clampf(aw.y, -.99f, .99f)) - ms.pitch) * k2, -1.45f, 1.45f); } }
   ms.speed += ((btnBoost ? 175.f : 118.f) - ms.speed) * std::min(1.f, dt * 2.5f);
   ms.roll += (ms.yawV * .6f - ms.roll) * std::min(1.f, dt * 6);
   ms.d = mDir(mEulerYXZ(ms.pitch, ms.yaw, 0), V3(0, 0, -1)); ms.life -= dt;
@@ -416,12 +419,15 @@ static void updatePlay(float dt) {
       V3 aD = (aF * .45f + aR * (S.sx * 1.1f) + aU * (-S.sy)).norm(); float kk = 1 - std::exp(-dt * 3.4f * R.turn * sens * std::min(1.f, mag * 1.3f));
       AIM = (AIM * (1 - kk) + aD * kk).norm();
     }
+    { V3 aw; if (noseAssist(aw)) { float k2 = std::min(1.f, dt * 2.f); AIM = (AIM * (1 - k2) + aw * k2).norm(); } }
     if (shipPos.y < 2.6f && AIM.y < 0) { AIM.y = 0; AIM = AIM.norm(); }
     float ny = std::atan2(-AIM.x, -AIM.z); S.yawV = clampf(angDiff(ny - S.yaw) / std::max(dt, .001f), -3, 3); S.yaw = ny; S.pitch = clampf(std::asin(clampf(AIM.y, -.99f, .99f)), -1.25f, 1.25f);
   } else if (ci == 4) { flyAttitude(dt, vSp, R, sens);
+    { V3 aw; if (noseAssist(aw)) { V3 ax = fwdV.cross(aw); float al = ax.len(); if (al > 1e-5f) { float step = std::min(std::asin(std::min(1.f, al)), .9f * dt); ax = ax * (1.f / al); fwdV = rotAxis(fwdV, ax, step); upV = rotAxis(upV, ax, step); rgtV = rotAxis(rgtV, ax, step); } } }
   } else {
     S.yawV += (-S.sx * CT.rate * R.turn * sens - S.yawV) * ka; S.pitchV += (-S.sy * (ci == 4 ? 1.9f : 2.0f) * R.turn * sens - S.pitchV) * ka;
     S.yaw += S.yawV * dt; S.pitch += S.pitchV * dt; if (ci != 4 && std::fabs(S.sy) < .08f) S.pitch *= 1 - std::min(1.f, dt * .45f); S.pitch = clampf(S.pitch, ci == 4 ? -1.5f : -1.2f, ci == 4 ? 1.5f : 1.2f);
+    { V3 aw; if (noseAssist(aw)) { float k2 = std::min(1.f, dt * 2.f) * .5f; S.yaw += angDiff(std::atan2(-aw.x, -aw.z) - S.yaw) * k2; S.pitch += (std::asin(clampf(aw.y, -.99f, .99f)) - S.pitch) * k2; } }
   }
   bool wantB = btnBoost && !ms.on && S.energy > .04f && !warping; S.boostOn = wantB;
   S.energy = clampf(S.energy + (wantB ? -R.use : R.regen) * dt, 0, 1);
