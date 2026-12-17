@@ -1,0 +1,194 @@
+// ---- terrain.inc: procedural heightfield world (rolling land, slopes, mountains, lakes / sea) shared by every map.
+// terrainH(x, z) is the single source of truth: rendering (4 clipmap levels), collisions, camera, enemies and tank placement all call it.
+// Included from world.inc after the map table. Pure math first (testable), GL mesh code after.
+
+static inline float tsm(float a, float b, float x) { float t = clampf((x - a) / (b - a), 0.f, 1.f); return t * t * (3 - 2 * t); }
+static inline uint32_t thash(int x, int z, uint32_t s) { uint32_t h = (uint32_t)x * 374761393u + (uint32_t)z * 668265263u + s * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; return h ^ (h >> 16); }
+static float tnoise(float x, float z, uint32_t s) {
+  int ix = (int)std::floor(x), iz = (int)std::floor(z); float fx = x - ix, fz = z - iz; fx = fx * fx * (3 - 2 * fx); fz = fz * fz * (3 - 2 * fz);
+  const float k = 1.f / 65535.f; float a = (thash(ix, iz, s) & 0xffff) * k, b = (thash(ix + 1, iz, s) & 0xffff) * k, c = (thash(ix, iz + 1, s) & 0xffff) * k, d = (thash(ix + 1, iz + 1, s) & 0xffff) * k;
+  return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fz);
+}
+static float tfbm(float x, float z, int oct, uint32_t s) {   // 0..1, clusters around .5
+  float a = .5f, sum = 0, nrm = 0;
+  for (int i = 0; i < oct; i++) { sum += a * tnoise(x, z, s + i * 17u); nrm += a; x = x * 2.03f + 31.7f; z = z * 2.03f - 17.3f; a *= .5f; }
+  return sum / nrm;
+}
+static float tridge(float x, float z, int oct, float pw, uint32_t s) {   // ridged multifractal, 0..1: sharp crests, gentler flanks
+  float a = .5f, sum = 0, nrm = 0;
+  for (int i = 0; i < oct; i++) { float n = 1.f - std::fabs(tnoise(x, z, s + i * 29u) * 2.f - 1.f); sum += a * std::pow(n, pw); nrm += a; x = x * 2.07f + 11.3f; z = z * 2.07f - 23.9f; a *= .5f; }
+  return sum / nrm;
+}
+
+enum { TS_HILLS, TS_CANYON, TS_MESA, TS_SPIRE, TS_ISLES };
+struct TP { uint32_t seed; float baseH, hillA, hillF, mtnA, mtnF, mtnTh, ridgeP, lakeTh, lakeDepth, wl; int style; float snowH, waterA; };
+struct TPal { uint32_t shore, low, mid, rock, high, bed, deep, water; bool lava; };
+// one terrain per map (same order as MAPS)
+static const TP TERR[9] = {
+  {11, 14, 14, .0042f, 190, .0021f, .52f, 2.0f, .44f, 30, 3, TS_HILLS, 150, .86f},     // Highlands: green hills, big mountains, blue lakes
+  {23, 12, 9, .0035f, 125, .0022f, .54f, 1.6f, .40f, 22, 2, TS_MESA, 99999, .88f},     // Desert: dunes, stepped mesas, oasis lakes
+  {37, 16, 12, .0040f, 215, .0020f, .48f, 2.2f, .45f, 26, 3, TS_HILLS, 40, .96f},      // Frozen: snow everywhere, ice lakes
+  {53, 12, 13, .0045f, 180, .0022f, .50f, 2.0f, .45f, 28, 3, TS_HILLS, 130, .85f},     // Midnight: dark ridges, glowing lakes
+  {71, 16, 10, .0040f, 200, .0020f, .50f, 2.6f, .46f, 30, 3, TS_SPIRE, 99999, 1.0f},   // Volcanic: black ash, lava lakes
+  {89, 10, 16, .0038f, 150, .0019f, .58f, 1.8f, .50f, 34, 3, TS_HILLS, 130, .84f},     // Sunset valley: soft hills, wide lakes
+  {97, 8, 6, .0050f, 215, .0021f, .50f, 2.0f, 0.f, 0, 2, TS_CANYON, 99999, .85f},      // Gauntlet: a winding canyon between high walls
+  {113, 14, 12, .0045f, 170, .0028f, .50f, 3.0f, .42f, 24, 3, TS_SPIRE, 99999, .85f},  // Badlands: needles and cliffs
+  {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
+};
+static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
+  {0xd8c88a, 0x5fae3a, 0x7a8a42, 0x8a8480, 0xf2f6fa, 0x6a7a4a, 0x1a4a6a, 0x2f86c8, false},
+  {0xe8d49a, 0xd8a860, 0xc47a3c, 0x9a5a38, 0xe8c890, 0xb89a6a, 0x2a7a7a, 0x2ab8b0, false},
+  {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8896, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
+  {0xa89ae0, 0x4a58b0, 0x6a62c8, 0x7c78a8, 0xe6e0ff, 0x3a3a88, 0x181860, 0x28e0ff, false},
+  {0x5a4a42, 0x5c4a40, 0x84563e, 0x2e2622, 0xc8744a, 0x3a2a24, 0xa02800, 0xff6a14, true},
+  {0xe8c690, 0x6aa83a, 0x9a9a44, 0x8a7a70, 0xfff0e0, 0x7a8a4a, 0x28506a, 0x3a8cc8, false},
+  {0x8ab8b4, 0x3f6a72, 0x57868c, 0x3a4a54, 0xb8e6e4, 0x2a4850, 0x103840, 0x2ad8c8, false},
+  {0xb05a78, 0x9a3a5c, 0xc04a78, 0x4a2036, 0xff9ab0, 0x5a2a40, 0x401434, 0xff3a78, false},
+  {0xf0e0a8, 0x58b040, 0x7aa04a, 0x8a8a84, 0xf4f8f8, 0xd8c890, 0x0a4a8a, 0x1f9ad8, false},
+};
+static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
+static bool terrMapDirty = true;   // set when the map changes: terrainUpdate then rebuilds every level
+static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrMapDirty = true; }
+
+static float terrainH(float x, float z) {
+  const TP& P = gTP;
+  float dsp = std::min(std::hypot(x, z - 561.f), std::hypot(x, z));   // the two start points: keep them on calm ground
+  float flat = tsm(110.f, 380.f, dsp);
+  float hills = clampf((tfbm(x * P.hillF, z * P.hillF, 5, P.seed) - .5f) * 3.2f, -1.4f, 1.4f);
+  float h = P.baseH + P.hillA * hills;
+  float mm = tfbm(x * P.mtnF * .22f + 71.f, z * P.mtnF * .22f - 33.f, 3, P.seed + 101);
+  float mask = tsm(P.mtnTh - .06f, P.mtnTh + .10f, mm);
+  float rg = clampf((tridge(x * P.mtnF, z * P.mtnF, 6, P.ridgeP, P.seed + 202) - .22f) / .5f, 0.f, 1.f);
+  float ld = 0;
+  if (P.lakeTh > 0) { float lk = tfbm(x * .0016f + 5.f, z * .0016f - 9.f, 3, P.seed + 303); ld = tsm(P.lakeTh + .03f, P.lakeTh - .05f, lk); }
+  switch (P.style) {
+    case TS_MESA: { float t = rg * 5.f; rg = (std::floor(t) + tsm(.55f, .92f, t - std::floor(t))) / 5.f; break; }   // flat-topped steps
+    case TS_SPIRE: rg = std::pow(rg, 1.5f) * (.8f + .4f * tnoise(x * .02f, z * .02f, P.seed + 7)); break;               // needles
+    case TS_CANYON: {
+      float wx = (tfbm(x * .0009f + 3.f, z * .0009f + 8.f, 2, P.seed + 404) - .5f) * 700.f;   // domain warp makes the canyon wind
+      float d = std::fabs((tfbm((x + wx) * .0013f, z * .0013f, 3, P.seed + 505) - .5f) * 2.f);
+      float wall = tsm(.07f, .26f, d);
+      h = P.baseH + P.hillA * hills * .5f + P.mtnA * wall * (.5f + .5f * rg); mask = 0; break; }
+    default: break;
+  }
+  if (P.style != TS_CANYON) h += P.mtnA * mask * (1.f - ld) * (.1f + .9f * rg);
+  h -= ld * P.lakeDepth;
+  float spawnH = P.style == TS_ISLES ? 6.f : P.baseH + 2.f;
+  h = lerpf(spawnH, h, flat);
+  return std::max(h, P.wl - 34.f);
+}
+static inline float gH(float x, float z) { return std::max(terrainH(x, z), gTP.wl); }   // solid height: the water surface counts as ground
+static V3 terrainN(float x, float z) {
+  if (terrainH(x, z) <= gTP.wl) return V3(0, 1, 0);
+  const float e = 3.f; float hl = gH(x - e, z), hr = gH(x + e, z), hd = gH(x, z - e), hu = gH(x, z + e); return V3(hl - hr, 2 * e, hd - hu).norm();
+}
+
+// ---------- colour
+static V3 tmixv(V3 a, V3 b, float t) { return a * (1 - t) + b * t; }
+static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t* o) {
+  const TP& P = gTP; const TPal& C = gTPal;
+  float nz = tnoise(x * .045f, z * .045f, P.seed + 5) - .5f, nz2 = tnoise(x * .17f, z * .17f, P.seed + 9) - .5f;
+  float slope = 1.f - ny; V3 c;
+  if (h < P.wl) { float dep = P.wl - h; c = tmixv(rgbV(C.bed), rgbV(C.deep), tsm(0.f, 16.f, dep)); }
+  else {
+    float hh = h + nz * 16.f;
+    c = rgbV(C.low);
+    c = tmixv(c, rgbV(C.mid), tsm(P.snowH * .22f > 70.f ? 70.f : P.snowH * .22f, P.snowH * .6f > 150.f ? 150.f : P.snowH * .6f, hh) * (P.snowH > 5000 ? .75f : 1.f));
+    c = tmixv(c, rgbV(C.shore), 1.f - tsm(P.wl + .6f, P.wl + 6.f + nz * 4.f, hh));
+    c = tmixv(c, rgbV(C.rock), tsm(.20f, .46f, slope + nz * .22f + nz2 * .1f));
+    { float rk = tsm(.2f, .5f, slope); c = c * (1.f + rk * (.11f * std::sin(h * .45f + nz * 9.f) + .07f * std::sin(h * 1.7f + nz2 * 5.f))); }   // rock strata
+    float sn = tsm(P.snowH, P.snowH + 28.f, hh + nz2 * 10.f) * (1.f - tsm(.32f, .6f, slope));
+    c = tmixv(c, rgbV(C.high), sn);
+  }
+  c = c * (.93f + nz2 * .24f);
+  float sh = clampf(1.f - cav * .05f, .72f, 1.18f); c = c * sh;
+  o[0] = (uint8_t)(clampf(c.x, 0.f, 1.f) * 255.f); o[1] = (uint8_t)(clampf(c.y, 0.f, 1.f) * 255.f); o[2] = (uint8_t)(clampf(c.z, 0.f, 1.f) * 255.f); o[3] = 255;
+}
+
+// ---------- clipmap: 4 nested 64x64 grids (8, 16, 32, 64 units per cell) that follow the camera on world-aligned snaps
+struct TLevel { GLuint vbo = 0, ibo = 0; int nIdx = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; };
+static const int T_N = 64, T_LV = 4; static const float T_SP0 = 8.f;
+static TLevel tlv[T_LV]; static Mesh waterMesh; static bool terrBuilt = false;
+static inline float tSp(int L) { return T_SP0 * (float)(1 << L); }
+static inline float tSnap(int L) { return tSp(L) * 4.f; }
+static int tEpoch = 0;
+static void terrainGlLost() { for (int i = 0; i < T_LV; i++) tlv[i] = TLevel(); waterMesh = Mesh(); terrBuilt = false; terrMapDirty = true; }
+
+static void terrainBuildVerts(int L, float cx, float cz) {
+  static std::vector<float> H; static std::vector<Vert> V;
+  const int N = T_N, M = N + 3; const float sp = tSp(L); H.resize(M * M);
+  float x0 = cx - N / 2 * sp, z0 = cz - N / 2 * sp;
+  for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) H[j * M + i] = terrainH(x0 + (i - 1) * sp, z0 + (j - 1) * sp);
+  const int stride = N + 1; V.assign(stride * stride + 4 * N, Vert());
+  for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
+    float hc = H[(j + 1) * M + i + 1], hl = H[(j + 1) * M + i], hr = H[(j + 1) * M + i + 2], hd = H[j * M + i + 1], hu = H[(j + 2) * M + i + 1];
+    V3 n = V3(hl - hr, 2 * sp, hd - hu).norm(); float x = x0 + i * sp, z = z0 + j * sp; float cav = (hl + hr + hd + hu) * .25f - hc;
+    Vert& v = V[j * stride + i]; v.x = x; v.y = hc; v.z = z; v.nx = n.x; v.ny = n.y; v.nz = n.z; v.u = v.v = 0;
+    terrainColor(hc, n.y, cav, x, z, &v.r);
+  }
+  int k = stride * stride;   // skirts: a copy of each perimeter vertex dropped below the surface hides the cracks between levels
+  auto sk = [&](int idx) { Vert v = V[idx]; v.y -= sp * 2.f + 24.f; V[k++] = v; };
+  for (int i = 0; i < N; i++) sk(0 * stride + i);
+  for (int j = 0; j < N; j++) sk(j * stride + N);
+  for (int i = N; i > 0; i--) sk(N * stride + i);
+  for (int j = N; j > 0; j--) sk(j * stride + 0);
+  TLevel& T = tlv[L]; if (!T.vbo) glGenBuffers(1, &T.vbo);
+  glBindBuffer(GL_ARRAY_BUFFER, T.vbo); glBufferData(GL_ARRAY_BUFFER, V.size() * sizeof(Vert), V.data(), GL_STREAM_DRAW);
+  T.cx = cx; T.cz = cz; T.idxDirty = true; if (L + 1 < T_LV) tlv[L + 1].idxDirty = true;
+}
+static void terrainBuildIdx(int L) {
+  static std::vector<unsigned short> I; I.clear(); I.reserve(T_N * T_N * 6 + T_N * 24);
+  const int N = T_N, stride = N + 1; const float sp = tSp(L); TLevel& T = tlv[L];
+  float x0 = T.cx - N / 2 * sp, z0 = T.cz - N / 2 * sp;
+  bool hole = L > 0 && tlv[L - 1].vbo; float hh = N / 2 * tSp(L - (L > 0 ? 1 : 0)) - 1.f, fx = hole ? tlv[L - 1].cx : 0, fz = hole ? tlv[L - 1].cz : 0;
+  for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
+    if (hole) { float mx = x0 + (i + .5f) * sp - fx, mz = z0 + (j + .5f) * sp - fz; if (std::fabs(mx) < hh && std::fabs(mz) < hh) continue; }
+    unsigned short a = (unsigned short)(j * stride + i), b = a + 1, c = (unsigned short)(a + stride), d = c + 1;
+    I.push_back(a); I.push_back(c); I.push_back(b); I.push_back(b); I.push_back(c); I.push_back(d);
+  }
+  int base = stride * stride; int per[4][2];   // perimeter order matches the skirt copies
+  std::vector<int> ring; for (int i = 0; i < N; i++) ring.push_back(i); for (int j = 0; j < N; j++) ring.push_back(j * stride + N);
+  for (int i = N; i > 0; i--) ring.push_back(N * stride + i); for (int j = N; j > 0; j--) ring.push_back(j * stride);
+  (void)per;
+  for (int q = 0; q < 4 * N; q++) { int q2 = (q + 1) % (4 * N); unsigned short a = (unsigned short)ring[q], b = (unsigned short)ring[q2], sa = (unsigned short)(base + q), sb = (unsigned short)(base + q2);
+    I.push_back(a); I.push_back(sa); I.push_back(b); I.push_back(b); I.push_back(sa); I.push_back(sb); }
+  if (!T.ibo) glGenBuffers(1, &T.ibo);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, I.size() * sizeof(unsigned short), I.data(), GL_STREAM_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  T.nIdx = (int)I.size(); T.idxDirty = false;
+}
+// call every frame with the camera position; `all` rebuilds every level at once (map change, restart)
+static void terrainUpdate(V3 cam) {
+  if (tEpoch != glEpoch) { terrainGlLost(); tEpoch = glEpoch; }
+  bool all = terrMapDirty; terrMapDirty = false; if (all) for (int L = 0; L < T_LV; L++) { tlv[L].cx = tlv[L].cz = 1e9f; }
+  bool did = false;
+  for (int L = 0; L < T_LV; L++) {
+    float s = tSnap(L), cx = std::round(cam.x / s) * s, cz = std::round(cam.z / s) * s;
+    if ((cx != tlv[L].cx || cz != tlv[L].cz) && (all || !did)) { terrainBuildVerts(L, cx, cz); did = true; }
+  }
+  for (int L = 0; L < T_LV; L++) if (tlv[L].idxDirty && tlv[L].vbo) terrainBuildIdx(L);
+  if (!waterMesh.vbo) {
+    const float R = 7000.f; std::vector<Vert> w(6); V3 q[4] = {V3(-R, 0, -R), V3(R, 0, -R), V3(-R, 0, R), V3(R, 0, R)}; int ix[6] = {0, 2, 1, 1, 2, 3};
+    for (int i = 0; i < 6; i++) { Vert v; v.x = q[ix[i]].x; v.y = 0; v.z = q[ix[i]].z; v.nx = 0; v.ny = 1; v.nz = 0; v.u = v.v = 0; v.r = v.g = v.b = v.a = 255; w[i] = v; }
+    waterMesh = makeMesh(w);
+  }
+  terrBuilt = true;
+}
+static void drawTerrain(V3 cam) {
+  if (!terrBuilt) return;
+  glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
+  for (int L = T_LV - 1; L >= 0; L--) {
+    TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue;
+    glBindBuffer(GL_ARRAY_BUFFER, T.vbo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)12);
+    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24); glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vert), (void*)32);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glDrawElements(GL_TRIANGLES, T.nIdx, GL_UNSIGNED_SHORT, (void*)0); drawCalls++;
+  }
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); (void)cam;
+}
+static void drawWater(V3 cam) {
+  if (!waterMesh.vbo) return;
+  Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = gTP.waterA < .99f; w.depthWrite = gTP.waterA >= .99f;
+  if (gTPal.lava) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
+  setMat(w); glUniform1f(wU[U_MACRO], 2.f);
+  drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, gTP.wl, std::round(cam.z / 64.f) * 64.f)); glUniform1f(wU[U_MACRO], 0);
+}

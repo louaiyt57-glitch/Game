@@ -39,9 +39,9 @@ static const char* WFS =
   " float gnd=step(.5,u_macro)*step(u_macro,1.5);float wat=step(1.5,u_macro)*step(u_macro,2.5);float met=step(2.5,u_macro);\n"   // macro: 1 ground, 2 water, 3 painted metal (aircraft, tanks)
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
   " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.72+.56*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
-  "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));\n"      // fine grain, cracks, and a micro bump that catches the sun
-  "  alb*=1.0-cdf*(.12*(1.0-f2)+.1*(1.0-f3)+.26*crk);\n"
-  "  gn=vec3((f2-.5)*.5+(f3-.5)*.3,0.0,(vn(gp*1.9+41.0)-.5)*.5+(vn(gp*6.3+13.0)-.5)*.3)*cdf;}\n"
+  "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"      // fine grain, hairline cracks on flat ground only, and a micro bump that catches the sun
+  "  alb*=1.0-cdf*(.12*(1.0-f2)+.1*(1.0-f3)+.1*crk*fl);\n"
+  "  gn=vec3((f2-.5)*.5+(f3-.5)*.3,0.0,(vn(gp*1.9+41.0)-.5)*.5+(vn(gp*6.3+13.0)-.5)*.3)*cdf*(.35+.65*fl);}\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
   "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;n=normalize(n+gn*.45);\n"
@@ -518,7 +518,9 @@ static void initGfx() {
   groundMesh = makeMesh(gv);
   pFire.init(460, true); pSmoke.init(280, false); pRing.init(8, true);
 }
+static int glEpoch = 0;
 static void gfxLost() {
+  glEpoch++;
   tSoft = tRing = tWhite = tFont = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0;
   pFire.lost(); pSmoke.lost(); pRing.lost(); progW = progP = progS = progU = progF = 0;
 }

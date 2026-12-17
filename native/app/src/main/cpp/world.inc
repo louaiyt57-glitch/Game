@@ -11,25 +11,26 @@ static const int RK_N = 5;
 static const uint32_t AF_FLAME[RK_N] = {0x3fa4ff, 0xff6a1c, 0x5cff3c, 0xb860ff, 0xffa81c};   // every airframe burns in its own colour
 #include "parts.inc"
 
-enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND };
+enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND, MK_LAND };   // MK_LAND: the procedural terrain worlds (every map now)
 enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD, GK_SEA };
 enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
-  {"Industrial Quarter", "Concrete · golden smog", MK_STD, {0x203f6a, 0xd89468, 0xf2b27a, 0xc07a50, 0x6a4a3a}, 0xb98a68, .0042f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
-  {"Sahara Outpost", "Sandstone · heat haze", MK_STD, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
-  {"Arctic Port", "Ice · containers · snow", MK_STD, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
-  {"Neon District", "Night · synth glow", MK_STD, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0050f, 0x6a5cff, 0x2a0a40, .9f, 0x8fa8ff, .6f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
-  {"Ember Foundry", "Slag · lava glow", MK_STD, {0x0a0505, 0x3a1a14, 0xff7a28, 0x7a2810, 0x1a0a08}, 0x6a2e12, .0050f, 0xa88a80, 0x8a3c16, 1.1f, 0xff9050, 1.5f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
-  {"Metropolis", "Skyscrapers · sunset", MK_METRO, {0x161c58, 0x9a5a98, 0xff9a58, 0xa8486a, 0x28203a}, 0x84608c, .0040f, 0x9aa0e8, 0x4a3048, .95f, 0xffa868, 1.2f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
-  {"The Gauntlet", "Pillars - beams - hardest", MK_GAUNT, {0x040e14, 0x0e3640, 0x3ad0c0, 0x143a40, 0x040a0c}, 0x143e46, .0056f, 0x78d8d0, 0x103038, .95f, 0xb8fff0, .85f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
-  {"Razor Maze", "Walls - slits - extreme", MK_MAZE, {0x0c0414, 0x3a0c3a, 0xff3050, 0x701428, 0x0c0206}, 0x2c0c26, .0056f, 0x9aa6ff, 0x4a1030, 1.0f, 0xffb0b8, 1.1f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
-  {"Sea Island", "Ocean · city · forest · ships", MK_ISLAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
+  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x203f6a, 0xd89468, 0xf2b27a, 0xc07a50, 0x6a4a3a}, 0xb98a68, .0042f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
+  {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
+  {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
+  {"Midnight Peaks", "Night ridges · glowing lakes", MK_LAND, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0050f, 0x6a5cff, 0x2a0a40, .9f, 0x8fa8ff, .6f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
+  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x0a0505, 0x3a1a14, 0xff7a28, 0x7a2810, 0x1a0a08}, 0x6a2e12, .0050f, 0xa88a80, 0x8a3c16, 1.1f, 0xff9050, 1.5f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
+  {"Sunset Valley", "Soft hills · wide lakes · sunset", MK_LAND, {0x161c58, 0x9a5a98, 0xff9a58, 0xa8486a, 0x28203a}, 0x84608c, .0040f, 0x9aa0e8, 0x4a3048, .95f, 0xffa868, 1.2f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
+  {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x040e14, 0x0e3640, 0x3ad0c0, 0x143a40, 0x040a0c}, 0x143e46, .0056f, 0x78d8d0, 0x103038, .95f, 0xb8fff0, .85f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
+  {"Razor Badlands", "Crimson needles · cliffs", MK_LAND, {0x0c0414, 0x3a0c3a, 0xff3050, 0x701428, 0x0c0206}, 0x2c0c26, .0056f, 0x9aa6ff, 0x4a1030, 1.0f, 0xffb0b8, 1.1f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
+  {"Archipelago", "Open sea · islands · coral", MK_LAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
+#include "terrain.inc"
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Sectors · jets · a boss each sector", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
-  {"houses", "House strike", "90 s · hit the houses", true}, {"race", "Race", "10 rings · beat the clock", true}};
+  {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}};
 static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 
@@ -106,7 +107,7 @@ struct AABB { float x0, x1, y0, y1, z0, z1; };
 enum { PT_NORMAL, PT_BEACON, PT_RING };
 struct Part { Mesh* mesh = nullptr; Mesh own; bool owns = false; Mat mat; M4 local; int type = PT_NORMAL; bool visible = true; float spin = 0, ringY = 0; };
 struct Target {
-  float px = 0, pz = 0, sc = 1, ysc = 1, rotY = 0, rotZ = 0;
+  float px = 0, pz = 0, sc = 1, ysc = 1, rotY = 0, rotZ = 0, gy = 0, pitch = 0;   // gy: ground height under the target (final units)
   std::vector<Part> parts; int roofPart = -1;
   bool alive = true, tank = false, house = false, deco = false, visible = true, hasB0 = false, isCity = false, lo = false;
   float cT = -1, dust = 0, tilt = 0, h = 0, w = 0, d = 0, hf = 1, tiltNow = 0, smolder = 0, sm = 0, hitCd = 0, cy0 = 0;
@@ -283,7 +284,7 @@ static uint32_t satColor(uint32_t c, float k) {
 }
 #include "fx.inc"
 static void applyMap(int mi) {
-  const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared();
+  const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared(); terrainSetMap(mi);
   static const float MSAT[MAPS_N] = {1.34f, 1.1f, 1.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f};   // vivid but balanced: the palettes carry the colour, the grade adds vibrance
   const float SATK = MSAT[mi];
   env.sat = SATK;
@@ -448,6 +449,8 @@ struct Gen {
     if (t.axisX) { t.center = V3(t.u, 2.4f, t.lane); t.rotY = t.dir > 0 ? PI_ / 2 : -PI_ / 2; }
     else { t.center = V3(t.lane, 2.4f, t.u); t.rotY = t.dir > 0 ? 0 : PI_; }
     t.px = t.center.x; t.pz = t.center.z;
+    t.gy = gH(t.px, t.pz); t.center.y = t.gy + 2.4f;   // sit on the terrain and tilt with the slope along the heading
+    { float fx = t.axisX ? (t.dir > 0 ? 1.f : -1.f) : 0.f, fz = t.axisX ? 0.f : (t.dir > 0 ? 1.f : -1.f); t.pitch = std::atan2(gH(t.px + fx * 5, t.pz + fz * 5) - gH(t.px - fx * 5, t.pz - fz * 5), 10.f); }
   }
   void roads(float cx, float cz) {
     float sx = std::round(cx / CELL) * CELL, sz = std::round(cz / CELL) * CELL, hx = sx + CELL / 2, hz = sz + CELL / 2, W = 20, Y = .185f;
@@ -706,6 +709,7 @@ static void islandChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
     propTarget(G, rnd, shipMeshV(rnd, kind), x, z, rnd() * 6.283f, SHIP_DIM[kind], 2, "Ship", mode == MD_ENDLESS, false, 0); }
 }
 
+#include "land.inc"
 // ---- runtime state shared by world + play
 struct State {
   int state = 0;   // 0 menu,1 play,2 dead,3 hangar,4 settings
@@ -734,6 +738,7 @@ static void buildLevel() {
   std::vector<std::pair<int, int>> lanes;
   for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) { if (i == OFFC && j >= 5) continue; lanes.push_back({i, j}); }
   for (int i = (int)lanes.size() - 1; i > 0; i--) { int j = (int)(rnd() * (i + 1)); std::swap(lanes[i], lanes[j]); }
+  if (M.kind == MK_LAND) { buildLandCampaign(G, rnd, S.level); Chunk* lc = newChunk("campaign", 0, 0); G.flush(*lc); rebuildTargets(); return; }
   if (M.kind == MK_ISLAND) { buildIslandCampaign(G, rnd, S.level); Chunk* ic = newChunk("campaign", 0, 0); G.flush(*ic); rebuildTargets(); return; }
   int nT = std::min(7, 3 + S.level), nK = std::min(5, 1 + (S.level + 1) / 2);
   std::vector<int> tset; for (int i = 0; i < nT; i++) tset.push_back(lanes[i].first * 100 + lanes[i].second);
@@ -767,6 +772,10 @@ struct NeedC { int pri, ci, cj; }; static std::vector<NeedC> needQ; static int l
 static bool jobStep() {   // returns true when the job is finished
   const MapDef& M = MAPS[SAVE.map]; int mode = SAVE.mode;
   BuildJob& j = *job;
+  if (M.kind == MK_LAND) {   // whole chunk in one step
+    Rng rnd(chunkSeed(j.ci, j.cj)); Gen G(rnd, M, 1 + std::min(6, (int)(std::fabs(shipPos.z) / 900))); landChunk(G, rnd, j.ci, j.cj, mode);
+    char id[32]; std::snprintf(id, 32, "%d,%d", j.ci, j.cj); Chunk* ch = newChunk(id, j.ci, j.cj); G.flush(*ch); rebuildTargets(); return true;
+  }
   if (M.kind == MK_ISLAND) {   // whole chunk in one step
     Rng rnd(chunkSeed(j.ci, j.cj)); Gen G(rnd, M, 1); islandChunk(G, rnd, j.ci, j.cj, mode);
     char id[32]; std::snprintf(id, 32, "%d,%d", j.ci, j.cj); Chunk* ch = newChunk(id, j.ci, j.cj); G.flush(*ch); rebuildTargets(); return true;
@@ -822,11 +831,11 @@ static void updateChunks(bool force) {
   if (job) { if (jobStep()) { delete job; job = nullptr; } }
 }
 static void makeCourse() {
-  Rng rnd(4242 + SAVE.map * 17); course.clear(); course.push_back(V3(0, 45, 0)); float a = 0;
+  terrainSetMap(SAVE.map); Rng rnd(4242 + SAVE.map * 17); course.clear(); course.push_back(V3(0, 45, 0)); float a = 0;
   for (int k = 1; k <= RACE_N; k++) {
     a = clampf(a + (rnd() - .5f) * 1.2f, -.95f, .95f); V3 p = course[k - 1]; float step = 330 + rnd() * 90, dy = (rnd() - .5f) * 60;
     bool isl = MAPS[SAVE.map].kind == MK_ISLAND;   // island: stay above the skyline
-    course.push_back(V3(p.x + std::sin(a) * step, clampf(p.y + dy, isl ? 100.f : 30.f, isl ? 150.f : 100.f), p.z - std::cos(a) * step));
+    { float nx = p.x + std::sin(a) * step, nz = p.z - std::cos(a) * step; course.push_back(V3(nx, std::max(clampf(p.y + dy, 30.f, 100.f), gH(nx, nz) + 48.f), nz)); }   // rings float above the terrain
   }
 }
 static void paintRings() {

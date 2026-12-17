@@ -88,7 +88,7 @@ static bool bossBegin() {   // the last target fell: this sector's boss arrives
     c = shipPos + rotAxis(hd, V3(0, 1, 0), k * PI_ / 4) * 560.f; c.x = clampf(c.x, -300 * WK, 300 * WK); c.z = clampf(c.z, -330 * WK, 330 * WK);
     if (std::sqrt((c.x - shipPos.x) * (c.x - shipPos.x) + (c.z - shipPos.z) * (c.z - shipPos.z)) > 380.f) break;
   }
-  c.y = alt[id]; bs.p = c; V3 f = shipPos - c; f.y = 0; bs.fwd = f.len() > 1.f ? f.norm() : V3(0, 0, -1); bs.rgt = bs.fwd.cross(V3(0, 1, 0)).norm(); bs.up = bs.rgt.cross(bs.fwd).norm();
+  c.y = std::max(alt[id], gH(c.x, c.z) + 80.f); bs.p = c; V3 f = shipPos - c; f.y = 0; bs.fwd = f.len() > 1.f ? f.norm() : V3(0, 0, -1); bs.rgt = bs.fwd.cross(V3(0, 1, 0)).norm(); bs.up = bs.rgt.cross(bs.fwd).norm();
   toast("WARNING", bossName() + " approaching", 3.2f); sBossWarn(); flash(0xff2a1a, .35f);
   return true;
 }

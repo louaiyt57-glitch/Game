@@ -9,12 +9,12 @@ struct MapFx {
   bool win;                                 // lit windows on the skyline
 };
 static const MapFx MAPFX[] = {
-  /*0 Industrial: golden hour smog */ {V3(-.6f, .5f, -.62f), 0x3a4a86, 0xffd0a0, .22f, 1.25f, .9f, 1.05f, .36f, .55f, 1.f, 0xffc890, 0x5a4660, 0.f, 2, 0x2a2230, .075f, 0xfff0d0, .05f, .85f, 0.78f, false},
+  /*0 Industrial: golden hour smog */ {V3(-.6f, .5f, -.62f), 0x3a4a86, 0xffd0a0, .22f, 1.25f, .9f, 1.05f, .36f, .55f, 1.f, 0xffc890, 0x5a4660, 0.f, 1, 0x2a2230, .075f, 0xfff0d0, .05f, .85f, 0.78f, false},
   /*1 Sahara: bright noon             */ {V3(-.45f, .78f, .2f), 0x5a4c88, 0xfff0c8, .2f, 1.2f, .7f, 1.05f, .3f, .25f, 1.f, 0xffffff, 0xb8c0d0, 0.f, 3, 0xc9a064, .06f, 0xffffff, .05f, .8f, 0.8f, false},
   /*2 Arctic: low cold sun            */ {V3(.5f, .38f, -.7f), 0x2e4a96, 0xfff4e6, .22f, 1.15f, 1.0f, 1.f, .32f, .5f, 1.f, 0xffeedd, 0x8aa4c8, 0.f, 1, 0xa8c0da, .13f, 0xfffaf0, .05f, .85f, 0.8f, false},
-  /*3 Neon: synth night               */ {V3(-.25f, .62f, .55f), 0x1a1070, 0xff70d0, .3f, 1.35f, 1.35f, 1.f, .45f, .35f, .8f, 0x8a4aa0, 0x1a0a30, 1.f, 2, 0x0c0620, .11f, 0xcfd8ff, .05f, .75f, 0.6f, true},
+  /*3 Neon: synth night               */ {V3(-.25f, .62f, .55f), 0x1a1070, 0xff70d0, .3f, 1.35f, 1.35f, 1.f, .45f, .35f, .8f, 0x8a4aa0, 0x1a0a30, 1.f, 1, 0x0c0620, .11f, 0xcfd8ff, .05f, .75f, 0.6f, false},
   /*4 Ember: furnace dusk             */ {V3(.35f, .28f, .75f), 0x20082a, 0xffa060, .3f, 1.3f, 1.05f, 1.f, .5f, .7f, .8f, 0x8a4a30, 0x1a0e0c, .3f, 4, 0x120808, .14f, 0xffa060, .06f, .8f, 0.6f, false},
-  /*5 Metropolis: sunset              */ {V3(.55f, .22f, -.8f), 0x2a2488, 0xffa870, .26f, 1.3f, 1.3f, 1.05f, .4f, .55f, 1.f, 0xff9a70, 0x4a3068, .25f, 2, 0x120c26, .17f, 0xffd8a0, .06f, .85f, 0.62f, true},
+  /*5 Metropolis: sunset              */ {V3(.55f, .22f, -.8f), 0x2a2488, 0xffa870, .26f, 1.3f, 1.3f, 1.05f, .4f, .55f, 1.f, 0xff9a70, 0x4a3068, .25f, 1, 0x120c26, .17f, 0xffd8a0, .06f, .85f, 0.62f, false},
   /*6 Gauntlet: cold steel night      */ {V3(-.35f, .7f, .5f), 0x0a2a44, 0xa0fff0, .28f, 1.25f, .95f, 1.f, .45f, .3f, .7f, 0x4a9a98, 0x082024, .6f, 5, 0x06161a, .13f, 0xe0fff8, .04f, .75f, 0.62f, false},
   /*7 Razor Maze: blood storm         */ {V3(.55f, .45f, .7f), 0x280a30, 0xff9a8a, .3f, 1.25f, 1.0f, 1.f, .5f, .6f, .8f, 0xa83048, 0x1a0610, .2f, 5, 0x14040a, .15f, 0xff6070, .05f, .75f, 0.6f, false},
   /*8 Sea Island: clear day           */ {V3(-.55f, .62f, .45f), 0x2c52a0, 0xfff2dc, .18f, 1.2f, .8f, 1.03f, .28f, .62f, 1.f, 0xffffff, 0x9db4d0, 0.f, 1, 0x5a7a9c, .06f, 0xfffbe8, .04f, .8f, 0.8f, false}};

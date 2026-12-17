@@ -161,7 +161,7 @@ static void updateBoss(float dt) {
   if (bs.dead) {
     bs.deadT += dt; bs.v.y -= 16.f * dt; bs.v = bs.v * (1.f - .6f * dt); bs.p += bs.v * dt; bs.bank += dt * 2.2f; bsBasis(dt, 0);
     bs.st[0] -= dt; if (bs.st[0] <= 0) { bs.st[0] = .13f; explode(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .6f, (frand() - .5f) * D.R * 1.2f), 1.2f + frand() * 1.5f); }
-    if (bs.deadT > 2.6f || bs.p.y < 8.f) {
+    if (bs.deadT > 2.6f || bs.p.y < gH(bs.p.x, bs.p.z) + 8.f) {
       explode(bs.p, 7.f); spawnDebris(bs.p, 20, 50); flash(0xffffff, .8f); bs.on = false; beams.clear();
       int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Sector clear", "Boss down - hull bonus +" + std::to_string(bonus), 2.8f);
     }
@@ -173,7 +173,7 @@ static void updateBoss(float dt) {
   bossAI(dt, dir, dist, bs.t > 3.2f);
   bs.p += bs.v * dt;
   // keep it in the arena and above the rooftops
-  bs.p.y = clampf(bs.p.y, 60.f, 250.f); float lx = 320.f * WK, lz = 350.f * WK;
+  bs.p.y = clampf(bs.p.y, std::max(60.f, gH(bs.p.x, bs.p.z) + 70.f), 560.f); float lx = 320.f * WK, lz = 350.f * WK;
   if (bs.p.x > lx) { bs.p.x = lx; bs.v.x = std::min(bs.v.x, 0.f); } if (bs.p.x < -lx) { bs.p.x = -lx; bs.v.x = std::max(bs.v.x, 0.f); }
   if (bs.p.z > lz) { bs.p.z = lz; bs.v.z = std::min(bs.v.z, 0.f); } if (bs.p.z < -lz) { bs.p.z = -lz; bs.v.z = std::max(bs.v.z, 0.f); }
   bsBasis(dt, (bs.v - vOld).dot(bs.rgt) / std::max(dt, .001f) * .15f);
