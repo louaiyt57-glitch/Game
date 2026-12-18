@@ -1,0 +1,15 @@
+# Changelog
+
+Newest first. The commit hash is a safe rollback point (`git checkout <hash>`).
+
+- `a73277d` Removed the tall light pillars above targets and tanks.
+- `1446e4a` AAA pass: new trees and rocks, sun shadow map (Settings: SHADOWS), depth-aware water, radar minimap (Settings: RADAR).
+- `2c5bca9` Terrain world: cities replaced by open land (hills, mountains, lakes, slopes).
+- `a1b9f2d` Graphics pass: edge anti-aliasing, higher default resolution, ground detail, metal reflections.
+- `70ea9f2` Aim assist: wider sticky lock, nose drift toward the lead point, soft homing, more forgiving hit radii.
+- `76c8e67` Bosses at the end of every campaign sector.
+- `3e21af0` Enemies: hostile jets, kamikaze drones, shooting tanks, homing missiles.
+- `21bc256` Fighter-jet flight model (roll, loop, inverted flight).
+- `5e1fc8d` Aircraft workshop with 292 parts; five distinct airframes.
+- `eabb4b6` Native C++ port of the original HTML game.
+- `503ff43` Last HTML/Capacitor version (kept on branch `legacy-web`).

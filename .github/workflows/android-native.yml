@@ -1,8 +1,8 @@
 name: Build native C++ APK
 on:
   push:
-    branches: [cpp-native, cpp-island]
-    paths: ['native/**', '.github/workflows/android-native.yml']
+    branches: [main]
+    paths: ['native/**', 'tools/glstub/**', '.github/workflows/android-native.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -11,6 +11,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Syntax check (desktop g++ with stub GL headers)
+        run: g++ -std=c++17 -fsyntax-only -w -I tools/glstub -I native/app/src/main/cpp native/app/src/main/cpp/game.cpp
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,17 +25,20 @@ jobs:
       - name: Build debug APK
         working-directory: native
         run: gradle assembleDebug --no-daemon --stacktrace
+      - name: Rename APK
+        run: cp native/app/build/outputs/apk/debug/app-debug.apk BreakerRun-native.apk
       - uses: actions/upload-artifact@v4
         with:
           name: breaker-run-native-apk
-          path: native/app/build/outputs/apk/debug/*.apk
-      - name: Rename APK
-        run: cp native/app/build/outputs/apk/debug/app-debug.apk BreakerRun-native.apk
-      - name: Publish release
+          path: BreakerRun-native.apk
+      - name: Publish release (always the newest build)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name == 'cpp-native' && 'native-latest' || 'native-island' }}
-          name: Breaker Run (native C++ build - ${{ github.ref_name }})
-          body: Native C++ (NDK + OpenGL ES 2) build of Breaker Run. Download BreakerRun-native.apk, open it on your Android phone and install (allow unknown sources).
+          tag_name: native-latest
+          name: Breaker Run - latest build
+          body: |
+            Latest native C++ (NDK + OpenGL ES 2) build of Breaker Run from `main`.
+            Download BreakerRun-native.apk, open it on your Android phone and install (allow unknown sources).
+            Built from commit ${{ github.sha }}.
           files: BreakerRun-native.apk
-          prerelease: true
+          prerelease: false

@@ -1,2 +1,14 @@
-node_modules/
-android/
+# Gradle / Android build output
+native/.gradle/
+native/build/
+native/app/build/
+native/app/.cxx/
+local.properties
+*.apk
+*.aab
+.idea/
+*.iml
+
+# local test renders
+/shots/
+*.ppm
