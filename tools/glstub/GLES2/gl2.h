@@ -33,6 +33,7 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_REPEAT 0x2901
 #define GL_CLAMP_TO_EDGE 0x812F
 #define GL_TEXTURE0 0x84C0
+#define GL_TEXTURE1 0x84C1
 #define GL_ARRAY_BUFFER 0x8892
 #define GL_STREAM_DRAW 0x88E0
 #define GL_ELEMENT_ARRAY_BUFFER 0x8893

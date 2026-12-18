@@ -40,6 +40,10 @@ static M4 mPersp(float fovDeg, float asp, float n, float f) {
   r.m[0] = t / asp; r.m[5] = t; r.m[10] = (f + n) / (n - f); r.m[11] = -1; r.m[14] = 2 * f * n / (n - f);
   return r;
 }
+static M4 mOrtho(float l, float r, float bt, float t, float n, float f) {
+  M4 o; for (int i = 0; i < 16; i++) o.m[i] = 0;
+  o.m[0] = 2 / (r - l); o.m[5] = 2 / (t - bt); o.m[10] = -2 / (f - n); o.m[12] = -(r + l) / (r - l); o.m[13] = -(t + bt) / (t - bt); o.m[14] = -(f + n) / (f - n); o.m[15] = 1; return o;
+}
 static M4 mLookAt(V3 e, V3 c, V3 up) {
   V3 f = (c - e).norm(); if (std::fabs(f.dot(up.norm())) > .998f) up = V3(0, 0, f.y > 0 ? -1.f : 1.f);
   V3 s = f.cross(up).norm(), u = s.cross(f);

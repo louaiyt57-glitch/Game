@@ -54,16 +54,16 @@ struct Row { const char* name; int* val; int n; const char* const* labels; };
 static const char* const L_PX[] = {"Auto", "1", "2", "3", "4", "5", "6", "7", "8"};
 static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* const L_ONOFF[] = {"Off", "On"};
 static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
-static const char* const L_CULL[] = {"Off", "View", "Fine"};
+static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"};
 static int sensIdx = 0;
-static Row rows[11];
+static Row rows[13];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
   rows[0] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[1] = {"EFFECTS", &s.fx, 3, L_FX}; rows[2] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[3] = {"SHAKE", &s.shake, 2, L_ONOFF};
   rows[4] = {"SOUND", &s.sound, 2, L_ONOFF}; rows[5] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[6] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[7] = {"CAMERA", &s.cam, 5, L_CAM};
-  rows[8] = {"DRAW DIST", &s.cull, 3, L_CULL}; rows[9] = {"FPS", &s.fps, 2, L_ONOFF}; rows[10] = {nullptr, nullptr, 0, nullptr};
+  rows[8] = {"DRAW DIST", &s.cull, 3, L_CULL}; rows[9] = {"FPS", &s.fps, 2, L_ONOFF}; rows[10] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[11] = {"RADAR", &s.radar, 2, L_ONOFF}; rows[12] = {nullptr, nullptr, 0, nullptr};
 }
-static const int NROWS = 10;
+static const int NROWS = 12;
 
 // ---------- menu actions
 static void setMap(int i) {
@@ -96,6 +96,7 @@ static const char* hudLabel(int mode, std::string& big, std::string& sl, std::st
   big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(tot - alive) + "/" + std::to_string(tot); lb = "SECTOR " + std::to_string(S.level); return "";
 }
 static void drawCombatHud();
+#include "radar.inc"
 static void drawHud() {
   const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel(S.mode, big, sl, tl, lb);
   drawText(big.c_str(), 4 * U, 3 * U, 5 * U, rgba(C_HUD, 1)); drawText(sl.c_str(), 4 * U, 9 * U, 2.2f * U, rgba(C_AMBER, 1));
@@ -133,6 +134,7 @@ static void drawHud() {
   }
   // stick
   if (stick.id >= 0) { float R2 = 9 * U; chunkBox({stick.ox - R2, stick.oy - R2, 2 * R2, 2 * R2}, C_INK, .25f, C_HUD, .35f, false); float kx = stick.ox + stick.x * R2, ky = stick.oy + stick.y * R2; chunkBox({kx - 3 * U, ky - 3 * U, 6 * U, 6 * U}, C_HUD, .8f, 0x000000, 1, false); }
+  drawRadar();
   // target marker
   Target* best = nullptr; float bd = 1e9f; V3 bpos;
   if (S.state == 1) {

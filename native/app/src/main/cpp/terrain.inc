@@ -36,7 +36,7 @@ static const TP TERR[9] = {
   {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
 };
 static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
-  {0xd8c88a, 0x5fae3a, 0x7a8a42, 0x8a8480, 0xf2f6fa, 0x6a7a4a, 0x1a4a6a, 0x2f86c8, false},
+  {0xd8c88a, 0x569a3a, 0x6c8040, 0x8a8480, 0xf2f6fa, 0x62744a, 0x1a4a6a, 0x2f86c8, false},
   {0xe8d49a, 0xd8a860, 0xc47a3c, 0x9a5a38, 0xe8c890, 0xb89a6a, 0x2a7a7a, 0x2ab8b0, false},
   {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8896, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
   {0xa89ae0, 0x4a58b0, 0x6a62c8, 0x7c78a8, 0xe6e0ff, 0x3a3a88, 0x181860, 0x28e0ff, false},
@@ -47,6 +47,7 @@ static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
   {0xf0e0a8, 0x58b040, 0x7aa04a, 0x8a8a84, 0xf4f8f8, 0xd8c890, 0x0a4a8a, 0x1f9ad8, false},
 };
 static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
+static float terrTime = 0;   // seconds, copied from the game clock each frame (State is declared after this file)
 static bool terrMapDirty = true;   // set when the map changes: terrainUpdate then rebuilds every level
 static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrMapDirty = true; }
 
@@ -106,7 +107,7 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
 }
 
 // ---------- clipmap: 4 nested 64x64 grids (8, 16, 32, 64 units per cell) that follow the camera on world-aligned snaps
-struct TLevel { GLuint vbo = 0, ibo = 0; int nIdx = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; };
+struct TLevel { GLuint vbo = 0, ibo = 0, iboW = 0; int nIdx = 0, nIdxW = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; std::vector<uint8_t> wet; };   // wet: cells that touch the water (the water pass only draws those)
 static const int T_N = 64, T_LV = 4; static const float T_SP0 = 8.f;
 static TLevel tlv[T_LV]; static Mesh waterMesh; static bool terrBuilt = false;
 static inline float tSp(int L) { return T_SP0 * (float)(1 << L); }
@@ -120,6 +121,8 @@ static void terrainBuildVerts(int L, float cx, float cz) {
   float x0 = cx - N / 2 * sp, z0 = cz - N / 2 * sp;
   for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) H[j * M + i] = terrainH(x0 + (i - 1) * sp, z0 + (j - 1) * sp);
   const int stride = N + 1; V.assign(stride * stride + 4 * N, Vert());
+  { std::vector<uint8_t>& W = tlv[L].wet; W.assign(N * N, 0); const float lim = gTP.wl + .3f;
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float a = H[(j + 1) * M + i + 1], b = H[(j + 1) * M + i + 2], c = H[(j + 2) * M + i + 1], d = H[(j + 2) * M + i + 2]; W[j * N + i] = (std::min(std::min(a, b), std::min(c, d)) < lim) ? 1 : 0; } }
   for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
     float hc = H[(j + 1) * M + i + 1], hl = H[(j + 1) * M + i], hr = H[(j + 1) * M + i + 2], hd = H[j * M + i + 1], hu = H[(j + 2) * M + i + 1];
     V3 n = V3(hl - hr, 2 * sp, hd - hu).norm(); float x = x0 + i * sp, z = z0 + j * sp; float cav = (hl + hr + hd + hu) * .25f - hc;
@@ -137,7 +140,7 @@ static void terrainBuildVerts(int L, float cx, float cz) {
   T.cx = cx; T.cz = cz; T.idxDirty = true; if (L + 1 < T_LV) tlv[L + 1].idxDirty = true;
 }
 static void terrainBuildIdx(int L) {
-  static std::vector<unsigned short> I; I.clear(); I.reserve(T_N * T_N * 6 + T_N * 24);
+  static std::vector<unsigned short> I, IW; I.clear(); IW.clear(); I.reserve(T_N * T_N * 6 + T_N * 24);
   const int N = T_N, stride = N + 1; const float sp = tSp(L); TLevel& T = tlv[L];
   float x0 = T.cx - N / 2 * sp, z0 = T.cz - N / 2 * sp;
   bool hole = L > 0 && tlv[L - 1].vbo; float hh = N / 2 * tSp(L - (L > 0 ? 1 : 0)) - 1.f, fx = hole ? tlv[L - 1].cx : 0, fz = hole ? tlv[L - 1].cz : 0;
@@ -145,6 +148,7 @@ static void terrainBuildIdx(int L) {
     if (hole) { float mx = x0 + (i + .5f) * sp - fx, mz = z0 + (j + .5f) * sp - fz; if (std::fabs(mx) < hh && std::fabs(mz) < hh) continue; }
     unsigned short a = (unsigned short)(j * stride + i), b = a + 1, c = (unsigned short)(a + stride), d = c + 1;
     I.push_back(a); I.push_back(c); I.push_back(b); I.push_back(b); I.push_back(c); I.push_back(d);
+    if (j < (int)(T.wet.size() / N) && T.wet[j * N + i]) { IW.push_back(a); IW.push_back(c); IW.push_back(b); IW.push_back(b); IW.push_back(c); IW.push_back(d); }
   }
   int base = stride * stride; int per[4][2];   // perimeter order matches the skirt copies
   std::vector<int> ring; for (int i = 0; i < N; i++) ring.push_back(i); for (int j = 0; j < N; j++) ring.push_back(j * stride + N);
@@ -155,6 +159,8 @@ static void terrainBuildIdx(int L) {
   if (!T.ibo) glGenBuffers(1, &T.ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, I.size() * sizeof(unsigned short), I.data(), GL_STREAM_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
   T.nIdx = (int)I.size(); T.idxDirty = false;
+  if (!T.iboW) glGenBuffers(1, &T.iboW);
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); glBufferData(GL_ELEMENT_ARRAY_BUFFER, IW.size() * sizeof(unsigned short), IW.data(), GL_STREAM_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); T.nIdxW = (int)IW.size();
 }
 // call every frame with the camera position; `all` rebuilds every level at once (map change, restart)
 static void terrainUpdate(V3 cam) {
@@ -167,28 +173,41 @@ static void terrainUpdate(V3 cam) {
   }
   for (int L = 0; L < T_LV; L++) if (tlv[L].idxDirty && tlv[L].vbo) terrainBuildIdx(L);
   if (!waterMesh.vbo) {
-    const float R = 7000.f; std::vector<Vert> w(6); V3 q[4] = {V3(-R, 0, -R), V3(R, 0, -R), V3(-R, 0, R), V3(R, 0, R)}; int ix[6] = {0, 2, 1, 1, 2, 3};
-    for (int i = 0; i < 6; i++) { Vert v; v.x = q[ix[i]].x; v.y = 0; v.z = q[ix[i]].z; v.nx = 0; v.ny = 1; v.nz = 0; v.u = v.v = 0; v.r = v.g = v.b = v.a = 255; w[i] = v; }
+    const float R = 7000.f, Hh = 1870.f; std::vector<Vert> w;   // frame: the clipmap water covers the middle, this ring carries it out to the horizon
+    auto quad = [&](float x0, float z0, float x1, float z1) { V3 q[4] = {V3(x0, 0, z0), V3(x1, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1)}; int ix[6] = {0, 2, 1, 1, 2, 3};
+      for (int i = 0; i < 6; i++) { Vert v; v.x = q[ix[i]].x; v.y = -999.f; v.z = q[ix[i]].z; v.nx = 0; v.ny = 1; v.nz = 0; v.u = v.v = 0; v.r = v.g = v.b = v.a = 255; w.push_back(v); } };
+    quad(-R, -R, R, -Hh); quad(-R, Hh, R, R); quad(-R, -Hh, -Hh, Hh); quad(Hh, -Hh, R, Hh);
     waterMesh = makeMesh(w);
   }
   terrBuilt = true;
 }
-static void drawTerrain(V3 cam) {
+static void bindLevel(const TLevel& T) {
+  glBindBuffer(GL_ARRAY_BUFFER, T.vbo);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)12);
+  glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24); glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vert), (void*)32);
+}
+static void drawTerrain(V3 cam, int maxLevel = T_LV - 1) {
   if (!terrBuilt) return;
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
-  for (int L = T_LV - 1; L >= 0; L--) {
+  for (int L = maxLevel; L >= 0; L--) {
     TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue;
-    glBindBuffer(GL_ARRAY_BUFFER, T.vbo);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)12);
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24); glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vert), (void*)32);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glDrawElements(GL_TRIANGLES, T.nIdx, GL_UNSIGNED_SHORT, (void*)0); drawCalls++;
+    bindLevel(T); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glDrawElements(GL_TRIANGLES, T.nIdx, GL_UNSIGNED_SHORT, (void*)0); drawCalls++;
   }
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); (void)cam;
 }
+// water: the terrain grids again (cells that touch the water only), flattened to the surface by the vertex shader, which keeps the depth below it
+// for the fragment shader: clear shallows, foam line along the shore, deep colour further out. A plain ring carries the water to the horizon.
 static void drawWater(V3 cam) {
-  if (!waterMesh.vbo) return;
-  Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = gTP.waterA < .99f; w.depthWrite = gTP.waterA >= .99f;
+  if (!terrBuilt || !waterMesh.vbo) return;
+  Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = true; w.depthWrite = false;
   if (gTPal.lava) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
-  setMat(w); glUniform1f(wU[U_MACRO], 2.f);
-  drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, gTP.wl, std::round(cam.z / 64.f) * 64.f)); glUniform1f(wU[U_MACRO], 0);
+  setMat(w); glUniform1f(wU[U_MACRO], 2.f); glUniform3f(wU[U_VX], terrTime, gTP.wl, 0.f);
+  glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
+  for (int L = T_LV - 1; L >= 0; L--) {
+    TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW) continue;
+    bindLevel(T); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); glDrawElements(GL_TRIANGLES, T.nIdxW, GL_UNSIGNED_SHORT, (void*)0); drawCalls++;
+  }
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+  drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f));
+  glUniform1f(wU[U_MACRO], 0); glUniform3f(wU[U_VX], terrTime, -1e5f, 0.f);
 }

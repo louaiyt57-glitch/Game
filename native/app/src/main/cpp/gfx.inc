@@ -21,22 +21,36 @@ static GLuint makeProg(const char* vs, const char* fs) {
 // ---------- world shader: per-fragment hemisphere + sun + 2 point lights + exp2 fog
 static const char* WVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
-  "uniform mat4 u_vp;uniform mat4 u_model;\n"
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;\n"
-  "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;}\n";
+  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;\n"   // u_vx: x = time, y = water level (below -9000: not drawing water)
+  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
+  "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_wd=0.0;\n"
+  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"   // vertex alpha < .75 marks foliage: wind sway weighted by uv.x
+  " else if(u_vx.y>-9000.0){v_wd=u_vx.y-a_pos.y;w.y=u_vx.y;}\n"    // water pass: terrain grid flattened to the water level, depth below it kept for shore shading
+  " v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;\n"
+  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);}\n";
 static const char* WFS =
   "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
   "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
   "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
   "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
   "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;uniform float u_time;uniform float u_macro;\n"
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;\n"
+  "uniform sampler2D u_sh;uniform vec4 u_shi;varying vec4 v_sh;\n"     // u_shi: x = shadow map size, z = 1 when shadows are on
+  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;\n"
+  "float upk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
+  "float shd(vec3 sc){float N=u_shi.x;vec2 p=sc.xy*N-.5;vec2 f=fract(p);vec2 b=(floor(p)+.5)/N;float t=1.0/N;float z=sc.z-.0005;\n"                // 4-tap bilinear PCF
+  " float a=step(z,upk(texture2D(u_sh,b))),c=step(z,upk(texture2D(u_sh,b+vec2(t,0.0)))),d=step(z,upk(texture2D(u_sh,b+vec2(0.0,t)))),e=step(z,upk(texture2D(u_sh,b+vec2(t,t))));\n"
+  " return mix(mix(a,c,f.x),mix(d,e,f.x),f.y);}\n"
   "float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n"
   "float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hsh(i),hsh(i+vec2(1.0,0.0)),f.x),mix(hsh(i+vec2(0.0,1.0)),hsh(i+vec2(1.0,1.0)),f.x),f.y);}\n"
   "void main(){\n"
   " vec3 vd=normalize(v_pos-u_cam);\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
   " float gnd=step(.5,u_macro)*step(u_macro,1.5);float wat=step(1.5,u_macro)*step(u_macro,2.5);float met=step(2.5,u_macro);\n"   // macro: 1 ground, 2 water, 3 painted metal (aircraft, tanks)
+  " float fol=1.0-step(.75,v_col.a);float alp=u_alpha;float fm=0.0;float lava=step(.3,u_emis.r)*wat;float dd=max(v_wd,0.0);\n"
+  " if(wat>.5){if(v_wd<0.0)discard;\n"                                                                                     // shore: the water grid only exists where the terrain dips under the surface
+  "  alb=mix(alb*1.55+vec3(.02,.07,.06),alb*.5,smoothstep(0.0,24.0,dd));alp=mix(.2,u_alpha,smoothstep(0.0,17.0,dd));\n"       // clear shallows, deep colour further out
+  "  float s1=vn(v_pos.xz*.33+vec2(u_time*.3,-u_time*.18)),s2=vn(v_pos.xz*1.15-vec2(u_time*.5,u_time*.3));\n"
+  "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
   " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.72+.56*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
   "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"      // fine grain, hairline cracks on flat ground only, and a micro bump that catches the sun
@@ -45,25 +59,40 @@ static const char* WFS =
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
   "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;n=normalize(n+gn*.45);\n"
+  "  if(fol>.5)n=normalize(n*.62+vec3(0.0,.5,0.0));\n"
   "  if(wat>.5){vec2 w=v_pos.xz;vec2 g=vec2(sin(w.x*.21+u_time*1.1)+sin(w.y*.17-u_time*.9)+sin((w.x+w.y)*.09+u_time*.6),cos(w.y*.23+u_time*1.3)+cos(w.x*.13+u_time*.7)+cos((w.x-w.y)*.11-u_time*.5));n=normalize(n+vec3(g.x,0.0,g.y)*.05);}\n"
-  "  float ndl=max(dot(n,u_sunD),0.0);\n"
-  "  vec3 l=mix(u_hemiG,u_hemiS,n.y*.5+.5)+u_sunC*ndl;\n"
+  "  float ndl=max(dot(n,u_sunD),0.0);if(fol>.5)ndl=pow(clamp(dot(n,u_sunD)*.55+.45,0.0,1.0),1.5);\n"
+  "  float sh=1.0;if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,shd(sc),ed);}\n"
+  "  vec3 l=mix(u_hemiG,u_hemiS,n.y*.5+.5)+u_sunC*ndl*sh+u_hemiS*(1.0-sh)*ndl*.16;\n"
   "  l+=u_hemiS*.2*max(dot(n,-u_camF),0.0);\n"                                  // soft fill from the camera side so shaded walls stay readable
   "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
   "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
-  "  float ao=mix(1.0,mix(.55,1.0,smoothstep(0.0,26.0,v_pos.y)),1.0-abs(n.y));\n"   // fake ambient occlusion: wall bases sit in the dark
-  "  col=alb*l*ao+u_emis;\n"
-  "  vec3 hh=normalize(u_sunD-vd);float sp=pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat))*step(.001,ndl);col+=u_sunC*sp*mix(.09,1.1,wat);\n"
+  "  float ao=mix(1.0,mix(.55,1.0,smoothstep(0.0,26.0,v_pos.y)),1.0-abs(n.y));ao=mix(ao,1.0,fol);\n"   // fake ambient occlusion: wall bases sit in the dark
+  "  col=alb*l*ao+u_emis*(1.0-fm*.75*lava);\n"
+  "  if(fol>.5){float bk=pow(max(dot(vd,u_sunD),0.0),3.0)*(1.0-ndl*.55);col+=alb*u_sunC*bk*.6;}\n"
+  "  vec3 hh=normalize(u_sunD-vd);float sp=pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat))*step(.001,ndl)*(1.0-fol)*sh;col+=u_sunC*sp*mix(.09,1.1,wat);\n"
   "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*mix(.12,.5,wat);\n"
   "  if(met>.5){vec3 rf=reflect(vd,n);float up=smoothstep(-.25,.55,rf.y);vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=pow(max(dot(rf,u_sunD),0.0),40.0);\n"
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.6,.55),fe*.55+.1)+u_sunC*sl*.25;}\n"
-  "  if(wat>.5)col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);\n"
+  "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
   " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);\n"   // height fog: thick near the ground, thin up high
   " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
-  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,fc,clamp(f,0.0,1.0)),u_alpha);}\n";
+  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,fc,clamp(f,0.0,1.0)),alp);}\n";
+
+// ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
+// while the shadow pass runs, so the ordinary draw code works unchanged (glUniform on a missing uniform is a no-op).
+static const char* SHVS =
+  "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;\n"
+  "void main(){vec4 w=u_model*vec4(a_pos,1.0);\n"
+  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"
+  " gl_Position=u_vp*w;}\n";
+static const char* SHFS =
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
+  "uniform float u_alpha;uniform float u_unlit;\n"
+  "void main(){if(u_alpha<.99||u_unlit>.5)discard;vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
 
 // ---------- particle shader (CPU billboards)
 static const char* PVS =
@@ -122,10 +151,10 @@ static const char* FFS =
 struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con = .15f, vib = 1.1f, bloom = .6f, expo = 1.f, vig = .3f, thr = .7f; V3 sunCol = V3(1, .9f, .7f); float sunI = 0, sunX = .5f, sunY = .5f; };
 static PostFx post; static bool fbLinear = true;
 
-static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0;
+static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0;
 static GLint wU[40];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi"};
 
 // scene environment (set per map, per frame)
 struct Env {
@@ -420,6 +449,23 @@ static void setupFbo(int w, int h) {
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
 
+// ---------- sun shadow map: RGBA8 colour target holding packed depth (works on every GLES2 device, no depth-texture extension needed)
+static GLuint shFbo = 0, shTex = 0, shDepth = 0; static int shN = 0;
+static void setupShadowFbo(int n) {
+  if (shFbo && shN == n) return;
+  if (shFbo) { glDeleteFramebuffers(1, &shFbo); glDeleteTextures(1, &shTex); glDeleteRenderbuffers(1, &shDepth); }
+  shN = n;
+  glGenTextures(1, &shTex); glBindTexture(GL_TEXTURE_2D, shTex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glGenRenderbuffers(1, &shDepth); glBindRenderbuffer(GL_RENDERBUFFER, shDepth); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, n, n);
+  glGenFramebuffers(1, &shFbo); glBindFramebuffer(GL_FRAMEBUFFER, shFbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shTex, 0);
+  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shDepth);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
 // ---------- 2D drawing (pixel coordinates, origin top-left)
 struct UVert { float x, y, u, v; uint8_t r, g, b, a; };
 static std::vector<UVert> uvRect, uvText;
@@ -489,7 +535,7 @@ static void blitFbo() {
 }
 
 static void initGfx() {
-  progW = makeProg(WVS, WFS); progP = makeProg(PVS, PFS); progS = makeProg(SVS, SFS); progU = makeProg(UVS, UFS); progF = makeProg(UVS, FFS);
+  progW = makeProg(WVS, WFS); progSh = makeProg(SHVS, SHFS); progP = makeProg(PVS, PFS); progS = makeProg(SVS, SFS); progU = makeProg(UVS, UFS); progF = makeProg(UVS, FFS);
   // attribute locations must be bound before linking: relink with fixed layout
   GLuint progs[5] = {progW, progP, progS, progU, progF};
   for (int i = 0; i < 5; i++) {
@@ -501,6 +547,7 @@ static void initGfx() {
     else { glBindAttribLocation(p, 1, "a_uv"); glBindAttribLocation(p, 2, "a_col"); }
     glLinkProgram(p);
   }
+  glBindAttribLocation(progSh, 0, "a_pos"); glBindAttribLocation(progSh, 1, "a_nrm"); glBindAttribLocation(progSh, 2, "a_uv"); glBindAttribLocation(progSh, 3, "a_col"); glLinkProgram(progSh);
   for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]);
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont();
   pFire.tex = tSoft; pSmoke.tex = tSoft; pRing.tex = tRing;
@@ -521,6 +568,6 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0;
-  pFire.lost(); pSmoke.lost(); pRing.lost(); progW = progP = progS = progU = progF = 0;
+  tSoft = tRing = tWhite = tFont = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); progW = progP = progS = progU = progF = progSh = 0;
 }

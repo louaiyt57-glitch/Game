@@ -621,6 +621,11 @@ static void ensurePreview() { if (infActive) previewLevel(); }
 
 // ---------- scene rendering
 static const Mat* tankMat() { static Mat m; m.vc = true; return &m; }
+// ---------- sun shadow map: one orthographic map along the sun direction, centred ahead of the camera. Terrain, trees, outposts, tanks and aircraft all cast
+// into it, and the world shader reads it with 4-tap PCF. Planes of the shadow box are snapped to whole texels so the shadows do not crawl.
+static bool gShadowOn = false; static M4 gShVP;
+static int shadowQuality() { int q = SAVE.set.shadow; if (perf.lvl >= 2) q = 0; else if (perf.lvl >= 1) q = std::min(q, 1); return q; }
+static void setSceneUniforms(const M4& vp);
 static void setSceneUniforms(const M4& vp) {
   glUseProgram(progW); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, vp.m); glUniform1i(wU[U_TEX], 0); glActiveTexture(GL_TEXTURE0);
   glUniform3f(wU[U_HEMIS], env.hemiS.x, env.hemiS.y, env.hemiS.z); glUniform3f(wU[U_HEMIG], env.hemiG.x, env.hemiG.y, env.hemiG.z);
@@ -630,7 +635,8 @@ static void setSceneUniforms(const M4& vp) {
   glUniform4f(wU[U_PL1], env.pl1.x, env.pl1.y, env.pl1.z, env.pr1); glUniform3f(wU[U_PLC1], c1.x, c1.y, c1.z);
   glUniform3f(wU[U_FOGC], env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(wU[U_FOGD], env.fogD); glUniform1f(wU[U_SAT], env.sat);
   glUniform3f(wU[U_CAM], camPos.x, camPos.y, camPos.z); glUniform3f(wU[U_CAMF], camFwd.x, camFwd.y, camFwd.z);
-  glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0);
+  terrTime = S.t; glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
+  glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniform1i(wU[U_SH], 1); glUniform4f(wU[U_SHI], (float)shN, 0.f, gShadowOn ? 1.f : 0.f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
 static M4 targetBase(const Target* t) {
@@ -656,11 +662,47 @@ static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind poin
   const float* m = gVP.m; float x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
   behind = w <= 0; float aw = std::max(1e-4f, std::fabs(w)); return V3(x / aw, y / aw, 0);
 }
+static void drawShadowCasters() {
+  { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
+  { M4 sm = mScale(WK, WK, WK); int cur = -1;
+    for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
+  for (Target* t : targets) {
+    if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
+    M4 base = targetBase(t);
+    if (t->tank) { if (!clipVisible(t->center, 12)) continue; Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng)))); continue; }
+    if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
+    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
+  }
+  drawEnemies();
+  if (shipVisible && (S.state == 1 || S.state == 2)) drawShipModel(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
+}
+static void shadowPass() {
+  gShadowOn = false; int q = shadowQuality();
+  if (!q || env.sunD.y < .12f || S.state == 3 || !terrBuilt) return;
+  const int N = q == 2 ? 1536 : 1024; const float E = q == 2 ? 430.f : 340.f, DIST = 1300.f;
+  setupShadowFbo(N);
+  V3 L = env.sunD.norm(), C = camPos + camFwd * (E * .5f); C.y = gH(C.x, C.z);
+  M4 V = mLookAt(C + L * DIST, C, V3(0, 1, 0));
+  V3 rt(V.m[0], V.m[4], V.m[8]), up(V.m[1], V.m[5], V.m[9]); float tx = 2.f * E / N;
+  float cx = C.dot(rt), cy = C.dot(up); C = C + rt * (std::round(cx / tx) * tx - cx) + up * (std::round(cy / tx) * tx - cy);   // snap the box centre to the texel grid
+  V = mLookAt(C + L * DIST, C, V3(0, 1, 0)); gShVP = mul(mOrtho(-E, E, -E, E, DIST - 1000.f, DIST + 600.f), V);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
+  glBindFramebuffer(GL_FRAMEBUFFER, shFbo); glViewport(0, 0, N, N); glClearColor(1, 1, 1, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+  glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_CULL_FACE);
+  M4 keep = gVP; gVP = gShVP; GLint saved[U_N]; for (int i = 0; i < U_N; i++) { saved[i] = wU[i]; wU[i] = glGetUniformLocation(progSh, wNames[i]); }
+  glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gShVP.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
+  glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
+  drawShadowCasters();
+  for (int i = 0; i < U_N; i++) wU[i] = saved[i];
+  gVP = keep; gShadowOn = true;
+}
 static void renderScene() {
-  resizeFbo(); glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
+  resizeFbo();
+  M4 proj = mPersp(camFov, (float)SW / SH, 1.f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
+  terrainUpdate(camPos); shadowPass();
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   drawCalls = 0; glDisable(GL_CULL_FACE);
-  M4 proj = mPersp(camFov, (float)SW / SH, 1.f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
   { const float* m = gVP.m; V3 sp = camPos + env.sunD * 1000.f;   // where the sun is on screen (for the lens glare in the post pass)
     float x = m[0] * sp.x + m[4] * sp.y + m[8] * sp.z + m[12], y = m[1] * sp.x + m[5] * sp.y + m[9] * sp.z + m[13], w = m[3] * sp.x + m[7] * sp.y + m[11] * sp.z + m[15];
     post.sunI = 0; if (w > 1) { float sx = x / w * .5f + .5f, sy = y / w * .5f + .5f; if (sx > .02f && sx < .98f && sy > .02f && sy < .98f) { post.sunX = sx; post.sunY = sy; post.sunI = .85f * clampf(MAPS[curMapIdx].sunI, .4f, 1.2f); } } }
@@ -674,8 +716,9 @@ static void renderScene() {
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
+  if (gShadowOn) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, shTex); glActiveTexture(GL_TEXTURE0); }
   // ground
-  terrainUpdate(camPos); { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos); glUniform1f(wU[U_MACRO], 0); }
+  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos); glUniform1f(wU[U_MACRO], 0); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
@@ -733,7 +776,7 @@ static void renderScene() {
     }
   }
   // shadows: everything is flattened along the sun ray onto the ground; drawn late with a depth bias so they never z-fight
-  if (env.sunD.y > .12f && S.state != 3 && S.state != 0) {
+  if (env.sunD.y > .12f && S.state != 3 && S.state != 0 && MAPS[curMapIdx].kind != MK_LAND) {
     const V3 sd = env.sunD; const float sy = std::max(sd.y, .34f), kx = sd.x / sy, kz = sd.z / sy; const bool island = MAPS[curMapIdx].kind == MK_ISLAND;
     static GLuint shVbo = 0; if (!shVbo) glGenBuffers(1, &shVbo);
     Mat sh; sh.unlit = true; sh.tint = rgbV(0x03050c); sh.blend = true; sh.depthWrite = false;
