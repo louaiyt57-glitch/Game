@@ -768,13 +768,7 @@ static void renderScene() {
   // race rings
   for (auto& r : raceRings) { if (!r.vis) continue; Mat m; m.unlit = true; m.tint = rgbV(r.col); m.alpha = r.alpha; m.blend = true; setMat(m);
     drawMesh(ringMesh, mul(mTrans(r.pos.x, r.pos.y, r.pos.z), mul(mRotY(std::atan2(r.dir.x, r.dir.z)), mScale(r.scl, r.scl, 1)))); }
-  // beacons (additive)
-  for (Target* t : targets) {
-    if (!t->visible || !t->alive) continue; M4 base = targetBase(t);
-    for (auto& p : t->parts) if (p.type == PT_BEACON && p.visible) {
-      Mat m = p.mat; m.alpha = .3f + .1f * std::sin(S.t * 3 + (t->tank ? t->ph : t->w)); setMat(m); drawMesh(*p.mesh, mul(base, p.local));
-    }
-  }
+  // (the tall light pillars over targets are gone: the HUD marker, the edge arrows and the radar show where they are)
   // shadows: everything is flattened along the sun ray onto the ground; drawn late with a depth bias so they never z-fight
   if (env.sunD.y > .12f && S.state != 3 && S.state != 0 && MAPS[curMapIdx].kind != MK_LAND) {
     const V3 sd = env.sunD; const float sy = std::max(sd.y, .34f), kx = sd.x / sy, kz = sd.z / sy; const bool island = MAPS[curMapIdx].kind == MK_ISLAND;

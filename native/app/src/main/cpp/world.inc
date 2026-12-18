@@ -420,7 +420,7 @@ struct Gen {
   // ---- targets
   Target* newTarget(float cx, float cz) { Target* t = new Target(); t->px = cx; t->pz = cz; tg.push_back(t); return t; }
   void addBeaconRing(Target* t, float w, float d, float h, bool ring) {
-    Part b; b.mesh = &beaconTall; b.type = PT_BEACON; b.local = mTrans(0, h + 55, 0); b.mat.unlit = true; b.mat.tint = rgbV(0xffa01c); b.mat.alpha = .34f; b.mat.blendAdd = true; b.mat.depthWrite = false; t->parts.push_back(b);
+    // (no sky pillar: the HUD marker and the radar mark targets)
     if (ring) {
       Part r; std::vector<Vert> v; emitTorus(v, std::max(w, d) * .62f, .45f, 6, 32); r.own = makeMesh(v); r.owns = true; r.mesh = &r.own; r.type = PT_RING; r.ringY = h + 8; r.mat.unlit = true; r.mat.tint = rgbV(0xffb21e); t->parts.push_back(r);
       t->parts.back().mesh = nullptr;   // fixed up after move (see fixParts)
@@ -443,7 +443,7 @@ struct Gen {
   void tank(float lane, float a, float b2, bool axisX) {
     Target* t = new Target(); tg.push_back(t); t->tank = true; t->axisX = axisX; t->lane = lane * WK; t->a = a * WK; t->b2 = b2 * WK; t->dir = rnd() < .5f ? 1 : -1; t->sp = 10 + rnd() * 6 + lv * .8f; t->ph = rnd() * 6;
     t->w = 9; t->d = 9; t->h = 5;
-    Part bm; bm.mesh = &beaconSmall; bm.type = PT_BEACON; bm.local = mTrans(0, 38, 0); bm.mat.unlit = true; bm.mat.tint = rgbV(0xffa01c); bm.mat.alpha = .34f; bm.mat.blendAdd = true; bm.mat.depthWrite = false; t->parts.push_back(bm);
+    // (no sky pillar on tanks either)
     t->u = t->a + rnd() * (t->b2 - t->a); placeTank(*t);
   }
   static void placeTank(Target& t) {
