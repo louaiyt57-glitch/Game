@@ -2,6 +2,8 @@
 
 Newest first. The commit hash is a safe rollback point (`git checkout <hash>`).
 
+- Missions and menus: only Campaign and Free flight remain; difficulty Easy/Normal/Hard; campaign sectors rotate strike / defend the base / escort the transport / ring run, each ending with a boss; clearer main menu and settings (Game / Graphics columns).
+- `0c0107a` Radar zoom (tap) and rim arrows for far objectives; far mountains out to ~8 km.
 - `a73277d` Removed the tall light pillars above targets and tanks.
 - `1446e4a` AAA pass: new trees and rocks, sun shadow map (Settings: SHADOWS), depth-aware water, radar minimap (Settings: RADAR).
 - `2c5bca9` Terrain world: cities replaced by open land (hills, mountains, lakes, slopes).

@@ -3,6 +3,7 @@ static const float SHIP_S = 1.9f, FL0 = -5.15f;   // the plane is big
 static float shipK() { return std::max(.5f, std::min(2.f, SAVE.size / 100.f)); }   // player-chosen rocket size
 struct Toast { std::string a, b; float t = 0, dur = 0; };
 static Toast toastS; static uint32_t flashCol = 0; static float flashA = 0;
+static int gMission = MS_STRIKE; static void missionTick(float dt);
 static void toast(const std::string& a, const std::string& b = "", float sec = 1.8f) { toastS.a = a; toastS.b = b; toastS.t = toastS.dur = sec; }
 static void flash(uint32_t c, float a) { flashCol = c; flashA = a; }
 static V3 camPos, camLook, camFwd, camUp(0, 1, 0); static float camFov = 62;
@@ -149,7 +150,7 @@ struct Clone { V3 p, d; float life; };
 static std::vector<Clone> clones;
 static int livePlay() { return S.state == 1 && !S.pause; }
 
-static void award(int pts) { int c = pts / 5; SAVE.coins += c; S.runCoins += c; saveGame(); }
+static void award(int pts) { int c = (int)(pts / 5 * (SAVE.diff == 0 ? .8f : SAVE.diff == 2 ? 1.25f : 1.f)); SAVE.coins += c; S.runCoins += c; saveGame(); }
 static bool hitTarget(Target* t, V3 p, float R) {
   if (t->tank) { float dx = p.x - t->center.x, dz = p.z - t->center.z, rr = 6.4f + R; return dx * dx + dz * dz < rr * rr && p.y < t->gy + 7 + R; }
   const AABB& b = t->b;
@@ -175,6 +176,7 @@ static void destroyTarget(Target* t, bool viaAoe = false) {
   std::string cmb = S.combo > 1 ? "  x" + std::to_string(S.combo) : "";
   std::string nmDown = t->nm.empty() ? "" : t->nm + " down";
   if (t->deco) { if (!freeM) toast(nmDown.empty() ? "Outpost down" : nmDown, "+" + std::to_string(pts) + cmb, .9f); }
+  else if (S.mode == MD_CAMPAIGN && gMission != MS_STRIKE) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : "Target down", "+" + std::to_string(pts) + cmb, 1.f);
   else if (S.mode == MD_CAMPAIGN) {
     int left = 0; for (Target* x : targets) if (x->alive && !x->deco) left++;
     if (left > 0) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : "Target down", "+" + std::to_string(pts) + cmb + " - " + std::to_string(left) + " left", 1.4f);
@@ -372,6 +374,7 @@ static void modeTick(float dt) {
       S.prevS = sd; S.hasPrev = true; r.scl = 1 + .06f * std::sin(S.t * 6);
     }
   } else if (m == MD_FREE) S.dist += vel.len() * dt;
+  else if (m == MD_CAMPAIGN) { missionTick(dt); if (S.state != 1) return; }
   if (S.inf) updateChunks(false);
 }
 // ---------- pilot flight (CONTROLS: Free): the plane is a free rigid body - roll about the nose, pitch about the wings, any attitude incl. inverted and loops.
@@ -607,16 +610,16 @@ static void startRun() {
   S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
   S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
   perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear();
-  applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel();
+  applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
   S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0;
   if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
-  else { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Sector 1", "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.6f); }
+  else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Sector 1", "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.6f); }
 }
 static void nextLevel() {
-  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f);
-  int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Sector " + std::to_string(S.level), "Destroy " + std::to_string(n) + " targets - hull +1", 2.6f);
+  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f); missionInit();
+  if (gMission == MS_STRIKE) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Sector " + std::to_string(S.level), "Destroy " + std::to_string(n) + " targets - hull +1", 2.6f); }
 }
-static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); }
+static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); ally = Ally(); gMission = MS_STRIKE; }
 static void ensurePreview() { if (infActive) previewLevel(); }
 
 // ---------- scene rendering
@@ -768,6 +771,7 @@ static void renderScene() {
   // race rings
   for (auto& r : raceRings) { if (!r.vis) continue; Mat m; m.unlit = true; m.tint = rgbV(r.col); m.alpha = r.alpha; m.blend = true; setMat(m);
     drawMesh(ringMesh, mul(mTrans(r.pos.x, r.pos.y, r.pos.z), mul(mRotY(std::atan2(r.dir.x, r.dir.z)), mScale(r.scl, r.scl, 1)))); }
+  drawAlly();
   // (the tall light pillars over targets are gone: the HUD marker, the edge arrows and the radar show where they are)
   // shadows: everything is flattened along the sun ray onto the ground; drawn late with a depth bias so they never z-fight
   if (env.sunD.y > .12f && S.state != 3 && S.state != 0 && MAPS[curMapIdx].kind != MK_LAND) {

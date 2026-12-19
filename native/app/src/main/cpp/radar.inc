@@ -74,7 +74,8 @@ static void drawRadar() {
     if (t->tank) { float s = .75f * U, g = glow(x, y); fillRect(x - s, y - s, 2 * s, 2 * s, rgba(0x000000, .8f * g)); fillRect(x - s * .7f, y - s * .7f, s * 1.4f, s * 1.4f, rgba(ORG, g)); }
     else { float s = 1.25f * U, g = glow(x, y); radarDiamond(x, y, s + .25f * U, rgba(0x000000, .8f * g)); radarDiamond(x, y, s, rgba(C_AMBER, g)); radarDiamond(x, y, s * .45f, rgba(0x000000, .85f * g)); }
   }
-  if (S.mode == MD_RACE && S.ringI < (int)raceRings.size()) { float x, y; place(raceRings[S.ringI].pos, x, y); radarRing(x, y, 1.0f * U, 1.5f * U, rgba(0x38e8ff, .95f), 14); }
+  if (racing() && S.ringI < (int)raceRings.size()) { float x, y; place(raceRings[S.ringI].pos, x, y); radarRing(x, y, 1.0f * U, 1.5f * U, rgba(0x38e8ff, .95f), 14); }
+  if (ally.on && ally.alive && !ally.done) { float x, y; bool in = place(ally.p, x, y); float s = (in ? 1.5f : 1.f) * U; radarDiamond(x, y, s + .3f * U, rgba(0x000000, .9f)); radarDiamond(x, y, s, rgba(0x38e8a0, 1)); radarDiamond(x, y, s * .4f, rgba(0x000000, .9f)); }   // friendly: green
   // aircraft
   for (const Enemy& e : enemies) {
     if (!e.alive) continue; float x, y; bool in = place(e.p, x, y); float g = glow(x, y) * (in ? 1.f : .6f), s = (in ? 1.15f : .75f) * U * (e.type == EN_DRONE ? .75f : 1.f);

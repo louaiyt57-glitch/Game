@@ -22,13 +22,10 @@ static std::vector<std::string> wrapText(const std::string& s, float maxW, float
 }
 
 // ---------- layout rects
-static Rect rLaunch() { return {5 * U, 66 * U, 44 * U, 11 * U}; }
-static Rect rHangar() { return {5 * U, 79 * U, 21 * U, 9 * U}; }
-static Rect rSettingsB() { return {28 * U, 79 * U, 21 * U, 9 * U}; }
-static Rect rMapPrev() { return {5 * U, 40 * U, 8 * U, 8 * U}; }
-static Rect rMapNext() { return {41 * U, 40 * U, 8 * U, 8 * U}; }
-static Rect rModePrev() { return {5 * U, 52 * U, 8 * U, 8 * U}; }
-static Rect rModeNext() { return {41 * U, 52 * U, 8 * U, 8 * U}; }
+static Rect rLaunch() { return {5 * U, 62 * U, 44 * U, 13 * U}; }
+static Rect rHangar() { return {5 * U, 78 * U, 21 * U, 10 * U}; }
+static Rect rSettingsB() { return {28 * U, 78 * U, 21 * U, 10 * U}; }
+static Rect rSel(int i) { return {58 * U, 17 * U + i * 25 * U, std::min(80.f * U, SW - 63.f * U), 18 * U}; }   // the three selectors on the right: MAP, MODE, DIFFICULTY
 static Rect rBoost() { return {SW - 25 * U, SH - 26 * U, 21 * U, 21 * U}; }
 static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U + 4 * U}; }
 static Rect rFire() { return {SW - 47 * U, SH - 38 * U, 17 * U, 17 * U}; }
@@ -59,9 +56,10 @@ static int sensIdx = 0;
 static Row rows[13];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
-  rows[0] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[1] = {"EFFECTS", &s.fx, 3, L_FX}; rows[2] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[3] = {"SHAKE", &s.shake, 2, L_ONOFF};
-  rows[4] = {"SOUND", &s.sound, 2, L_ONOFF}; rows[5] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[6] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[7] = {"CAMERA", &s.cam, 5, L_CAM};
-  rows[8] = {"DRAW DIST", &s.cull, 3, L_CULL}; rows[9] = {"FPS", &s.fps, 2, L_ONOFF}; rows[10] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[11] = {"RADAR", &s.radar, 2, L_ONOFF}; rows[12] = {nullptr, nullptr, 0, nullptr};
+  rows[0] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[1] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[2] = {"CAMERA", &s.cam, 5, L_CAM}; rows[3] = {"SOUND", &s.sound, 2, L_ONOFF};
+  rows[4] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[5] = {"RADAR", &s.radar, 2, L_ONOFF};
+  rows[6] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[7] = {"EFFECTS", &s.fx, 3, L_FX}; rows[8] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[9] = {"DRAW DIST", &s.cull, 3, L_CULL};
+  rows[10] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[11] = {"FPS COUNTER", &s.fps, 2, L_ONOFF}; rows[12] = {nullptr, nullptr, 0, nullptr};
 }
 static const int NROWS = 12;
 
@@ -69,9 +67,8 @@ static const int NROWS = 12;
 static void setMap(int i) {
   SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
-static void setMode(int i) {   // the Endless (infinite map) mode is removed from the menu: skip it in either direction
-  int d = i >= SAVE.mode ? 1 : -1; i = (i + MODES_N) % MODES_N; if (i == MD_ENDLESS) i = (i + d + MODES_N) % MODES_N; SAVE.mode = i; saveGame();
-}
+static void setMode(int) { SAVE.mode = SAVE.mode == MD_FREE ? MD_CAMPAIGN : MD_FREE; saveGame(); }   // only two modes: Campaign (varied missions) and Free flight
+static void setDiff(int d) { SAVE.diff = (d + 3) % 3; saveGame(); }
 static void openHangar() {
   ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 2000, 0); shipScale = .85f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
 }
@@ -92,10 +89,19 @@ static const char* hudLabel(int mode, std::string& big, std::string& sl, std::st
     case MD_HOUSES: big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string((int)std::ceil(S.timeLeft)) + " S"; lb = std::to_string(S.kills) + " HOUSES"; return "";
     case MD_RACE: std::snprintf(b, 48, "%.1f S", S.raceT); big = b; sl = "TIME"; tl = std::to_string(S.ringI) + "/" + std::to_string(RACE_N); lb = "RINGS"; return "";
   }
+  if (gMission != MS_STRIKE) { big = padN(S.score, 6); sl = "SCORE"; int left = (int)std::ceil(std::max(0.f, mTotal - mTime));
+    if (gMission == MS_DEFEND) { tl = std::to_string(left) + " S"; lb = "DEFEND"; } else if (gMission == MS_ESCORT) { tl = std::to_string((int)(std::min(1.f, ally.t) * 100)) + "%"; lb = "ESCORT"; }
+    else { tl = std::to_string(S.ringI) + "/" + std::to_string(raceRings.size()); lb = "RINGS " + std::to_string(left) + " S"; } return ""; }
   int alive = 0, tot = 0; for (Target* t : targets) { if (t->deco) continue; tot++; if (t->alive) alive++; }
   big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(tot - alive) + "/" + std::to_string(tot); lb = "SECTOR " + std::to_string(S.level); return "";
 }
 static void drawCombatHud();
+static void drawMissionHud() {   // health of the thing you are protecting, top centre
+  if (S.state != 1 || S.mode != MD_CAMPAIGN || !ally.on || ally.done) return;
+  const char* nm = ally.kind == 0 ? "BASE" : "TRANSPORT"; float w = 34 * U, x = SW / 2.f - w / 2, y = 5.2f * U, f = clampf(ally.hp / ally.maxHp, 0.f, 1.f);
+  drawText(nm, SW / 2.f, y - 3.2f * U, 1.9f * U, rgba(0x7ae0ff, 1), 1); chunkBox({x, y, w, 2.2f * U}, C_INK, .7f, C_HUD, .6f, false);
+  fillRect(x + .5f * U, y + .5f * U, (w - U) * f, 1.2f * U, rgba(f > .5f ? 0x38e8a0 : f > .25f ? C_AMBER : C_ROCKET, ally.flash > 0 ? .6f : 1.f));
+}
 #include "radar.inc"
 static void drawHud() {
   const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel(S.mode, big, sl, tl, lb);
@@ -134,11 +140,12 @@ static void drawHud() {
   }
   // stick
   if (stick.id >= 0) { float R2 = 9 * U; chunkBox({stick.ox - R2, stick.oy - R2, 2 * R2, 2 * R2}, C_INK, .25f, C_HUD, .35f, false); float kx = stick.ox + stick.x * R2, ky = stick.oy + stick.y * R2; chunkBox({kx - 3 * U, ky - 3 * U, 6 * U, 6 * U}, C_HUD, .8f, 0x000000, 1, false); }
-  drawRadar();
+  drawRadar(); drawMissionHud();
   // target marker
   Target* best = nullptr; float bd = 1e9f; V3 bpos;
   if (S.state == 1) {
-    if (S.mode == MD_RACE) { if (S.ringI < (int)raceRings.size()) { bpos = raceRings[S.ringI].pos; bd = bpos.dist(focusPos()); best = (Target*)1; } }
+    if (racing()) { if (S.ringI < (int)raceRings.size()) { bpos = raceRings[S.ringI].pos; bd = bpos.dist(focusPos()); best = (Target*)1; } }
+    else if (S.mode == MD_CAMPAIGN && ally.on && ally.alive && !ally.done) { bpos = ally.p; bd = bpos.dist(focusPos()); best = (Target*)1; }
     else if (S.mode != MD_FREE) for (Target* t : targets) { if (!t->alive || t->deco) continue; float d = t->center.dist(focusPos()); if (d < bd) { bd = d; best = t; bpos = t->center; } }
   }
   if (best) {
@@ -214,16 +221,19 @@ static void drawCombatHud() {
     char b[24]; std::snprintf(b, 24, "%dm", (int)(bs.p - shipPos).len()); drawText(b, SW / 2.f, 18.6f * U, 1.6f * U, rgba(0xffffff, .8f), 1);
   } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); drawText(b, SW / 2.f, 13.4f * U, 1.9f * U, rgba(RED, 1), 1); } }
 }
+static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
+static std::string noDot(const char* s) { std::string o; for (const char* p = s; *p; p++) { if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB7) { o += "-"; p++; } else o += *p; } return o; }   // the pixel font has no middle dot
 static void drawMenu() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
   drawText("PIXEL ARCADE FLIGHT", 5 * U, 7 * U, 2.4f * U, rgba(C_AMBER, 1)); drawText("BREAKER", 5 * U, 13 * U, 8.5f * U, rgba(C_HUD, 1)); drawText("RUN", 5 * U, 23.5f * U, 8.5f * U, rgba(C_ROCKET, 1));
+  chunkBox({5 * U, 40 * U, 44 * U, 15 * U}, C_INK, .6f, C_AMBER, .9f, false);
+  drawText((std::to_string(SAVE.coins) + " COINS").c_str(), 8 * U, 42.2f * U, 3.2f * U, rgba(C_AMBER, 1)); drawText((std::string("PLANE  ") + cur().name).c_str(), 8 * U, 48.2f * U, 2.2f * U, rgba(C_HAZE, 1));
+  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar(), "HANGAR", C_CONC); drawBtn(rSettingsB(), "SETTINGS", C_CONC);
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
-  drawBtn(rMapPrev(), "<", C_CONC); drawBtn(rMapNext(), ">", C_CONC); drawBtn(rModePrev(), "<", C_CONC); drawBtn(rModeNext(), ">", C_CONC);
-  float cx = 27 * U; drawText(M.name, cx, 40.5f * U, 2.4f * U, rgba(C_HUD, 1), 1); drawText(M.sub, cx, 45.5f * U, 1.6f * U, rgba(C_AMBER, 1), 1);
-  drawText(D.name, cx, 52.5f * U, 2.4f * U, rgba(C_HUD, 1), 1); drawText(D.sub, cx, 57.5f * U, 1.6f * U, rgba(C_AMBER, 1), 1);
-  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4 * U); drawBtn(rHangar(), "HANGAR", C_CONC); drawBtn(rSettingsB(), "SETTINGS", C_CONC);
-  chunkBox({5 * U, 30 * U, 14 * U, 6 * U}, C_INK, .6f, C_AMBER, .9f, false); drawText((std::to_string(SAVE.coins) + " C").c_str(), 12 * U, 31.6f * U, 2.8f * U, rgba(C_AMBER, 1), 1);
-  drawText((std::string("PLANE ") + cur().name).c_str(), 22 * U, 32 * U, 2 * U, rgba(C_HAZE, 1));
+  const char* lab[3] = {"MAP", "MODE", "DIFFICULTY"}; const char* nm[3] = {M.name, D.name, L_DIFF[SAVE.diff]}; const char* sb[3] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff]};
+  for (int i = 0; i < 3; i++) { Rect r = rSel(i); drawText(lab[i], r.x, r.y - 4.2f * U, 2.1f * U, rgba(C_AMBER, 1)); chunkBox(r, C_INK, .85f, C_HUD, .5f);
+    drawText("<", r.x + 3.5f * U, r.y + 6.2f * U, 4.5f * U, rgba(C_AMBER, 1), 1); drawText(">", r.x + r.w - 3.5f * U, r.y + 6.2f * U, 4.5f * U, rgba(C_AMBER, 1), 1);
+    drawText(nm[i], r.x + r.w / 2, r.y + 4.2f * U, 3.2f * U, rgba(C_HUD, 1), 1); drawText(noDot(sb[i]).c_str(), r.x + r.w / 2, r.y + 11.2f * U, 1.7f * U, rgba(C_HAZE, 1), 1); }
 }
 static void drawDead() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
@@ -263,9 +273,9 @@ static void drawHangar() {   // dark panels on the sides, the real 3D plane turn
 }
 static void drawSettings() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, settingsFromPlay ? .92f : 1.f));
-  drawText("SETTINGS", 5 * U, 5 * U, 5 * U, rgba(C_HUD, 1));
+  drawText("SETTINGS", 5 * U, 4 * U, 5 * U, rgba(C_HUD, 1)); { Rect a = rSetRow(0), b = rSetRow(6); drawText("GAME", a.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); drawText("GRAPHICS", b.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); chunkBox(r, C_INK, .8f, C_HUD, .4f); drawText(rows[i].name, r.x + 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_HAZE, 1));
-    std::string v; if (i == 5) v = std::to_string(50 + sensIdx * 10) + "%"; else if (i == 0 && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
+    std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
     drawText(("< " + v + " >").c_str(), r.x + r.w - 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_AMBER, 1), 2); }
   drawBtn(rSetBack(), "BACK", C_ROCKET); if (settingsFromPlay) drawBtn(rEnd(), "END RUN", C_CONC);
 }
@@ -353,15 +363,14 @@ static void settingsTap(float x, float y) {
   if (inRect(rSetBack(), x, y)) { toggleSettings(false); return; }
   if (settingsFromPlay && inRect(rEnd(), x, y)) { toggleSettings(false); endRun("Run ended", "Run Over"); return; }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .55f ? -1 : 1; int& v = *rows[i].val; v = (v + d + rows[i].n) % rows[i].n;
-    if (i == 5) SAVE.set.sens = 50 + sensIdx * 10; if (i == 4) aMuted = !SAVE.set.sound; if (i == 0) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
+    if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.px) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
 }
 static void handleTouch(int action, int id, float x, float y) {
   if (settingsOpen) { if (action == 0) settingsTap(x, y); return; }
   if (S.state == 0) {
     if (action != 0) return;
     if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar(), x, y)) openHangar(); else if (inRect(rSettingsB(), x, y)) toggleSettings(true);
-    else if (inRect(rMapPrev(), x, y)) setMap(SAVE.map - 1); else if (inRect(rMapNext(), x, y)) setMap(SAVE.map + 1);
-    else if (inRect(rModePrev(), x, y)) setMode(SAVE.mode - 1); else if (inRect(rModeNext(), x, y)) setMode(SAVE.mode + 1);
+    else for (int i = 0; i < 3; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else setDiff(SAVE.diff + d); break; }
     return;
   }
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }

@@ -4,7 +4,7 @@ static void forgetGl() {   // the EGL context is gone: drop every GL id without 
   clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
   for (int t = 0; t < 3; t++) for (int l = 0; l < 2; l++) cityMesh[t][l] = Mesh(); cityBuilt = false;
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
-  tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); shipA = Mesh(); shipR = Mesh(); flameMesh = Mesh(); cubeMesh = Mesh(); shipLookIdx = -1;
+  tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); shipA = Mesh(); shipR = Mesh(); flameMesh = Mesh(); cubeMesh = Mesh(); shipLookIdx = -1;
   for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
   curMapIdx = -1; enemyForgetGl();
 }

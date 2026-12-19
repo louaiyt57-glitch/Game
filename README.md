@@ -11,6 +11,7 @@ To build by hand: `cd native && gradle assembleDebug`.
 native/                  Gradle + NDK project (app/src/main/cpp is the whole game)
 tools/glstub/            stub GL/EGL headers for desktop checks
 tools/shot_land.cpp      headless renderer: scenic shots of every map, stress flights
+tools/shot_ui.cpp, shot_mission.cpp   menu/settings screenshots, mission logic fast-forward
 tools/shot.cpp, shot2.cpp, smoke.cpp, freetest.cpp   older desktop test harnesses
 tools/gen_data.js, gen_font.py   generators for data.inc and font.inc
 .github/workflows/       CI (syntax check + APK + release)
@@ -24,8 +25,8 @@ Single translation unit: `game.cpp` includes the modules below.
 | --- | --- |
 | Core | `base.inc` math/RNG, `gfx.inc` shaders, shadow map, FBOs, 2D/text, `fx.inc` particles/post, `audio.inc` synth audio, `api.inc` platform entry |
 | World | `world.inc` maps, lighting, targets, `terrain.inc` heightfield clipmap + water, `land.inc` map layouts, `flora.inc` trees/rocks/bushes |
-| Gameplay | `play.inc` physics, damage, camera, scene render, `enemy.inc` jets/drones/tanks, `boss.inc` + `bossai.inc` bosses, `planes.inc` + `parts.inc` airframes and workshop parts |
-| UI | `ui.inc` HUD, menus, settings, touch, `radar.inc` minimap |
+| Gameplay | `play.inc` physics, damage, camera, scene render, `enemy.inc` jets/drones/tanks, `mission.inc` strike/defend/escort/race sectors, `boss.inc` + `bossai.inc` bosses, `planes.inc` + `parts.inc` airframes and workshop parts |
+| UI | `ui.inc` HUD, menus, settings, touch, `radar.inc` minimap (tap = zoom) |
 | Data | `data.inc` imported tree meshes (generated), `font.inc` pixel font (generated) |
 
 ## Checking a change without a phone
