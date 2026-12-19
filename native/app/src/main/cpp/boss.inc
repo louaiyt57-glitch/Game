@@ -76,12 +76,14 @@ static void bossBlast(V3 p, float r, float dmg) {   // explosions hurt the neare
 }
 
 // ---------- spawning and defeat
-static bool bossBegin() {   // the last target fell: this sector's boss arrives
-  if (S.mode != MD_CAMPAIGN || bs.on) return false;
-  int id = (S.level - 1) % 10, tier = (S.level - 1) / 10;
-  bossReset(); bs.on = true; bs.id = id; bs.tier = tier; bs.rate = 1.f + .14f * tier; bs.maxHp = bs.hp = BOSSD[id].hp * (1.f + .5f * tier);
+static bool bossBegin() {   // the last target fell on a boss stage: the boss arrives
+  if (S.mode != MD_CAMPAIGN || bs.on || !bossStage(S.level)) return false;
+  int n = S.level / 5, id = (n - 1) % 10, tier = (n - 1) / 10;   // boss number n: Hornet, Bastion, ... Overlord, then the MK2 round
+  float dm = SAVE.diff == 0 ? .85f : SAVE.diff == 2 ? 1.2f : 1.f;
+  bossReset(); bs.on = true; bs.id = id; bs.tier = tier; bs.rate = 1.2f + .05f * std::min(n - 1, 9) + .14f * tier;
+  bs.maxHp = bs.hp = BOSSD[id].hp * 1.9f * dm * (1.f + .5f * tier);   // "very strong": nearly double the old hull
   if (id == 1) { bs.nsub = 4; bs.subMax = 34; } else if (id == 6) { bs.nsub = 4; bs.subMax = 22; }
-  for (int k = 0; k < bs.nsub; k++) bs.sub[k] = bs.subMax * (1.f + .5f * tier);
+  for (int k = 0; k < bs.nsub; k++) bs.sub[k] = bs.subMax * 1.5f * dm * (1.f + .5f * tier);
   static const float alt[10] = {125, 150, 140, 135, 185, 130, 150, 165, 150, 160};
   V3 hd(fwdV.x, 0, fwdV.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1); V3 c;
   for (int k = 0; k < 8; k++) {

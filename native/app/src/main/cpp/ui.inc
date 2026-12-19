@@ -25,7 +25,7 @@ static std::vector<std::string> wrapText(const std::string& s, float maxW, float
 static Rect rLaunch() { return {5 * U, 62 * U, 44 * U, 13 * U}; }
 static Rect rHangar() { return {5 * U, 78 * U, 21 * U, 10 * U}; }
 static Rect rSettingsB() { return {28 * U, 78 * U, 21 * U, 10 * U}; }
-static Rect rSel(int i) { return {58 * U, 17 * U + i * 25 * U, std::min(80.f * U, SW - 63.f * U), 18 * U}; }   // the three selectors on the right: MAP, MODE, DIFFICULTY
+static Rect rSel(int i) { return {58 * U, 13.5f * U + i * 21.5f * U, std::min(80.f * U, SW - 63.f * U), 16.5f * U}; }   // the four selectors on the right: MAP, MODE, DIFFICULTY, STAGE
 static Rect rBoost() { return {SW - 25 * U, SH - 26 * U, 21 * U, 21 * U}; }
 static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U + 4 * U}; }
 static Rect rFire() { return {SW - 47 * U, SH - 38 * U, 17 * U, 17 * U}; }
@@ -67,6 +67,8 @@ static const int NROWS = 13;
 static void setMap(int i) {
   SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
+static void setStage(int d) {   // pick any stage that starts right after a boss you have already beaten
+  if (SAVE.mode != MD_CAMPAIGN) return; int n = (SAVE.cp - 1) / 5 + 1, i = ((SAVE.stage - 1) / 5 + d + n * 4) % n; SAVE.stage = i * 5 + 1; saveGame(); }
 static void setMode(int) { SAVE.mode = SAVE.mode == MD_FREE ? MD_CAMPAIGN : MD_FREE; saveGame(); }   // only two modes: Campaign (varied missions) and Free flight
 static void setDiff(int d) { SAVE.diff = (d + 3) % 3; saveGame(); }
 static void openHangar() {
@@ -81,7 +83,7 @@ static void toggleSettings(bool on) {
 }
 
 // ---------- drawing
-static const char* hudLabel(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
+static const char* hudLabel0(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
   char b[48];
   switch (mode) {
     case MD_ENDLESS: big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(S.kills); lb = "KILLS"; return "";
@@ -93,7 +95,12 @@ static const char* hudLabel(int mode, std::string& big, std::string& sl, std::st
     if (gMission == MS_DEFEND) { tl = std::to_string(left) + " S"; lb = "DEFEND"; } else if (gMission == MS_ESCORT) { tl = std::to_string((int)(std::min(1.f, ally.t) * 100)) + "%"; lb = "ESCORT"; }
     else { tl = std::to_string(S.ringI) + "/" + std::to_string(raceRings.size()); lb = "RINGS " + std::to_string(left) + " S"; } return ""; }
   int alive = 0, tot = 0; for (Target* t : targets) { if (t->deco) continue; tot++; if (t->alive) alive++; }
-  big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(tot - alive) + "/" + std::to_string(tot); lb = "SECTOR " + std::to_string(S.level); return "";
+  big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(tot - alive) + "/" + std::to_string(tot); lb = "TARGETS"; return "";
+}
+static const char* hudLabel(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
+  const char* r = hudLabel0(mode, big, sl, tl, lb);
+  if (mode == MD_CAMPAIGN) sl = "SCORE   STAGE " + std::to_string(S.level) + (bossStage(S.level) ? " BOSS" : "");   // the stage number sits next to the score
+  return r;
 }
 static void drawCombatHud();
 static void drawMissionHud() {   // health of the thing you are protecting, top centre
@@ -230,10 +237,11 @@ static void drawMenu() {
   drawText((std::to_string(SAVE.coins) + " COINS").c_str(), 8 * U, 42.2f * U, 3.2f * U, rgba(C_AMBER, 1)); drawText((std::string("PLANE  ") + cur().name).c_str(), 8 * U, 48.2f * U, 2.2f * U, rgba(C_HAZE, 1));
   drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar(), "HANGAR", C_CONC); drawBtn(rSettingsB(), "SETTINGS", C_CONC);
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
-  const char* lab[3] = {"MAP", "MODE", "DIFFICULTY"}; const char* nm[3] = {M.name, D.name, L_DIFF[SAVE.diff]}; const char* sb[3] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff]};
-  for (int i = 0; i < 3; i++) { Rect r = rSel(i); drawText(lab[i], r.x, r.y - 4.2f * U, 2.1f * U, rgba(C_AMBER, 1)); chunkBox(r, C_INK, .85f, C_HUD, .5f);
+  bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "STAGE " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
+  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const char* nm[4] = {M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()};
+  for (int i = 0; i < 4; i++) { Rect r = rSel(i); drawText(lab[i], r.x, r.y - 4.2f * U, 2.1f * U, rgba(C_AMBER, 1)); chunkBox(r, C_INK, .85f, C_HUD, .5f);
     drawText("<", r.x + 3.5f * U, r.y + 6.2f * U, 4.5f * U, rgba(C_AMBER, 1), 1); drawText(">", r.x + r.w - 3.5f * U, r.y + 6.2f * U, 4.5f * U, rgba(C_AMBER, 1), 1);
-    drawText(nm[i], r.x + r.w / 2, r.y + 4.2f * U, 3.2f * U, rgba(C_HUD, 1), 1); drawText(noDot(sb[i]).c_str(), r.x + r.w / 2, r.y + 11.2f * U, 1.7f * U, rgba(C_HAZE, 1), 1); }
+    drawText(nm[i], r.x + r.w / 2, r.y + 3.8f * U, 3.2f * U, rgba(C_HUD, 1), 1); drawText(noDot(sb[i]).c_str(), r.x + r.w / 2, r.y + 10.4f * U, 1.7f * U, rgba(C_HAZE, 1), 1); }
 }
 static void drawDead() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, 1));
@@ -244,7 +252,7 @@ static void drawDead() {
   if (S.mode == MD_FREE) { std::snprintf(buf, 64, "DISTANCE %.2f KM", S.dist / 1000); line(buf); }
   else if (S.mode == MD_RACE) { float best = SAVE.raceBest[SAVE.map]; if (S.raceDone) std::snprintf(buf, 64, "TIME %.1f S", S.raceT); else std::snprintf(buf, 64, "TIME DNF"); line(buf);
     if (best > 0) std::snprintf(buf, 64, "BEST %.1f S", best); else std::snprintf(buf, 64, "BEST --"); line(buf); line(("RINGS " + std::to_string(S.ringI) + "/" + std::to_string(RACE_N)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
-  else { int k = S.mode == MD_CAMPAIGN ? 0 : S.mode == MD_ENDLESS ? 1 : 2; line(("SCORE " + padN(S.score, 6)).c_str()); line(("BEST " + padN(SAVE.best[k], 6)).c_str());
+  else { int k = S.mode == MD_CAMPAIGN ? 0 : S.mode == MD_ENDLESS ? 1 : 2; if (S.mode == MD_CAMPAIGN) line(("STAGE " + std::to_string(S.level)).c_str()); line(("SCORE " + padN(S.score, 6)).c_str()); line(("BEST " + padN(SAVE.best[k], 6)).c_str());
     if (S.mode == MD_HOUSES) line(("HOUSES " + std::to_string(S.kills)).c_str()); else if (S.mode == MD_ENDLESS) line(("KILLS " + std::to_string(S.kills)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
   drawBtn(rRetry(), "RETRY", C_ROCKET, false, 4 * U); drawBtn(rToMenu(), "MENU", C_CONC);
 }
@@ -370,7 +378,7 @@ static void handleTouch(int action, int id, float x, float y) {
   if (S.state == 0) {
     if (action != 0) return;
     if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar(), x, y)) openHangar(); else if (inRect(rSettingsB(), x, y)) toggleSettings(true);
-    else for (int i = 0; i < 3; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else setDiff(SAVE.diff + d); break; }
+    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
     return;
   }
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }

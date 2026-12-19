@@ -163,7 +163,9 @@ static void updateBoss(float dt) {
     bs.st[0] -= dt; if (bs.st[0] <= 0) { bs.st[0] = .13f; explode(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .6f, (frand() - .5f) * D.R * 1.2f), 1.2f + frand() * 1.5f); }
     if (bs.deadT > 2.6f || bs.p.y < gH(bs.p.x, bs.p.z) + 8.f) {
       explode(bs.p, 7.f); spawnDebris(bs.p, 20, 50); flash(0xffffff, .8f); bs.on = false; beams.clear();
-      int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Sector clear", "Boss down - hull bonus +" + std::to_string(bonus), 2.8f);
+      int bonus = S.hull * 250 + S.level * 100; S.score += bonus; award(bonus); S.clearT = 3; S.hull = std::min(cur().hull, S.hull + 2);
+      if (S.level + 1 > SAVE.cp) { SAVE.cp = S.level + 1; } SAVE.stage = SAVE.cp; saveGame();   // checkpoint: the next run can start right after this boss
+      toast("Stage " + std::to_string(S.level) + " clear", "Boss down - bonus +" + std::to_string(bonus) + " - checkpoint saved", 3.2f);
     }
     return;
   }

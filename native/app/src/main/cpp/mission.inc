@@ -5,7 +5,7 @@
 //   RACE   : fly through a loop of rings before time runs out.
 struct Ally { bool on = false, alive = false, done = false; int kind = 0; V3 p, fwd = V3(0, 0, 1), v; float hp = 10, maxHp = 10, R = 20, flash = 0, t = 0, speed = 0, len = 1; V3 a, b; };
 static Ally ally; static float mTime = 0, mTotal = 60; static Mesh allyMesh[2];
-static int missionOf(int level) { static const int cyc[5] = {MS_STRIKE, MS_DEFEND, MS_STRIKE, MS_ESCORT, MS_RACE}; return cyc[(level - 1) % 5]; }
+static int missionOf(int level) { static const int cyc[5] = {MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE, MS_STRIKE}; return cyc[(level - 1) % 5]; }   // every fifth stage is a strike, so the boss always follows a full target sweep
 static bool racing() { return S.mode == MD_RACE || (S.mode == MD_CAMPAIGN && gMission == MS_RACE); }
 static int raceCount() { return S.mode == MD_RACE ? RACE_N : (int)raceRings.size(); }
 
@@ -35,24 +35,24 @@ static void missionInit() {
   float dk = SAVE.diff == 0 ? 1.f : SAVE.diff == 2 ? -1.f : 0.f;   // +1 easy, -1 hard, 0 normal
   if (gMission == MS_DEFEND) {
     ally.on = ally.alive = true; ally.kind = 0; ally.R = 27; ally.maxHp = ally.hp = 12 + 3 * dk; ally.p = V3(0, gH(0, 440) + 2.f, 440); ally.fwd = V3(0, 0, 1); mTotal = 65 + 12 * dk;
-    toast("Defend the base", "Hold for " + std::to_string((int)mTotal) + " s - shoot the drones before they hit it", 3.2f);
+    toast("Stage " + std::to_string(S.level) + " - Defend the base" + (bossStage(S.level) ? " + BOSS" : ""), "Hold for " + std::to_string((int)mTotal) + " s - shoot the drones before they hit it", 3.2f);
   } else if (gMission == MS_ESCORT) {
     ally.on = ally.alive = true; ally.kind = 1; ally.R = 15; ally.maxHp = ally.hp = 12 + 3 * dk; ally.a = V3(-330, 0, 400); ally.b = V3(330, 0, -430);
     float top = 0; for (int i = 0; i <= 12; i++) { float t = i / 12.f; V3 q = ally.a + (ally.b - ally.a) * t; top = std::max(top, gH(q.x, q.z)); } ally.a.y = ally.b.y = std::max(95.f, top + 60.f);
     V3 d = ally.b - ally.a; ally.len = d.len(); ally.fwd = d.norm(); ally.speed = 26.f; ally.p = ally.a; ally.v = ally.fwd * ally.speed; mTotal = ally.len / ally.speed;
-    toast("Escort the transport", "Keep the cargo plane alive to the far side", 3.2f);
+    toast("Stage " + std::to_string(S.level) + " - Escort the transport" + (bossStage(S.level) ? " + BOSS" : ""), "Keep the cargo plane alive to the far side", 3.2f);
   } else if (gMission == MS_RACE) {
     raceRings.clear(); const int N = 6; mTotal = 50 + 10 * dk;
     for (int k = 0; k < N; k++) { float th = 1.5708f + k * 6.2832f / N; V3 c(std::cos(th) * 300.f, 0, 200.f + std::sin(th) * 300.f); float top = gH(c.x, c.z); for (int q = 0; q < 8; q++) top = std::max(top, gH(c.x + std::cos(q * .785f) * 30, c.z + std::sin(q * .785f) * 30)); c.y = top + 50.f + 12.f * std::sin(k * 1.7f);
       RaceRing r; r.pos = c; r.dir = V3(-std::sin(th), 0, std::cos(th)).norm(); raceRings.push_back(r); }
     S.ringI = 0; paintRings();
-    toast("Ring run", "Fly all " + std::to_string(N) + " rings in " + std::to_string((int)mTotal) + " s", 3.2f);
+    toast("Stage " + std::to_string(S.level) + " - Ring run" + (bossStage(S.level) ? " + BOSS" : ""), "Fly all " + std::to_string(N) + " rings in " + std::to_string((int)mTotal) + " s", 3.2f);
   }
 }
 static void missionComplete(const char* what) {
   if (ally.done) return; ally.done = true; sWin(); int bonus = 800 + 60 * S.level; S.score += bonus; award(bonus); toast(what, "Mission bonus +" + std::to_string(bonus), 2.6f);
   for (Enemy& e : enemies) if (e.alive) killEnemy(e, false);
-  if (!bossBegin()) { int hb = S.hull * 250; S.score += hb; award(hb); S.clearT = 3; toast("Sector clear", "Hull bonus +" + std::to_string(hb), 2.8f); }
+  if (!bossBegin()) { int hb = S.hull * 250; S.score += hb; award(hb); S.clearT = 3; toast("Stage " + std::to_string(S.level) + " clear", "Hull bonus +" + std::to_string(hb), 2.8f); }
 }
 static void missionTick(float dt) {
   if (S.mode != MD_CAMPAIGN || gMission == MS_STRIKE || ally.done || bossActive() || S.clearT > 0) return;

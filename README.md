@@ -25,7 +25,7 @@ Single translation unit: `game.cpp` includes the modules below.
 | --- | --- |
 | Core | `base.inc` math/RNG, `gfx.inc` shaders, shadow map, FBOs, 2D/text, `fx.inc` particles/post, `audio.inc` synth audio, `api.inc` platform entry |
 | World | `world.inc` maps, lighting, targets, `terrain.inc` heightfield clipmap + water, `land.inc` map layouts, `flora.inc` trees/rocks/bushes |
-| Gameplay | `play.inc` physics, damage, camera, scene render, `enemy.inc` jets/drones/tanks, `mission.inc` strike/defend/escort/race sectors, `boss.inc` + `bossai.inc` bosses, `planes.inc` + `parts.inc` airframes and workshop parts |
+| Gameplay | `play.inc` physics, damage, camera, scene render, `enemy.inc` jets/drones/tanks, `mission.inc` strike/defend/escort/race stages, `boss.inc` + `bossai.inc` bosses, `planes.inc` + `parts.inc` airframes and workshop parts |
 | UI | `ui.inc` HUD, menus, settings, touch, `radar.inc` minimap (tap = zoom) |
 | Data | `data.inc` imported tree meshes (generated), `font.inc` pixel font (generated) |
 

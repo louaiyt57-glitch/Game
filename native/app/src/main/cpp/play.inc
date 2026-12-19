@@ -180,7 +180,7 @@ static void destroyTarget(Target* t, bool viaAoe = false) {
   else if (S.mode == MD_CAMPAIGN) {
     int left = 0; for (Target* x : targets) if (x->alive && !x->deco) left++;
     if (left > 0) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : "Target down", "+" + std::to_string(pts) + cmb + " - " + std::to_string(left) + " left", 1.4f);
-    else if (!bossBegin()) { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Sector clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
+    else if (!bossBegin()) { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Stage " + std::to_string(S.level) + " clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
   } else if (!freeM) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : t->house ? "Camp down" : "Target down", "+" + std::to_string(pts) + cmb, 1.f);
 }
 static void damageTarget(Target* t, int amt, V3 pos) {
@@ -607,17 +607,17 @@ static const char* modeToastA[5] = {nullptr, "Endless", "Free flight", "House st
 static const char* modeToastB[5] = {nullptr, "Infinite map - blast targets - survive", "No goal - no damage - just fly", "90 s - every house adds 2 s", "Fly through all 10 rings - beat the clock"};
 static void startRun() {
   const Rocket& R = cur(); applyLookNow(SAVE.rocket);
-  S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
+  S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, SAVE.stage) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
   S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
   perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear();
   applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
   S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0;
   if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
-  else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Sector 1", "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.6f); }
+  else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.8f); }
 }
 static void nextLevel() {
   S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f); missionInit();
-  if (gMission == MS_STRIKE) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Sector " + std::to_string(S.level), "Destroy " + std::to_string(n) + " targets - hull +1", 2.6f); }
+  if (gMission == MS_STRIKE) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - hull +1", 2.8f); }
 }
 static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); ally = Ally(); gMission = MS_STRIKE; }
 static void ensurePreview() { if (infActive) previewLevel(); }

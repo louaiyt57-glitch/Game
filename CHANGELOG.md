@@ -2,6 +2,7 @@
 
 Newest first. The commit hash is a safe rollback point (`git checkout <hash>`).
 
+- Staged campaign: stages 1, 2, 3 ... each harder than the last (enemy hull, fire rate, speed, damage, wave size grow per stage); every 5th stage ends with a very strong boss (about 1.9x the old hull, faster fire) that cycles Hornet to Overlord and then returns as MK2; beating a boss saves a checkpoint and the menu START selector lets you begin at any unlocked stage (6, 11, 16 ...); stage 5k is always a strike mission. Desktop check: `tools/shot_stage.cpp`.
 - Metallic aircraft: silver, gunmetal, olive steel, black chrome and brass airframes, enemy jets in steel with muted accents, workshop paints in metallic tones, realistic exhaust colours, stronger metal sheen in the shader.
 - Sound and AI: richer engine, deep explosion thump, ping/win/fail tones, chiptune music (Settings: MUSIC), soft clipping; jets flank from opposite sides and break away from your missile; night maps get natural ground colours and thinner fog; warmer explosions with lingering smoke.
 - Missions and menus: only Campaign and Free flight remain; difficulty Easy/Normal/Hard; campaign sectors rotate strike / defend the base / escort the transport / ring run, each ending with a boss; clearer main menu and settings (Game / Graphics columns).
