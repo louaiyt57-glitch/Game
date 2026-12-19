@@ -11,7 +11,7 @@ To build by hand: `cd native && gradle assembleDebug`.
 native/                  Gradle + NDK project (app/src/main/cpp is the whole game)
 tools/glstub/            stub GL/EGL headers for desktop checks
 tools/shot_land.cpp      headless renderer: scenic shots of every map, stress flights
-tools/shot_ui.cpp, shot_mission.cpp   menu/settings screenshots, mission logic fast-forward
+tools/shot_ui.cpp, shot_mission.cpp, shot_fx.cpp   menu/settings screenshots, mission fast-forward, explosions + audio sanity
 tools/shot.cpp, shot2.cpp, smoke.cpp, freetest.cpp   older desktop test harnesses
 tools/gen_data.js, gen_font.py   generators for data.inc and font.inc
 .github/workflows/       CI (syntax check + APK + release)

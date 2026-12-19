@@ -40,7 +40,7 @@ static Rect rSizeM() { return {4 * U, SH - 37 * U, 9 * U, 9 * U}; }
 static Rect rSizeP() { return {26 * U, SH - 37 * U, 9 * U, 9 * U}; }
 static Rect rBuy() { return {SW - 44 * U, SH - 38 * U, 40 * U, 10 * U}; }
 static Rect rCard(int i) { float w = 14 * U, gap = 1.2f * U, tot = RK_N * w + (RK_N - 1) * gap, x0 = (SW - tot) / 2; return {x0 + i * (w + gap), SH - 24 * U, w, 21 * U}; }
-static Rect rSetRow(int i) { int col = i / 6, row = i % 6; float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 2 * U), 17 * U + row * 11 * U, w, 9 * U}; }
+static Rect rSetRow(int i) { int col = i / 7, row = i % 7; float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 2 * U), 17 * U + row * 11 * U, w, 9 * U}; }
 static Rect rSetBack() { return {SW - 24 * U, SH - 13 * U, 20 * U, 9 * U}; }
 static Rect rEnd() { return {5 * U, SH - 13 * U, 28 * U, 9 * U}; }
 static Rect rRetry() { return {5 * U, 66 * U, 36 * U, 11 * U}; }
@@ -53,15 +53,15 @@ static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* con
 static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
 static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"};
 static int sensIdx = 0;
-static Row rows[13];
+static Row rows[14];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
   rows[0] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[1] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[2] = {"CAMERA", &s.cam, 5, L_CAM}; rows[3] = {"SOUND", &s.sound, 2, L_ONOFF};
-  rows[4] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[5] = {"RADAR", &s.radar, 2, L_ONOFF};
-  rows[6] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[7] = {"EFFECTS", &s.fx, 3, L_FX}; rows[8] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[9] = {"DRAW DIST", &s.cull, 3, L_CULL};
-  rows[10] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[11] = {"FPS COUNTER", &s.fps, 2, L_ONOFF}; rows[12] = {nullptr, nullptr, 0, nullptr};
+  rows[4] = {"MUSIC", &s.music, 2, L_ONOFF}; rows[5] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[6] = {"RADAR", &s.radar, 2, L_ONOFF};
+  rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
+  rows[11] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[12] = {"FPS COUNTER", &s.fps, 2, L_ONOFF}; rows[13] = {nullptr, nullptr, 0, nullptr};
 }
-static const int NROWS = 12;
+static const int NROWS = 13;
 
 // ---------- menu actions
 static void setMap(int i) {
@@ -273,7 +273,7 @@ static void drawHangar() {   // dark panels on the sides, the real 3D plane turn
 }
 static void drawSettings() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x000000, settingsFromPlay ? .92f : 1.f));
-  drawText("SETTINGS", 5 * U, 4 * U, 5 * U, rgba(C_HUD, 1)); { Rect a = rSetRow(0), b = rSetRow(6); drawText("GAME", a.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); drawText("GRAPHICS", b.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); }
+  drawText("SETTINGS", 5 * U, 4 * U, 5 * U, rgba(C_HUD, 1)); { Rect a = rSetRow(0), b = rSetRow(7); drawText("GAME", a.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); drawText("GRAPHICS", b.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); chunkBox(r, C_INK, .8f, C_HUD, .4f); drawText(rows[i].name, r.x + 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_HAZE, 1));
     std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
     drawText(("< " + v + " >").c_str(), r.x + r.w - 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(C_AMBER, 1), 2); }

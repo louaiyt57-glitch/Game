@@ -2,6 +2,7 @@
 
 Newest first. The commit hash is a safe rollback point (`git checkout <hash>`).
 
+- Sound and AI: richer engine, deep explosion thump, ping/win/fail tones, chiptune music (Settings: MUSIC), soft clipping; jets flank from opposite sides and break away from your missile; night maps get natural ground colours and thinner fog; warmer explosions with lingering smoke.
 - Missions and menus: only Campaign and Free flight remain; difficulty Easy/Normal/Hard; campaign sectors rotate strike / defend the base / escort the transport / ring run, each ending with a boss; clearer main menu and settings (Game / Graphics columns).
 - `0c0107a` Radar zoom (tap) and rim arrows for far objectives; far mountains out to ~8 km.
 - `a73277d` Removed the tall light pillars above targets and tanks.

@@ -11,7 +11,7 @@ static int raceCount() { return S.mode == MD_RACE ? RACE_N : (int)raceRings.size
 
 static void allyDamage(float d) {
   if (!ally.on || !ally.alive || ally.done) return; ally.hp -= d; ally.flash = .18f;
-  if (ally.hp <= 0) { ally.alive = false; explode(ally.p, ally.kind == 0 ? 6.f : 4.5f); spawnDebris(ally.p, 18, 40); flash(0xff3a1a, .5f); endRun(ally.kind == 0 ? "Base destroyed" : "Transport lost", "Mission Failed"); }
+  if (ally.hp <= 0) { ally.alive = false; explode(ally.p, ally.kind == 0 ? 6.f : 4.5f); spawnDebris(ally.p, 18, 40); flash(0xff3a1a, .5f); endRun(ally.kind == 0 ? "Base destroyed" : "Transport lost", "Mission Failed"); sFail(); }
 }
 static void buildAllyMeshes() {
   if (allyMesh[0].vbo) return; std::vector<Vert> o;
@@ -50,7 +50,7 @@ static void missionInit() {
   }
 }
 static void missionComplete(const char* what) {
-  if (ally.done) return; ally.done = true; int bonus = 800 + 60 * S.level; S.score += bonus; award(bonus); toast(what, "Mission bonus +" + std::to_string(bonus), 2.6f);
+  if (ally.done) return; ally.done = true; sWin(); int bonus = 800 + 60 * S.level; S.score += bonus; award(bonus); toast(what, "Mission bonus +" + std::to_string(bonus), 2.6f);
   for (Enemy& e : enemies) if (e.alive) killEnemy(e, false);
   if (!bossBegin()) { int hb = S.hull * 250; S.score += hb; award(hb); S.clearT = 3; toast("Sector clear", "Hull bonus +" + std::to_string(hb), 2.8f); }
 }
@@ -67,7 +67,7 @@ static void missionTick(float dt) {
       if (S.hasPrev && ((S.prevS < 0) != (sd < 0))) {
         float lat = std::sqrt(std::max(0.f, d.len2() - sd * sd));
         if (lat < RING_R * 1.1f) {
-          S.ringI++; S.hasPrev = false; award(100); flash(0xffb21e, .25f);
+          S.ringI++; S.hasPrev = false; award(100); flash(0xffb21e, .25f); sPing();
           if (S.ringI >= (int)raceRings.size()) { missionComplete("Ring run complete"); return; }
           paintRings(); char b[16]; std::snprintf(b, 16, "%.1f s", mTotal - mTime); toast("Ring " + std::to_string(S.ringI) + "/" + std::to_string(raceRings.size()), std::string(b) + " left", .9f); return;
         }

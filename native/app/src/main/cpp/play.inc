@@ -89,11 +89,11 @@ static void explode(V3 pos, float size) {
   float q = Q(); int n = (int)std::lround(11 * size * q);
   for (int i = 0; i < n; i++) {
     V3 d = V3(frand() - .5f, frand() - .35f, frand() - .5f).norm(); float sp = (5 + frand() * 16) * std::sqrt(size); V3 p = pos + d * (frand() * size * 2);
-    PEmit e; e.life = .5f + frand() * .7f; e.s0 = 1.6f * size * (.6f + frand() * .6f); e.s1 = 4.6f * size; e.c0 = 0xfff1b0; e.c1 = 0xff2a05; e.a = 1; e.g = 2; e.drag = 2; pFire.emit(p, d.x * sp, d.y * sp, d.z * sp, e);
+    PEmit e; e.life = .5f + frand() * .7f; e.s0 = 1.6f * size * (.6f + frand() * .6f); e.s1 = 4.6f * size; e.c0 = (i % 3 == 0) ? 0xfff0b8 : 0xffb347; e.c1 = (i % 4 == 0) ? 0x8a1604 : 0xe0300a; e.a = .92f; e.g = 2; e.drag = 2; pFire.emit(p, d.x * sp, d.y * sp, d.z * sp, e);   // hot core, orange body, deep-red edge
   }
   for (int i = 0; i < (int)std::lround(9 * size * q); i++) {
     V3 d = V3(frand() - .5f, frand() * .6f, frand() - .5f).norm(); V3 p = pos + d * (frand() * size * 2.5f);
-    PEmit e; e.life = 1.6f + frand() * 1.6f; e.s0 = 2.4f * size; e.s1 = 8 * size; e.c0 = 0x35302e; e.c1 = 0x0e0e10; e.a = .6f; e.g = 3; e.drag = .8f; pSmoke.emit(p, d.x * 5, d.y * 5 + 3, d.z * 5, e);
+    PEmit e; e.life = 2.2f + frand() * 2.4f; e.s0 = 2.4f * size; e.s1 = 10 * size; e.c0 = 0x4a403a; e.c1 = 0x121214; e.a = .62f; e.g = 3; e.drag = .8f; pSmoke.emit(p, d.x * 5, d.y * 5 + 4.5f, d.z * 5, e);   // a smoke column that lingers
   }
   for (int i = 0; i < (int)std::lround(22 * size * q); i++) {
     V3 d = V3(frand() - .5f, frand() - .2f, frand() - .5f).norm(); float sp = 20 + frand() * 34;

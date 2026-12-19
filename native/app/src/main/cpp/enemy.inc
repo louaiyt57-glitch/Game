@@ -6,7 +6,7 @@ struct Enemy {
   int type = EN_JET, var = 0; bool alive = true;
   V3 p, fwd = V3(0, 0, -1), rgt = V3(1, 0, 0), up = V3(0, 1, 0), v, brkDir;
   float sp = 60, hp = 8, R = 6, t = 0, fireCd = 2, gunT = 0, missCd = 6, brkT = 0, bank = 0, spin = 0, ph = 0, flashT = 0, smk = 0;
-  int burstN = 0, state = 0, side = 0; bool tgtAlly = false;   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
+  int burstN = 0, state = 0, side = 0; bool tgtAlly = false; float flank = 1, evCd = 0;   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
 };
 struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0; };   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell, 3 = boss plasma orb / mine
 struct EMsl { V3 p, d; float life = 0, speed = 90; };           // hostile homing missile
@@ -104,6 +104,7 @@ static Enemy& addEnemy(int type, int var, V3 p, V3 face) {
   if (type == EN_JET) { const JetDef& J = JET[var]; e.hp = J.hp * (SAVE.diff == 0 ? .8f : SAVE.diff == 2 ? 1.2f : 1.f); e.R = J.R; e.sp = J.speed; e.fireCd = (1.5f + frand() * 2) / dK(); e.missCd = (5 + frand() * 5) / dK(); }
   else { e.hp = 2; e.R = 3.4f; e.sp = 70; }
   V3 r = e.fwd.cross(V3(0, 1, 0)); if (r.len() < .05f) r = V3(1, 0, 0); e.rgt = r.norm(); e.up = e.rgt.cross(e.fwd).norm();
+  e.flank = frand() < .5f ? -1.f : 1.f;
   e.tgtAlly = ally.on && ally.alive && !ally.done && frand() < (type == EN_DRONE ? .8f : .55f);
   enemies.push_back(e); return enemies.back();
 }
@@ -158,7 +159,13 @@ static void updateJet(Enemy& e, float dt) {
   const JetDef& J = JET[e.var]; e.t += dt; e.flashT = std::max(0.f, e.flashT - dt);
   bool atk = e.tgtAlly && ally.on && ally.alive; V3 tP = atk ? ally.p + V3(0, ally.kind == 0 ? 10.f : 0.f, 0) : shipPos, tV = atk ? ally.v : vel;   // what this jet is after
   V3 to = tP - e.p; float d = std::max(to.len(), 1.f); V3 dir = to * (1.f / d);
-  float tgo = d / (e.sp + 150.f); V3 aimP = tP + tV * (tgo * .7f); V3 want = (aimP - e.p).norm();
+  float tgo = d / (e.sp + 150.f); V3 aimP = tP + tV * (tgo * .7f);
+  if (d > 220.f) aimP += dir.cross(V3(0, 1, 0)).norm() * (e.flank * std::min(140.f, d * .28f));   // flank: wingmen come in from opposite sides instead of in a line
+  V3 want = (aimP - e.p).norm(); e.evCd -= dt;
+  if (!atk && e.state == 0 && e.evCd <= 0 && ms.on && ms.p.dist(e.p) < 230.f && (e.p - ms.p).norm().dot(ms.d) > .6f && frand() < dt * 2.2f * dK()) {   // the player's missile is closing: hard break across its line
+    e.state = 1; e.brkT = .9f + frand() * .5f; e.evCd = 4.f; V3 sd = ms.d.cross(V3(0, 1, 0)).norm() * (frand() < .5f ? -1.f : 1.f); e.brkDir = (sd + V3(0, frand() < .5f ? .8f : -.5f, 0)).norm();
+    if (e.var >= 1) addFlare(e.p - e.fwd * 5.f, 6.f, 0xffe8a0, .7f, e.v * .4f);   // decoy flash
+  }
   if (e.state == 0) {
     if (d < 85.f || (d < 150.f && dir.dot(e.fwd) < -.1f)) { e.state = 1; e.brkT = 1.3f + frand() * 1.3f; V3 sd = e.fwd.cross(V3(0, 1, 0)).norm() * (frand() < .5f ? -1.f : 1.f); e.brkDir = (sd + V3(0, .3f + frand() * .5f, 0) + e.fwd * .7f).norm(); }
   } else { e.brkT -= dt; want = e.brkDir; if (e.brkT <= 0) e.state = 0; }
