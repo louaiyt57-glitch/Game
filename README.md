@@ -1,6 +1,6 @@
 # Breaker Run
 
-Pixel arcade flight game for Android, written in C++17 (NativeActivity, OpenGL ES 2, OpenSL ES). This is the only maintained version; the old HTML/Capacitor version lives on the `legacy-web` branch.
+Pixel arcade flight game for Android, written in C++17 (NativeActivity, OpenGL ES 2, OpenSL ES). This is the only version.
 
 ## Get the APK
 Every push to `main` that touches `native/` builds a debug APK and updates the release **Breaker Run - latest build** (tag `native-latest`, file `BreakerRun-native.apk`). Install it on the phone (allow unknown sources).

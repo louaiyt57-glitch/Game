@@ -12,4 +12,3 @@ Newest first. The commit hash is a safe rollback point (`git checkout <hash>`).
 - `21bc256` Fighter-jet flight model (roll, loop, inverted flight).
 - `5e1fc8d` Aircraft workshop with 292 parts; five distinct airframes.
 - `eabb4b6` Native C++ port of the original HTML game.
-- `503ff43` Last HTML/Capacitor version (kept on branch `legacy-web`).
