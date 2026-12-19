@@ -20,7 +20,7 @@ static bool prevLockOn = false; static V3 prevLock;
 
 struct JetDef { const char* name; float hp, speed, turn, R; int pts; };
 static const JetDef JET[3] = {{"Raider", 7, 66, 1.75f, 6.5f, 500}, {"Phantom", 10, 60, 1.5f, 6.5f, 750}, {"Gunship", 22, 48, 1.05f, 8.5f, 1300}};
-static const uint32_t JET_BODY[3] = {0x3b1519, 0x2a2430, 0x4a3320}, JET_ACC[3] = {0xff3a2a, 0xff3a8a, 0xffb020}, JET_FLAME[3] = {0xff3a18, 0xff2a70, 0xffa020}, JET_GLASS[3] = {0x802018, 0x701848, 0x805018};
+static const uint32_t JET_BODY[3] = {0x4a4f57, 0x3a3e46, 0x5a554c}, JET_ACC[3] = {0xa8362c, 0x8c3a5c, 0xb48a2a}, JET_FLAME[3] = {0xff3a18, 0xff2a70, 0xffa020}, JET_GLASS[3] = {0x802018, 0x701848, 0x805018};
 static const int JET_AF[3] = {2, 3, 4};   // Viper, Wraith and Titan airframes wear the hostile skins
 static const float PB_SPD = 360.f, EB_SPD = 215.f, SHELL_SPD = 140.f;
 

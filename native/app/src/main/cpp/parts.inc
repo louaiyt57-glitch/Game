@@ -54,11 +54,11 @@ static void partsInit() {
     CAT_COUNT[CT_MISSILE] = (int)PARTS.size() - CAT_FIRST[CT_MISSILE]; }
   // ---- paints & accents: 12 hues x 4 shades each
   { static const char* const H[12] = {"Red", "Orange", "Amber", "Lime", "Green", "Teal", "Cyan", "Azure", "Blue", "Violet", "Magenta", "Rose"};
-    static const char* const PS[4] = {"Pastel", "Vivid", "Deep", "Night"}; static const char* const AS[4] = {"Neon", "Bright", "Rich", "Dusk"};
-    static const float PSat[4] = {.35f, .85f, .8f, .7f}, PVal[4] = {.95f, .95f, .55f, .26f};
+    static const char* const PS[4] = {"Polished", "Anodized", "Gunmetal", "Black Chrome"}; static const char* const AS[4] = {"Satin", "Bright", "Rich", "Dusk"};   // paints are metallic tones: low saturation, the shader adds the sheen
+    static const float PSat[4] = {.14f, .36f, .34f, .26f}, PVal[4] = {.86f, .72f, .46f, .2f};
     for (int c = 0; c < 2; c++) { CAT_FIRST[c ? CT_ACCENT : CT_PAINT] = (int)PARTS.size();
       for (int s = 0; s < 4; s++) for (int h = 0; h < 12; h++) { GearPart p; p.cat = c ? CT_ACCENT : CT_PAINT; p.fam = h; p.tier = s + 1; p.name = std::string(c ? AS[s] : PS[s]) + " " + H[h];
-        p.cost = 40 + s * 25 + (c ? 20 : 0); p.col = hsv(h / 12.f + .005f, c ? std::min(1.f, PSat[s] + .1f) : PSat[s], c ? std::min(1.f, PVal[s] + .1f) : PVal[s]); add(p); }
+        p.cost = 40 + s * 25 + (c ? 20 : 0); p.col = hsv(h / 12.f + .005f, c ? std::min(1.f, PSat[s] + .3f) : PSat[s], c ? std::min(1.f, PVal[s] + .1f) : PVal[s]); add(p); }
       CAT_COUNT[c ? CT_ACCENT : CT_PAINT] = (int)PARTS.size() - CAT_FIRST[c ? CT_ACCENT : CT_PAINT]; } }
   // ---- exhaust flames
   { CAT_FIRST[CT_FLAME] = (int)PARTS.size();

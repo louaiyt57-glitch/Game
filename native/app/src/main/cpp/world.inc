@@ -2,13 +2,13 @@
 enum { SP_NONE, SP_CLONE, SP_NOVA, SP_WARP };
 struct Rocket { const char* id; const char* name; const char* perk; int cost; uint32_t body, acc; float speed, boost, turn; int hull; float use, regen, dcd, hit, girth, flame, nose; int special; const char* sname; float cd; bool aoe; int st[3]; };
 static const Rocket RK[] = {
-  {"falcon", "Falcon", "Balanced fast fighter. Blue delta wings, easy to fly.", 0, 0xe8eef8, 0x2f8cff, 38, 70, 1.05f, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NONE, "", 0, false, {4, 4, 3}},
-  {"crimson", "Crimson", "Heavy gunship: hull 6, every kill also blasts nearby targets. Slow to turn.", 500, 0xd8301f, 0x2a2d38, 33, 60, .8f, 6, .4f, .18f, 1.3f, 1.2f, 1, 1, 1, SP_NONE, "", 0, true, {2, 2, 5}},
-  {"viper", "Viper", "Strike fighter: boost burns 40% less and refills fast. SPECIAL: 3 homing clones.", 900, 0x4aa832, 0xc8ff3a, 37, 92, 1.1f, 3, .24f, .32f, 1.3f, 1.15f, 1, 1.4f, 1, SP_CLONE, "CLONE", 12, false, {4, 5, 2}},
-  {"wraith", "Wraith", "Stealth crescent: tiny hitbox, dodge ready in 0.6 s. SPECIAL: 2.5 s phase warp.", 1400, 0x6a3fd0, 0xd6c8ff, 38, 66, 1.15f, 3, .4f, .18f, .6f, .7f, .9f, 1, 1.3f, SP_WARP, "WARP", 15, false, {4, 5, 2}},
-  {"titan", "Titan", "Twin-boom bomber: hull 5, huge engines. SPECIAL: nova shockwave wipes out all close targets.", 1900, 0xf0b020, 0xe8e8ec, 34, 62, .85f, 5, .4f, .18f, 1.3f, 1.15f, 1, 1.2f, 1, SP_NOVA, "NOVA", 18, false, {2, 2, 5}}};
+  {"falcon", "Falcon", "Balanced fast fighter. Blue delta wings, easy to fly.", 0, 0xc4cbd4, 0x56677c, 38, 70, 1.05f, 3, .4f, .18f, 1.3f, 1.15f, 1, 1, 1, SP_NONE, "", 0, false, {4, 4, 3}},
+  {"crimson", "Crimson", "Heavy gunship: hull 6, every kill also blasts nearby targets. Slow to turn.", 500, 0x6c747e, 0x9a4a3c, 33, 60, .8f, 6, .4f, .18f, 1.3f, 1.2f, 1, 1, 1, SP_NONE, "", 0, true, {2, 2, 5}},
+  {"viper", "Viper", "Strike fighter: boost burns 40% less and refills fast. SPECIAL: 3 homing clones.", 900, 0x8c978b, 0x4a6650, 37, 92, 1.1f, 3, .24f, .32f, 1.3f, 1.15f, 1, 1.4f, 1, SP_CLONE, "CLONE", 12, false, {4, 5, 2}},
+  {"wraith", "Wraith", "Stealth crescent: tiny hitbox, dodge ready in 0.6 s. SPECIAL: 2.5 s phase warp.", 1400, 0x2e323c, 0x6f6a8c, 38, 66, 1.15f, 3, .4f, .18f, .6f, .7f, .9f, 1, 1.3f, SP_WARP, "WARP", 15, false, {4, 5, 2}},
+  {"titan", "Titan", "Twin-boom bomber: hull 5, huge engines. SPECIAL: nova shockwave wipes out all close targets.", 1900, 0xa89c84, 0x5c503c, 34, 62, .85f, 5, .4f, .18f, 1.3f, 1.15f, 1, 1.2f, 1, SP_NOVA, "NOVA", 18, false, {2, 2, 5}}};
 static const int RK_N = 5;
-static const uint32_t AF_FLAME[RK_N] = {0x3fa4ff, 0xff6a1c, 0x5cff3c, 0xb860ff, 0xffa81c};   // every airframe burns in its own colour
+static const uint32_t AF_FLAME[RK_N] = {0x8cc8ff, 0xff7a24, 0xffa340, 0xffb070, 0xffa81c};   // every airframe burns in its own colour
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND, MK_LAND };   // MK_LAND: the procedural terrain worlds (every map now)
