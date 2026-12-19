@@ -379,6 +379,7 @@ static void handleTouch(int action, int id, float x, float y) {
   if (S.state != 1 || S.pause) return;
   if (action == 0) {
     if (inRect(rGear(), x, y)) { toggleSettings(true); return; }
+    if (radarTap(x, y)) return;
     if (SAVE.set.ctrl == 4 && inRect(rLeverHit(), x, y) && leverId < 0) { leverId = id; Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); return; }
     if (inRect(rBoost(), x, y)) { btnBoost = true; boostId = id; return; }
     if (inRect(rGun(), x, y)) { btnGun = true; gunId = id; return; }

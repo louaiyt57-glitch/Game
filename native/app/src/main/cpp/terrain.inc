@@ -106,9 +106,9 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
   o[0] = (uint8_t)(clampf(c.x, 0.f, 1.f) * 255.f); o[1] = (uint8_t)(clampf(c.y, 0.f, 1.f) * 255.f); o[2] = (uint8_t)(clampf(c.z, 0.f, 1.f) * 255.f); o[3] = 255;
 }
 
-// ---------- clipmap: 4 nested 64x64 grids (8, 16, 32, 64 units per cell) that follow the camera on world-aligned snaps
+// ---------- clipmap: 6 nested 64x64 grids (8 .. 256 units per cell; the two outer ones are the far mountains out to ~8 km) that follow the camera on world-aligned snaps
 struct TLevel { GLuint vbo = 0, ibo = 0, iboW = 0; int nIdx = 0, nIdxW = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; std::vector<uint8_t> wet; };   // wet: cells that touch the water (the water pass only draws those)
-static const int T_N = 64, T_LV = 4; static const float T_SP0 = 8.f;
+static const int T_N = 64, T_LV = 6; static const float T_SP0 = 8.f;
 static TLevel tlv[T_LV]; static Mesh waterMesh; static bool terrBuilt = false;
 static inline float tSp(int L) { return T_SP0 * (float)(1 << L); }
 static inline float tSnap(int L) { return tSp(L) * 4.f; }
@@ -173,7 +173,7 @@ static void terrainUpdate(V3 cam) {
   }
   for (int L = 0; L < T_LV; L++) if (tlv[L].idxDirty && tlv[L].vbo) terrainBuildIdx(L);
   if (!waterMesh.vbo) {
-    const float R = 7000.f, Hh = 1870.f; std::vector<Vert> w;   // frame: the clipmap water covers the middle, this ring carries it out to the horizon
+    const float R = 14000.f, Hh = 7000.f; std::vector<Vert> w;   // frame: the clipmap water covers the middle, this ring carries it out to the horizon
     auto quad = [&](float x0, float z0, float x1, float z1) { V3 q[4] = {V3(x0, 0, z0), V3(x1, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1)}; int ix[6] = {0, 2, 1, 1, 2, 3};
       for (int i = 0; i < 6; i++) { Vert v; v.x = q[ix[i]].x; v.y = -999.f; v.z = q[ix[i]].z; v.nx = 0; v.ny = 1; v.nz = 0; v.u = v.v = 0; v.r = v.g = v.b = v.a = 255; w.push_back(v); } };
     quad(-R, -R, R, -Hh); quad(-R, Hh, R, R); quad(-R, -Hh, -Hh, Hh); quad(Hh, -Hh, R, Hh);

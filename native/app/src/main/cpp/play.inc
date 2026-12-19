@@ -698,7 +698,7 @@ static void shadowPass() {
 }
 static void renderScene() {
   resizeFbo();
-  M4 proj = mPersp(camFov, (float)SW / SH, 1.f, 2600), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
+  M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
   terrainUpdate(camPos); shadowPass();
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -718,7 +718,7 @@ static void renderScene() {
   setSceneUniforms(gVP);
   if (gShadowOn) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, shTex); glActiveTexture(GL_TEXTURE0); }
   // ground
-  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos); glUniform1f(wU[U_MACRO], 0); }
+  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos, perf.lvl >= 2 ? 3 : T_LV - 1); glUniform1f(wU[U_MACRO], 0); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;

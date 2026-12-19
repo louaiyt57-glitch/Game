@@ -23,9 +23,14 @@ static uint32_t radarMixC(uint32_t a, uint32_t b, float t) {
   auto ch = [&](int sh) { return (uint32_t)(((a >> sh) & 255) * (1 - t) + ((b >> sh) & 255) * t); };
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
+static int radarZoom = 1; static const float RADAR_RNG[3] = {600.f, 1150.f, 2300.f};   // tap the radar to cycle: close / normal / far
+static bool radarTap(float x, float y) {   // true (and zoom cycled) when the touch lands on the radar disc
+  if (!SAVE.set.radar) return false; const float R = 12.f * U, cx = 4.f * U + R, cy = 25.f * U + R; float dx = x - cx, dy = y - cy;
+  if (dx * dx + dy * dy > (R + 1.5f * U) * (R + 1.5f * U)) return false; radarZoom = (radarZoom + 1) % 3; return true;
+}
 static void drawRadar() {
   if (!SAVE.set.radar || S.state != 1) return;
-  const float R = 12.f * U, cx = 4.f * U + R, cy = 25.f * U + R, RNG = 1150.f;
+  const float R = 12.f * U, cx = 4.f * U + R, cy = 25.f * U + R, RNG = RADAR_RNG[radarZoom];
   V3 P = focusPos(), fH(camFwd.x, 0, camFwd.z); if (fH.len() < .15f) fH = V3(fwdV.x, 0, fwdV.z); fH = fH.len() < .05f ? V3(0, 0, -1) : fH.norm();
   V3 rH(-fH.z, 0, fH.x); const float k = R / RNG;
   auto place = [&](V3 w, float& x, float& y) -> bool {
@@ -56,11 +61,18 @@ static void drawRadar() {
   fillQuad(V3(cx, cy, 0), V3(cx + std::cos(sw) * R, cy + std::sin(sw) * R, 0), V3(cx + std::cos(sw) * R - std::sin(sw) * .22f * U, cy + std::sin(sw) * R + std::cos(sw) * .22f * U, 0), V3(cx, cy, 0), rgba(0x9affc8, .5f));
   auto glow = [&](float x, float y) { float a = std::atan2(y - cy, x - cx); float age = std::fmod(sw - a + 12.566f, 6.2832f) / 6.2832f; return .55f + .45f * (1.f - age); };   // brightest right after the sweep passes
   const uint32_t RED = 0xff3a2a, ORG = 0xff8a1e;
-  // outposts and camps (mission targets), tanks
+  // outposts and camps (mission targets), tanks. Objectives beyond the range become an arrow on the rim that points at them.
+  float nearOut = 1e9f;
   for (Target* t : targets) {
     if (!t->alive || t->deco) continue; float x, y; bool in = place(t->center, x, y);
-    if (t->tank) { float s = in ? .75f * U : .5f * U, g = glow(x, y) * (in ? 1.f : .6f); fillRect(x - s, y - s, 2 * s, 2 * s, rgba(0x000000, .8f * g)); fillRect(x - s * .7f, y - s * .7f, s * 1.4f, s * 1.4f, rgba(ORG, g)); }
-    else { float s = in ? 1.25f * U : .8f * U, g = glow(x, y) * (in ? 1.f : .6f); radarDiamond(x, y, s + .25f * U, rgba(0x000000, .8f * g)); radarDiamond(x, y, s, rgba(C_AMBER, g)); radarDiamond(x, y, s * .45f, rgba(0x000000, .85f * g)); }
+    if (!in) {
+      V3 d = t->center - P; float dist = std::sqrt(d.x * d.x + d.z * d.z); nearOut = std::min(nearOut, dist);
+      float ax = x - cx, ay = y - cy, al = std::max(1e-3f, std::sqrt(ax * ax + ay * ay)); float ux = ax / al, uy = ay / al, g = glow(x, y);
+      float rx = cx + ux * (R - 1.1f * U), ry = cy + uy * (R - 1.1f * U); uint32_t c = t->tank ? ORG : C_AMBER;
+      radarTri(rx, ry, ux, uy, 1.35f * U, rgba(0x000000, .85f)); radarTri(rx, ry, ux, uy, 1.05f * U, rgba(c, .55f + .45f * g)); continue;
+    }
+    if (t->tank) { float s = .75f * U, g = glow(x, y); fillRect(x - s, y - s, 2 * s, 2 * s, rgba(0x000000, .8f * g)); fillRect(x - s * .7f, y - s * .7f, s * 1.4f, s * 1.4f, rgba(ORG, g)); }
+    else { float s = 1.25f * U, g = glow(x, y); radarDiamond(x, y, s + .25f * U, rgba(0x000000, .8f * g)); radarDiamond(x, y, s, rgba(C_AMBER, g)); radarDiamond(x, y, s * .45f, rgba(0x000000, .85f * g)); }
   }
   if (S.mode == MD_RACE && S.ringI < (int)raceRings.size()) { float x, y; place(raceRings[S.ringI].pos, x, y); radarRing(x, y, 1.0f * U, 1.5f * U, rgba(0x38e8ff, .95f), 14); }
   // aircraft
@@ -75,4 +87,6 @@ static void drawRadar() {
   // you
   radarTri(cx, cy, 0, -1, 1.35f * U, rgba(0x000000, .9f)); radarTri(cx, cy, 0, -1, 1.05f * U, rgba(C_HUD, 1));
   radarRing(cx, cy, R, R + .5f * U, rgba(C_HUD, .92f), 44); fillRect(cx - .3f * U, cy - R - .9f * U, .6f * U, 1.6f * U, rgba(C_AMBER, 1));   // rim, with a tick at the forward direction
+  char zl[40]; std::snprintf(zl, 40, "RADAR %.1fKM", RNG / 1000.f); drawText(zl, cx, cy + R + 1.6f * U, 1.7f * U, rgba(C_HAZE, 1), 1);
+  if (nearOut < 1e8f) { std::snprintf(zl, 40, "GOAL %.1fKM", nearOut / 1000.f); drawText(zl, cx, cy + R + 3.8f * U, 1.7f * U, rgba(C_AMBER, 1), 1); }
 }
