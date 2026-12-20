@@ -200,12 +200,7 @@ static bool hudPoint(V3 w, float& px, float& py, float& ang) {
 static float hudRadius(V3 p, float r) {   // on-screen radius in pixels of a sphere around p
   bool b1, b2; V3 a = projectPt(p, b1), c = projectPt(p + camUp * r, b2); return std::fabs((c.y - a.y) * .5f * SH);
 }
-// comic words, hit marker and the red "hurt" edge (state lives in fun.inc)
-static void toonStar(float cx, float cy, float R, float rot, uint32_t col, int n = 12) {
-  for (int i = 0; i < n; i++) { float a0 = rot + i * 6.2831853f / n, a1 = rot + (i + .5f) * 6.2831853f / n, a2 = rot + (i + 1) * 6.2831853f / n;
-    V3 c(cx, cy, 0), p0(cx + std::cos(a0) * R * .64f, cy + std::sin(a0) * R * .64f, 0), p1(cx + std::cos(a1) * R, cy + std::sin(a1) * R, 0), p2(cx + std::cos(a2) * R * .64f, cy + std::sin(a2) * R * .64f, 0);
-    fillQuad(c, p0, p1, p2, col); }
-}
+// hit marker and the red "hurt" edge (state lives in fun.inc)
 static void inkText(const char* s, float x, float y, float px, uint32_t col) {   // fat cartoon lettering: dark outline all round, then the colour
   float o = std::max(1.5f, px * .11f); for (int i = 0; i < 8; i++) { float a = i * .7853982f; drawText(s, x + std::cos(a) * o, y + std::sin(a) * o, px, rgba(0x1c1630, 1), 1, false); }
   drawText(s, x, y + o * .9f, px, rgba(0x1c1630, 1), 1, false); drawText(s, x, y, px, rgba(col, 1), 1, false);
@@ -218,30 +213,12 @@ static void drawFunHud() {
   }
   if (hitMarkT > 0) { float x, y, an; if (hudPoint(hitMarkP, x, y, an)) { float d = 1.6f * U, g = .7f * U; uint32_t c = rgba(0xffffff, hitMarkT / .14f);
     for (int i = 0; i < 4; i++) { float sx = (i & 1) ? 1.f : -1.f, sy = (i & 2) ? 1.f : -1.f; fillQuad(V3(x + sx * g, y + sy * g - 2, 0), V3(x + sx * (g + d), y + sy * (g + d) - 2, 0), V3(x + sx * (g + d), y + sy * (g + d) + 2, 0), V3(x + sx * g, y + sy * g + 2, 0), c); } } }
-  if (speedK > .05f) {   // cartoon speed lines rushing in from the edges while boosting
-    float cx = SW * .5f, cy = SH * .46f, R0 = std::hypot((float)SW, (float)SH) * .5f; uint32_t seed = (uint32_t)(S.t * 24.f);
-    for (int i = 0; i < 34; i++) { uint32_t h = (seed * 2654435761u) ^ (i * 40503u); h ^= h >> 13; h *= 1274126177u; float a = (h & 1023) / 1023.f * 6.2831853f, ln = .18f + ((h >> 10) & 255) / 255.f * .22f, w = (1.f + ((h >> 18) & 3)) * .25f * U;
-      float c = std::cos(a), sn = std::sin(a), r1 = R0 * (1.02f), r0 = R0 * (1.f - ln); V3 nx(-sn * w, c * w, 0);
-      V3 A(cx + c * r0, cy + sn * r0, 0), B(cx + c * r1, cy + sn * r1, 0); fillQuad(A, B + nx, B - nx, A, rgba(0xffffff, .8f * speedK)); } }
-  for (const Enemy& e : enemies) {   // dizzy stars circling a battered enemy
-    if (!e.alive || e.dizzy <= .05f) continue; float x, y, an; if (!hudPoint(e.p + e.up * (e.R * .9f), x, y, an)) continue;
-    float rr = clampf(hudRadius(e.p, e.R), 1.5f * U, 9.f * U), al = clampf(e.dizzy * 2.f, 0, 1);
-    for (int k = 0; k < 3; k++) { float a = S.t * 6.f + k * 2.094f, sx = x + std::cos(a) * rr * .9f, sy = y + std::sin(a) * rr * .28f, ss = std::max(.9f * U, rr * .22f) * (.8f + .25f * std::sin(a));
-      toonStar(sx, sy, ss * 1.25f, a, rgba(0x1c1630, al), 5); toonStar(sx, sy, ss, a, rgba(0xffe040, al), 5); } }
   { float tm[3] = {shieldT, tripleT, doubleT}; const int ty[3] = {PU_SHIELD, PU_TRIPLE, PU_DOUBLE}; int n = 0; for (float t : tm) if (t > 0) n++;   // active power-ups under the hull pips
     float w = 11.f * U, h = 4.2f * U, x = SW * .5f - (n * (w + U) - U) * .5f, y = 8.2f * U;
     for (int i = 0; i < 3; i++) { if (tm[i] <= 0) continue; if (tm[i] < 2.f && std::fmod(tm[i], .3f) < .12f) { x += w + U; continue; }
       chunkBox({x, y, w, h}, PU_COL[ty[i]], .95f, C_HUD, .9f); char b[24]; std::snprintf(b, 24, "%s %d", PU_TAG[ty[i]], (int)std::ceil(tm[i])); inkText(b, x + w * .5f, y + h * .5f - 1.f * U, 2.f * U, 0xffffff); x += w + U; } }
   for (const PowerUp& u : powerUps) { float x, y, an; if (!hudPoint(u.p, x, y, an)) continue; float d = u.p.dist(shipPos); if (d > 600.f) continue;   // tag over each capsule
     inkText(PU_TAG[u.type], x, y - clampf(hudRadius(u.p, 3.f), 1.f * U, 6.f * U) - 3.f * U, 2.4f * U, PU_COL[u.type]); }
-  for (const Pop& q : pops) {
-    float x, y, an; if (!hudPoint(q.p, x, y, an)) continue;
-    float t = q.t, s = t < .1f ? t / .1f * 1.3f : t < .2f ? 1.3f - (t - .1f) * 3.f : 1.f, fade = clampf((q.dur - t) / .2f, 0, 1); if (fade <= 0) continue;
-    float px = q.sz * 3.6f * U * s; y -= t * 2.f * U;   // drifts up a little
-    float R = std::max(textW(q.w, px) * .62f, px * 1.1f), rot = q.rot + t * .6f;
-    toonStar(x, y + px * .5f, R * 1.12f, rot, rgba(0x1c1630, fade)); toonStar(x, y + px * .5f, R, rot, rgba(0xffffff, fade * .92f)); toonStar(x, y + px * .5f, R * .86f, rot, rgba(q.col, fade * .55f));
-    if (fade > .5f) inkText(q.w, x, y, px, q.col);
-  }
 }
 static void hudArrow(float px, float py, float ang, uint32_t col) {
   float c = std::cos(ang), sn = std::sin(ang); auto P = [&](float a, float b) { return V3(px + a * c - b * sn, py + a * sn + b * c, 0); };

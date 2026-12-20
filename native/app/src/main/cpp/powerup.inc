@@ -6,7 +6,7 @@ static std::vector<PowerUp> powerUps;
 static const uint32_t PU_COL[PU_N] = {0x52e05a, 0x4ab4ff, 0xffd23a, 0xff7a2a, 0xc070ff};
 static const char* const PU_NAME[PU_N] = {"REPAIR!", "SHIELD!", "TRIPLE GUN!", "MISSILES!", "DOUBLE SCORE!"};
 static const char* const PU_TAG[PU_N] = {"+1", "S", "3", "M", "x2"};
-static void clearPowerUps() { powerUps.clear(); shieldT = tripleT = doubleT = 0; pops.clear(); }
+static void clearPowerUps() { powerUps.clear(); shieldT = tripleT = doubleT = 0; }
 static void dropPowerUp(V3 p, float chance) {
   if (S.mode == MD_FREE || powerUps.size() >= 6 || frand() > chance) return;
   PowerUp u; u.p = p; u.v = V3(0, 6.f, 0);
@@ -22,7 +22,7 @@ static void grabPowerUp(const PowerUp& u) {
     case PU_MISSILE: mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1; reloadT = 0; break;
     case PU_DOUBLE: doubleT = 12.f; break;
   }
-  popScreen(PU_NAME[u.type], PU_COL[u.type], 1.f); sPing(); addFlare(u.p, 14.f, PU_COL[u.type], .2f);
+  toast(PU_NAME[u.type], "", 1.f); sPing(); addFlare(u.p, 14.f, PU_COL[u.type], .2f);
   PEmit e; e.life = .5f; e.s0 = 2.f; e.s1 = 22.f; e.ease = true; e.c0 = 0xffffff; e.c1 = PU_COL[u.type]; e.a = .8f; pRing.emit(u.p, 0, 0, 0, e);
 }
 static void updatePowerUps(float dt) {
