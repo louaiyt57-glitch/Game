@@ -103,7 +103,7 @@ static void explode(V3 pos, float size) {
     int ns = std::min(36, (int)std::lround(7 * sz * q));   // dark smoke: lit orange underneath at first, then charcoal, rising like a column
     for (int i = 0; i < ns; i++) {
       V3 d = V3(frand() - .5f, frand() * .5f + .1f, frand() - .5f).norm(); V3 p = pos + d * (frand() * sz * 2.f);
-      PEmit e; e.life = 1.9f + frand() * 2.3f; e.s0 = 2.6f * sz; e.s1 = (7.f + 3.5f * frand()) * sz; e.ease = true; e.spin = 1.2f; e.c0 = 0x9a6a46; e.c1 = 0x45403a; e.a = .6f; e.g = 2.2f; e.drag = 1.1f; e.pw = 1.5f;
+      PEmit e; e.life = 1.9f + frand() * 2.3f; e.s0 = 2.6f * sz; e.s1 = (7.f + 3.5f * frand()) * sz; e.ease = true; e.spin = 1.2f; e.c0 = 0xb08058; e.c1 = 0x6e6a68; e.a = .6f; e.g = 2.2f; e.drag = 1.1f; e.pw = 1.5f;
       pSmoke.emit(p, d.x * 7 * sq, d.y * 6 * sq + 3.5f, d.z * 7 * sq, e);
     }
     int nsp = std::min(60, (int)std::lround(14 * sz * q));   // streak sparks: stretched along their flight, falling in arcs

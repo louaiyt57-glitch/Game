@@ -64,7 +64,7 @@ static const char* WFS =
   "  float ndl=max(dot(n,u_sunD),0.0);if(fol>.5)ndl=pow(clamp(dot(n,u_sunD)*.55+.45,0.0,1.0),1.5);\n"
   "  float sh=1.0;if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,shd(sc),ed);}\n"
   "  float lt=ndl*sh;float tb=smoothstep(.12,.2,lt)*.55+smoothstep(.5,.58,lt)*.45;\n"   // cartoon: light comes in flat painted bands (shade, half-tone, lit)
-  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.22*vec3(.94,.97,1.08)+u_sunC*tb*.92;\n"
+  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.34*vec3(.95,.97,1.1)+u_sunC*tb*.95;\n"
   "  l+=u_hemiS*.2*max(dot(n,-u_camF),0.0);\n"                                  // soft fill from the camera side so shaded walls stay readable
   "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
   "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
@@ -77,7 +77,7 @@ static const char* WFS =
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
-  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.15),0.0);\n"
+  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.38),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
   " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
@@ -141,6 +141,7 @@ static const char* FFS =
   " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));\n"
   " c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
   " c=mix(c,c*c*(3.0-2.0*c),u_g.x);\n"
+  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,1.22)*1.05+vec3(.025,.02,.0),0.0,1.0);c=mix(c,sqrt(c),.12);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
   " l=dot(c,vec3(.299,.587,.114));\n"
   " c*=mix(vec3(1.0),u_shT*1.9,.36*(1.0-smoothstep(0.0,.55,l)));\n"
   " c*=mix(vec3(1.0),u_hiT*1.55,.30*smoothstep(.35,1.0,l));\n"
