@@ -15,7 +15,7 @@ import numpy as np
 from PIL import Image
 
 NAMES = ['blue', 'green', 'orange', 'red', 'purple']
-MAXE = 0.05            # longest edge kept (model units, the model is ~1 unit across)
+MAXE = 0.032           # longest edge kept (model units, the model is ~1 unit across)
 MAXV = 60000
 
 CT = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125: np.uint32, 5126: np.float32}
@@ -49,7 +49,7 @@ def load_model(path):
     pos = accessor(j, bo, p['attributes']['POSITION']); nor = accessor(j, bo, p['attributes']['NORMAL']); uv = accessor(j, bo, p['attributes']['TEXCOORD_0'])
     idx = accessor(j, bo, p['indices']).astype(np.int64).ravel()
     bv = j['bufferViews'][j['images'][0]['bufferView']]; img = Image.open(io.BytesIO(bo[bv.get('byteOffset', 0):bv.get('byteOffset', 0) + bv['byteLength']])).convert('RGB')
-    img = img.resize((1024, 1024), Image.BOX)
+    img = img.resize((2048, 2048), Image.BOX) if img.size[0] > 2048 else img
     return pos, nor, uv, idx.reshape(-1, 3), np.asarray(img).astype(np.float32) / 255
 
 def sample(tex, uv):

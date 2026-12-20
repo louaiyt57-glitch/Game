@@ -74,6 +74,7 @@ static float terrainH(float x, float z) {
   }
   if (P.style != TS_CANYON) h += P.mtnA * mask * (1.f - ld) * (.1f + .9f * rg);
   h -= ld * P.lakeDepth;
+  { float b = tfbm(x * .021f + 13.f, z * .021f - 7.f, 3, P.seed + 909) - .5f, r2 = tnoise(x * .07f, z * .07f, P.seed + 919) - .5f; h += (b * 9.f + r2 * 2.2f) * (.35f + .65f * mask) * (1.f - ld); }   // fine bumps, knolls and gullies
   float spawnH = P.style == TS_ISLES ? 6.f : P.baseH + 2.f;
   h = lerpf(spawnH, h, flat);
   return std::max(h, P.wl - 34.f);
@@ -108,7 +109,7 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
 
 // ---------- clipmap: 6 nested 64x64 grids (8 .. 256 units per cell; the two outer ones are the far mountains out to ~8 km) that follow the camera on world-aligned snaps
 struct TLevel { GLuint vbo = 0, ibo = 0, iboW = 0; int nIdx = 0, nIdxW = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; std::vector<uint8_t> wet; };   // wet: cells that touch the water (the water pass only draws those)
-static const int T_N = 64, T_LV = 6; static const float T_SP0 = 8.f;
+static const int T_N = 96, T_LV = 6; static const float T_SP0 = 6.f;   // finer grid: 6 m cells near you
 static TLevel tlv[T_LV]; static Mesh waterMesh; static bool terrBuilt = false;
 static inline float tSp(int L) { return T_SP0 * (float)(1 << L); }
 static inline float tSnap(int L) { return tSp(L) * 4.f; }
