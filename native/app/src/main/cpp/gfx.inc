@@ -52,10 +52,10 @@ static const char* WFS =
   "  float s1=vn(v_pos.xz*.33+vec2(u_time*.3,-u_time*.18)),s2=vn(v_pos.xz*1.15-vec2(u_time*.5,u_time*.3));\n"
   "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
-  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.72+.56*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
+  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.78+.44*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
   "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"      // fine grain, hairline cracks on flat ground only, and a micro bump that catches the sun
-  "  alb*=1.0-cdf*(.12*(1.0-f2)+.1*(1.0-f3)+.1*crk*fl);\n"
-  "  gn=vec3((f2-.5)*.5+(f3-.5)*.3,0.0,(vn(gp*1.9+41.0)-.5)*.5+(vn(gp*6.3+13.0)-.5)*.3)*cdf*(.35+.65*fl);}\n"
+  "  alb*=1.0-cdf*(.05*(1.0-f2)+.04*(1.0-f3)+.06*crk*fl);\n"
+  "  }\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
   "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;n=normalize(n+gn*.45);\n"
@@ -63,20 +63,21 @@ static const char* WFS =
   "  if(wat>.5){vec2 w=v_pos.xz;vec2 g=vec2(sin(w.x*.21+u_time*1.1)+sin(w.y*.17-u_time*.9)+sin((w.x+w.y)*.09+u_time*.6),cos(w.y*.23+u_time*1.3)+cos(w.x*.13+u_time*.7)+cos((w.x-w.y)*.11-u_time*.5));n=normalize(n+vec3(g.x,0.0,g.y)*.05);}\n"
   "  float ndl=max(dot(n,u_sunD),0.0);if(fol>.5)ndl=pow(clamp(dot(n,u_sunD)*.55+.45,0.0,1.0),1.5);\n"
   "  float sh=1.0;if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,shd(sc),ed);}\n"
-  "  vec3 l=mix(u_hemiG,u_hemiS,n.y*.5+.5)+u_sunC*ndl*sh+u_hemiS*(1.0-sh)*ndl*.16;\n"
+  "  float lt=ndl*sh;float tb=smoothstep(.12,.2,lt)*.55+smoothstep(.5,.58,lt)*.45;\n"   // cartoon: light comes in flat painted bands (shade, half-tone, lit)
+  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.22*vec3(.94,.97,1.08)+u_sunC*tb*.92;\n"
   "  l+=u_hemiS*.2*max(dot(n,-u_camF),0.0);\n"                                  // soft fill from the camera side so shaded walls stay readable
   "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
   "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
   "  float ao=mix(1.0,mix(.55,1.0,smoothstep(0.0,26.0,v_pos.y)),1.0-abs(n.y));ao=mix(ao,1.0,fol);\n"   // fake ambient occlusion: wall bases sit in the dark
   "  col=alb*l*ao+u_emis*(1.0-fm*.75*lava);\n"
   "  if(fol>.5){float bk=pow(max(dot(vd,u_sunD),0.0),3.0)*(1.0-ndl*.55);col+=alb*u_sunC*bk*.6;}\n"
-  "  vec3 hh=normalize(u_sunD-vd);float sp=pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat))*step(.001,ndl)*(1.0-fol)*sh;col+=u_sunC*sp*mix(.09,1.1,wat);\n"
-  "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*mix(.12,.5,wat);\n"
-  "  if(met>.5){col*=.84;vec3 rf=reflect(vd,n);float up=smoothstep(-.25,.55,rf.y);vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=pow(max(dot(rf,u_sunD),0.0),40.0);\n"
-  "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.6+.2)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
+  "  vec3 hh=normalize(u_sunD-vd);float sp=smoothstep(.55,.62,pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat)))*step(.001,ndl)*(1.0-fol)*(1.0-gnd)*sh;col+=u_sunC*sp*mix(.35,1.0,wat);\n"
+  "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*.5*wat+u_sunC*smoothstep(.6,.66,1.0-max(dot(n,-vd),0.0))*.16*(1.0-gnd)*(1.0-wat)*(1.0-fol);\n"
+  "  if(met>.5){col*=.84;vec3 rf=reflect(vd,n);float up=smoothstep(.0,.08,rf.y)*.7+.15;vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=smoothstep(.75,.8,pow(max(dot(rf,u_sunD),0.0),40.0));\n"
+  "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
-  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat),0.0);\n"
+  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.15),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
   " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
@@ -128,7 +129,7 @@ static const char* FFS =
   " vec3 b=a*.5+.25*(texture2D(u_tex,uv+dir*-.5).rgb+texture2D(u_tex,uv+dir*.5).rgb);float lb=dot(b,K);return (lb<lmin||lb>lmax)?a:b;}\n"
   "void main(){\n"
   " vec2 uv=v_uv;vec2 ca=(uv-.5)*.0025;\n"
-  " vec3 c=fx(uv);c.r=mix(c.r,texture2D(u_tex,uv+ca).r,.6);c.b=mix(c.b,texture2D(u_tex,uv-ca).b,.6);\n"
+  " vec3 c=fx(uv);\n"
   " if(u_g.z>.001){vec2 t=u_texel*u_vg.z;\n"
   "  vec3 b=bp(texture2D(u_tex,uv+t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(0.0,4.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(0.0,4.0)).rgb);\n"
   "  b+=.7*(bp(texture2D(u_tex,uv+t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(10.0,-10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,-10.0)).rgb));\n"
@@ -146,6 +147,13 @@ static const char* FFS =
   " if(u_sun.w>.001){vec3 sc=texture2D(u_tex,u_sun.xy).rgb+texture2D(u_tex,u_sun.xy+vec2(.012,0.0)).rgb+texture2D(u_tex,u_sun.xy-vec2(.012,0.0)).rgb;float vis=smoothstep(.9,2.5,sc.r+sc.g+sc.b);\n"
   "  vec2 d=(uv-u_sun.xy)*vec2(u_vg.y,1.0);float dd=length(d);\n"
   "  c+=u_sunCol*(exp(-dd*6.5)*.11+exp(-dd*30.0)*.26+exp(-abs(d.y)*70.0)*exp(-abs(d.x)*3.5)*.10)*u_sun.w*vis;}\n"
+  " {const vec3 K=vec3(.299,.587,.114);vec2 t=u_texel;\n"   // ink: edges in the picture are drawn as dark pen lines
+  "  float a=dot(texture2D(u_tex,uv+t*vec2(-1.0,-1.0)).rgb,K),b=dot(texture2D(u_tex,uv+t*vec2(0.0,-1.0)).rgb,K),d=dot(texture2D(u_tex,uv+t*vec2(1.0,-1.0)).rgb,K);\n"
+  "  float e=dot(texture2D(u_tex,uv+t*vec2(-1.0,0.0)).rgb,K),f=dot(texture2D(u_tex,uv+t*vec2(1.0,0.0)).rgb,K);\n"
+  "  float g=dot(texture2D(u_tex,uv+t*vec2(-1.0,1.0)).rgb,K),h=dot(texture2D(u_tex,uv+t*vec2(0.0,1.0)).rgb,K),k=dot(texture2D(u_tex,uv+t*vec2(1.0,1.0)).rgb,K);\n"
+  "  float gx=(d+2.0*f+k)-(a+2.0*e+g),gy=(g+2.0*h+k)-(a+2.0*b+d);float ed=sqrt(gx*gx+gy*gy);\n"
+  "  float ink=smoothstep(.2,.4,ed);c=mix(c,c*vec3(.16,.13,.18),ink*.88);}\n"
+  " {vec2 pp=floor(uv/u_texel);float pn=fract(sin(dot(pp,vec2(12.9898,78.233)))*43758.5453);float fb=fract(sin(dot(floor(pp*vec2(.13,.5)),vec2(39.3,11.1)))*9631.7);c*=.965+.035*pn+.02*fb;}\n"   // paper grain
   " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"
   " gl_FragColor=vec4(min(c,vec3(1.0)),1.0);}\n";
 struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con = .15f, vib = 1.1f, bloom = .6f, expo = 1.f, vig = .3f, thr = .7f; V3 sunCol = V3(1, .9f, .7f); float sunI = 0, sunX = .5f, sunY = .5f; };
