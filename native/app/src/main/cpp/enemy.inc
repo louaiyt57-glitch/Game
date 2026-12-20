@@ -460,9 +460,9 @@ static void drawShots(V3 right, V3 up) {
   glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12); glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
   glBindTexture(GL_TEXTURE_2D, tWhite);
   if (!body.empty()) { glBufferData(GL_ARRAY_BUFFER, body.size() * sizeof(PVert), body.data(), GL_STREAM_DRAW); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12); glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); glDrawArrays(GL_TRIANGLES, 0, (int)body.size()); drawCalls++; }
+    sceneBlend(false); glDrawArrays(GL_TRIANGLES, 0, (int)body.size()); drawCalls++; }
   if (!add.empty()) { glBufferData(GL_ARRAY_BUFFER, add.size() * sizeof(PVert), add.data(), GL_STREAM_DRAW); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12); glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE); glDrawArrays(GL_TRIANGLES, 0, (int)add.size()); drawCalls++; }
+    sceneBlend(true); glDrawArrays(GL_TRIANGLES, 0, (int)add.size()); drawCalls++; }
 }
 static void drawEnemyMissiles() {
   if (emsls.empty()) return;

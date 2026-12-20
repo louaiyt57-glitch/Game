@@ -109,6 +109,7 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
 // ---------- clipmap: 6 nested 64x64 grids (8 .. 256 units per cell; the two outer ones are the far mountains out to ~8 km) that follow the camera on world-aligned snaps
 struct TLevel { GLuint vbo = 0, ibo = 0, iboW = 0; int nIdx = 0, nIdxW = 0; float cx = 1e9f, cz = 1e9f; bool idxDirty = true; std::vector<uint8_t> wet; };   // wet: cells that touch the water (the water pass only draws those)
 static const int T_N = 64, T_LV = 6; static const float T_SP0 = 8.f;
+static const int T_H0 = T_N / 4 - 3, T_HW = T_N / 2 + 7;   // vertex window that holds every possible edge of the hole cut for the finer level
 static TLevel tlv[T_LV]; static Mesh waterMesh; static bool terrBuilt = false;
 static inline float tSp(int L) { return T_SP0 * (float)(1 << L); }
 static inline float tSnap(int L) { return tSp(L) * 4.f; }
@@ -120,7 +121,7 @@ static void terrainBuildVerts(int L, float cx, float cz) {
   const int N = T_N, M = N + 3; const float sp = tSp(L); H.resize(M * M);
   float x0 = cx - N / 2 * sp, z0 = cz - N / 2 * sp;
   for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) H[j * M + i] = terrainH(x0 + (i - 1) * sp, z0 + (j - 1) * sp);
-  const int stride = N + 1; V.assign(stride * stride + 4 * N, Vert());
+  const int stride = N + 1; V.assign(stride * stride + 4 * N + T_HW * T_HW, Vert());
   { std::vector<uint8_t>& W = tlv[L].wet; W.assign(N * N, 0); const float lim = gTP.wl + .3f;
     for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float a = H[(j + 1) * M + i + 1], b = H[(j + 1) * M + i + 2], c = H[(j + 2) * M + i + 1], d = H[(j + 2) * M + i + 2]; W[j * N + i] = (std::min(std::min(a, b), std::min(c, d)) < lim) ? 1 : 0; } }
   for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) {
@@ -135,6 +136,7 @@ static void terrainBuildVerts(int L, float cx, float cz) {
   for (int j = 0; j < N; j++) sk(j * stride + N);
   for (int i = N; i > 0; i--) sk(N * stride + i);
   for (int j = N; j > 0; j--) sk(j * stride + 0);
+  for (int j = 0; j < T_HW; j++) for (int i = 0; i < T_HW; i++) sk((j + T_H0) * stride + i + T_H0);   // dropped copies around the hole the finer level fills (inner skirts)
   TLevel& T = tlv[L]; if (!T.vbo) glGenBuffers(1, &T.vbo);
   glBindBuffer(GL_ARRAY_BUFFER, T.vbo); glBufferData(GL_ARRAY_BUFFER, V.size() * sizeof(Vert), V.data(), GL_STREAM_DRAW);
   T.cx = cx; T.cz = cz; T.idxDirty = true; if (L + 1 < T_LV) tlv[L + 1].idxDirty = true;
@@ -144,8 +146,16 @@ static void terrainBuildIdx(int L) {
   const int N = T_N, stride = N + 1; const float sp = tSp(L); TLevel& T = tlv[L];
   float x0 = T.cx - N / 2 * sp, z0 = T.cz - N / 2 * sp;
   bool hole = L > 0 && tlv[L - 1].vbo; float hh = N / 2 * tSp(L - (L > 0 ? 1 : 0)) - 1.f, fx = hole ? tlv[L - 1].cx : 0, fz = hole ? tlv[L - 1].cz : 0;
+  auto inHole = [&](int i, int j) { if (!hole || i < 0 || j < 0 || i >= N || j >= N) return false; float mx = x0 + (i + .5f) * sp - fx, mz = z0 + (j + .5f) * sp - fz; return std::fabs(mx) < hh && std::fabs(mz) < hh; };
+  const int db = stride * stride + 4 * N;
+  auto dv = [&](int i, int j) { i -= T_H0; j -= T_H0; return (i < 0 || j < 0 || i >= T_HW || j >= T_HW) ? -1 : db + j * T_HW + i; };
+  auto wall = [&](int i0, int j0, int i1, int j1) {   // a skirt hanging from this level's edge of the hole: where this level sits higher than the finer one, it closes the gap you would see the sky through
+    int d0 = dv(i0, j0), d1 = dv(i1, j1); if (d0 < 0 || d1 < 0) return;
+    unsigned short a = (unsigned short)(j0 * stride + i0), b = (unsigned short)(j1 * stride + i1);
+    I.push_back(a); I.push_back((unsigned short)d0); I.push_back(b); I.push_back(b); I.push_back((unsigned short)d0); I.push_back((unsigned short)d1); };
   for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) {
-    if (hole) { float mx = x0 + (i + .5f) * sp - fx, mz = z0 + (j + .5f) * sp - fz; if (std::fabs(mx) < hh && std::fabs(mz) < hh) continue; }
+    if (inHole(i, j)) continue;
+    if (hole) { if (inHole(i - 1, j)) wall(i, j, i, j + 1); if (inHole(i + 1, j)) wall(i + 1, j, i + 1, j + 1); if (inHole(i, j - 1)) wall(i, j, i + 1, j); if (inHole(i, j + 1)) wall(i, j + 1, i + 1, j + 1); }
     unsigned short a = (unsigned short)(j * stride + i), b = a + 1, c = (unsigned short)(a + stride), d = c + 1;
     I.push_back(a); I.push_back(c); I.push_back(b); I.push_back(b); I.push_back(c); I.push_back(d);
     if (j < (int)(T.wet.size() / N) && T.wet[j * N + i]) { IW.push_back(a); IW.push_back(c); IW.push_back(b); IW.push_back(b); IW.push_back(c); IW.push_back(d); }
