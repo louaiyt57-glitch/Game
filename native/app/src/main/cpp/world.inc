@@ -37,11 +37,20 @@ enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE };   // campaign mission kinds (
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1; };
 struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int cp = 1, stage = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
+  int up[4] = {0, 0, 0, 0}; int elec = 0;   // shared upgrades: engine speed, boost, cannon damage, fire rate (0..5); electric cannon owned
   int equip[CT_N]; std::vector<uint8_t> own; Save() { for (int i = 0; i < CT_N; i++) equip[i] = -1; } };
 static bool lkDirty = true;
+static const int UP_MAX = 5, ELEC_COST = 3000;
+static int upCost(int i);
+static float upSpeedK(); static float upBoostK(); static float upDmgK(); static float upRateK();
 static Save SAVE; static std::string savePath;
 static void ensureOwn() { partsInit(); if (SAVE.own.size() != PARTS.size()) SAVE.own.resize(PARTS.size(), 0); }
 static bool partOwned(int id) { ensureOwn(); return id >= 0 && id < (int)PARTS.size() && SAVE.own[id]; }
+static int upCost(int i) { int L = SAVE.up[i]; return 250 * (L + 1) * (L + 2) / 2; }   // 250, 750, 1500, 2500, 3750
+static float upSpeedK() { return 1.f + .05f * SAVE.up[0]; }   // cruise speed
+static float upBoostK() { return 1.f + .06f * SAVE.up[1]; }   // afterburner speed (and it burns less fuel)
+static float upDmgK() { return 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
+static float upRateK() { return 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
 static void saveGame() {
   lkDirty = true;
   if (savePath.empty()) return;
@@ -49,6 +58,7 @@ static void saveGame() {
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\n", s.shadow, s.radar, s.music);
+  std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
   ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
   std::fclose(f);
@@ -65,6 +75,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "diff")) std::fscanf(f, "%d", &SAVE.diff);
     else if (!std::strcmp(k, "best")) std::fscanf(f, "%d %d %d", &SAVE.best[0], &SAVE.best[1], &SAVE.best[2]);
     else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &SAVE.cp, &SAVE.stage);
+    else if (!std::strcmp(k, "upg")) { std::fscanf(f, "%d %d %d %d %d", &SAVE.up[0], &SAVE.up[1], &SAVE.up[2], &SAVE.up[3], &SAVE.elec); for (int& u : SAVE.up) u = std::max(0, std::min(5, u)); }
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }

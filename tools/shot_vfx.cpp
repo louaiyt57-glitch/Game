@@ -76,5 +76,17 @@ int main(int argc, char** argv) {
   clearPowerUps();
   // 5) afterburner
   hold(60); btnBoost = true; S.energy = 1.f; hold(14); snprintf(nm, 256, "%s/boost_0.ppm", out); save(nm); btnBoost = false;
+  // 8) electric cannon: charge, release into a group of three
+  SAVE.elec = 1; hold(10); enemies.clear(); for (int i = 0; i < 3; i++) { Enemy e; e.type = EN_DRONE; e.R = 4; e.hp = 40; enemies.push_back(e); }
+  auto place3 = [&]() { for (int i = 0; i < 3; i++) { Enemy& e = enemies[i]; e.p = shipPos + fwdV * (90.f + i * 30.f) + rgtV * ((i - 1) * 35.f) + V3(0, 4, 0); e.fwd = fwdV * -1.f; e.rgt = rgtV * -1.f; e.up = V3(0, 1, 0); e.v = V3(); } };
+  btnZap = true; for (int f = 0; f < 34; f++) { place3(); aim(p, V3(0, -.05f, -1), 40); gameFrame(1 / 30.f); } snprintf(nm, 256, "%s/zap_0.ppm", out); save(nm);
+  { float hp0 = 0; for (auto& e : enemies) hp0 += e.hp; btnZap = false; place3(); aim(p, V3(0, -.05f, -1), 40); gameFrame(1 / 30.f); snprintf(nm, 256, "%s/zap_1.ppm", out); save(nm);
+    float hp1 = 0; int hits = 0; for (auto& e : enemies) { hp1 += e.alive ? e.hp : 0; } hits = (int)bolts.size(); printf("zap: bolts %d hp %.1f -> %.1f\n", hits, hp0, hp1); if (hits < 2 || hp1 >= hp0) { printf("zap did not chain/damage\n"); fails++; } }
+  for (int f = 0; f < 3; f++) { place3(); aim(p, V3(0, -.05f, -1), 40); gameFrame(1 / 30.f); } snprintf(nm, 256, "%s/zap_2.ppm", out); save(nm); enemies.clear();
+  // 8b) results panel after a cleared stage
+  stageStatsReset(); stShots = 60; stHits = 25; stTime = 94; S.clearT = .02f; hold(2); if (!resultsOpen) { printf("results did not open\n"); fails++; }
+  snprintf(nm, 256, "%s/results.ppm", out); save(nm); { int lv = S.level; resultsNext(); hold(2); if (S.level != lv + 1 || resultsOpen) { printf("next stage failed\n"); fails++; } }
+  // 9) upgrades screen
+  SAVE.coins = 4200; SAVE.up[0] = 2; SAVE.up[2] = 5; S.state = 0; upgOpen = true; gameFrame(1 / 30.f); snprintf(nm, 256, "%s/upg.ppm", out); save(nm); upgOpen = false; gameFrame(1 / 30.f); snprintf(nm, 256, "%s/menu.ppm", out); save(nm);
   printf("FAILS %d\n", fails); return fails ? 1 : 0;
 }

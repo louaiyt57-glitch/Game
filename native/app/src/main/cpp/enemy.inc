@@ -100,7 +100,7 @@ static bool missileAssist(V3 p, V3 d, V3& want) {
   return found;
 }
 static void gunHitTank(Target* t, V3 p) {
-  t->armor -= .1f; sparkBurst(p, frand() - .5f, 1, frand() - .5f, 3);
+  t->armor -= .1f * upDmgK(); sparkBurst(p, frand() - .5f, 1, frand() - .5f, 3);
   if (t->armor <= 0) destroyTarget(t);
 }
 
@@ -151,7 +151,7 @@ static void updateWaves(float dt) {
 }
 static void resetCombat() {
   clearPowerUps();
-  enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
+  enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); bolts.clear(); zapCharge = 0; zapCd = 0; btnZap = false; zapId = -1; waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
 }
 
 // ---------- jets
@@ -274,11 +274,11 @@ static void updateGun(float dt) {
   if (btnGun && !gunHot) {
     gunCd -= dt; int guard = 0;
     while (gunCd <= 0 && guard++ < 4) {
-      gunCd += 1.f / 17.f; gunHeat += .034f;
+      gunCd += 1.f / (17.f * upRateK()); gunHeat += .034f;
       V3 o = shipPos + rgtV * ((gunSide ? -1.f : 1.f) * 1.9f * shipK()) + fwdV * (5.f * shipK()) - upV * .25f; gunSide ^= 1;
       V3 d = fwdV; if (lockOn) { V3 tp = lockPos + lockVel * (o.dist(lockPos) / PB_SPD); d = (tp - o).norm(); }
       d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .006f).norm();
-      shots.push_back({o, d * PB_SPD + vel * .3f, 1.3f, 1.2f, 0});
+      shots.push_back({o, d * PB_SPD + vel * .3f, 1.3f, 1.2f, 0}); stShots++;
       if (tripleT > 0) for (int k = -1; k <= 1; k += 2) { V3 dk = (d + rgtV * (k * .07f)).norm(); shots.push_back({o, dk * PB_SPD + vel * .3f, 1.3f, 1.2f, 0}); }   // triple gun power-up
       if ((gunSnd++ % 3) == 0) sGun();
       addFlare(o + d * 1.4f, 2.6f + frand() * 1.2f, 0xfff0b0, .055f, vel);
@@ -295,10 +295,10 @@ static void updateShots(float dt) {
     if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { impactFx(s.p, s.kind); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
-      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); hitMarkT = .14f; hitMarkP = s.p; dead = true; break; }
+      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, upDmgK(), s.p); stHits++; hitMarkT = .14f; hitMarkP = s.p; dead = true; break; }
       if (!dead) for (EMsl& m : emsls) if (m.life > 0 && segSphere(p0, s.p, m.p, 3.2f)) { m.life = 0; explode(m.p, 1.3f); dead = true; break; }
-      if (!dead) for (Target* t : targets) if (t->alive && t->tank && t->visible && segSphere(p0, s.p, t->center + V3(0, 1.8f, 0), 5.8f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); gunHitTank(t, s.p); dead = true; break; }
-      if (!dead && bossHitSeg(p0, s.p, s.r, 1.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }
+      if (!dead) for (Target* t : targets) if (t->alive && t->tank && t->visible && segSphere(p0, s.p, t->center + V3(0, 1.8f, 0), 5.8f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); gunHitTank(t, s.p); stHits++; dead = true; break; }
+      if (!dead && bossHitSeg(p0, s.p, s.r, s.kind == 0 ? upDmgK() : 1.f)) { if (s.kind == 0) stHits++; addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }
       if (!dead) for (Shot& o : shots) if (o.kind == 3 && o.life > 0 && segSphere(p0, s.p, o.p, o.r + 1.f)) { o.life = 0; addFlare(o.p, 6.f, o.col, .09f); sparkBurst(o.p, 0, 1, 0, 4); dead = true; break; }
     } else if (!dead && s.kind != 0 && ally.on && ally.alive && segSphere(p0, s.p, ally.p, ally.R + s.r)) {
       addFlare(s.p, s.kind == 2 ? 9.f : 4.4f, s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); allyDamage(s.kind == 2 ? 1.f : .25f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 4); dead = true;
@@ -334,6 +334,7 @@ static void updateEMsls(float dt) {
 #include "boss.inc"
 #include "bossai.inc"
 #include "powerup.inc"
+#include "zap.inc"
 static void updateCombat(float dt) {
   if (S.state != 1 || S.pause) return;
   updateGun(dt);
@@ -344,7 +345,9 @@ static void updateCombat(float dt) {
     if (S.state != 1) return;
   }
   updateEyes(dt); updatePowerUps(dt);
-  updateBoss(dt); if (S.state != 1) return;
+  if (S.state == 1 && !S.pause && S.clearT <= 0) stTime += dt;
+  updateClouds(dt);
+  beams.clear(); updateBoss(dt); updateZap(dt); pushBolts(); if (S.state != 1) return;
   updateShots(dt); if (S.state != 1) return;
   updateEMsls(dt); if (S.state != 1) return;
   { size_t w = 0; for (size_t i = 0; i < flares.size(); i++) { Flare f = flares[i]; f.life -= dt; if (f.life <= 0) continue; f.p += f.v * dt; flares[w++] = f; } flares.resize(w); }

@@ -88,6 +88,7 @@ static bool targetExists(Target* t) { return std::find(targets.begin(), targets.
 static float expLightI = 0;
 static V3 expLightPos;
 static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());
+static void openResults(); static void stageStatsReset();   // stage results (further down)
    // (defined with the enemies)
 static void explode(V3 pos, float size) {
   const float q = Q(), sz = size, sq = std::sqrt(sz);
@@ -446,7 +447,7 @@ static void flyAttitude(float dt, float vSp, const Rocket& R, float sens) {
 static void nextLevel();
 static void updatePlay(float dt) {
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
-  const float vSp = R.speed * PL_SPD, vBo = R.boost * PL_SPD;
+  const float vSp = R.speed * PL_SPD * upSpeedK(), vBo = R.boost * PL_SPD * upBoostK() * upSpeedK();
   fireCd = std::max(0.f, fireCd - dt); if (ms.on) updateMissile(dt);
   for (int i = 0; i < 2; i++) mountAnim[i] = std::min(1.f, mountAnim[i] + dt * 1.6f);
   if (reloadT > 0 && !ms.on) { reloadT -= dt; if (reloadT <= 0) { mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 0; reloadT = 0; toast("Missiles ready", "2 on the wings", 1.2f); sWhoosh(); } }
@@ -472,8 +473,8 @@ static void updatePlay(float dt) {
     { V3 aw; if (noseAssist(aw)) { float k2 = std::min(1.f, dt * 2.f) * .5f; S.yaw += angDiff(std::atan2(-aw.x, -aw.z) - S.yaw) * k2; S.pitch += (std::asin(clampf(aw.y, -.99f, .99f)) - S.pitch) * k2; } }
   }
   bool wantB = btnBoost && !ms.on && S.energy > .04f && !warping; S.boostOn = wantB;
-  S.energy = clampf(S.energy + (wantB ? -R.use : R.regen) * dt, 0, 1);
-  if (warping) { S.warpT -= dt; S.speed += (230 - S.speed) * std::min(1.f, dt * 6); } else if (ci != 4) S.speed += ((wantB ? vBo : vSp) - S.speed) * std::min(1.f, dt * (wantB ? 3.5f : 1.8f));
+  S.energy = clampf(S.energy + (wantB ? -R.use * (1.f - .07f * SAVE.up[1]) : R.regen) * dt, 0, 1);
+  if (warping) { S.warpT -= dt; S.speed += (230 - S.speed) * std::min(1.f, dt * 6); } else if (ci != 4) { S.speed += ((wantB ? vBo : vSp) - S.speed) * std::min(1.f, dt * (wantB ? 2.4f : .9f)) - 26.f * fwdV.y * dt; S.speed = clampf(S.speed, .45f * vSp, 1.6f * vBo); }   // climbing bleeds speed, diving builds it
   S.dodgeCd = std::max(0.f, S.dodgeCd - dt); S.invuln = std::max(0.f, S.invuln - dt); S.comboT = std::max(0.f, S.comboT - dt); S.spCd = std::max(0.f, S.spCd - dt);
   float spin = 0; if (S.dodgeT > 0) { S.dodgeT = std::max(0.f, S.dodgeT - dt); float q = S.dodgeT / .38f; spin = -S.dodgeDir * (1 - q) * PI_ * 2; }
   V3& p = shipPos; S.warn = false;
@@ -534,7 +535,7 @@ static void updatePlay(float dt) {
     if (warping) for (int i = 0; i < 6; i++) { V3 t2 = p + fwdV * (10 + frand() * 40); t2.x += (frand() - .5f) * 14; t2.y += (frand() - .5f) * 10; t2.z += (frand() - .5f) * 14; PEmit w; w.life = .22f; w.s0 = .6f; w.s1 = .2f; w.c0 = 0xffffff; w.c1 = 0x2aa8ff; w.a = .9f; pFire.emit(t2, -fwdV.x * 170, -fwdV.y * 170, -fwdV.z * 170, w); }
   }
   if (!ms.on) { env.pl1 = tp; env.pi1 = bst ? 1.6f : .6f; }
-  if (S.clearT > 0) { S.clearT -= dt; if (S.clearT <= 0) nextLevel(); }
+  if (S.clearT > 0) { S.clearT -= dt; if (S.clearT <= 0) { if (S.mode == MD_CAMPAIGN) openResults(); else nextLevel(); } }
 }
 
 // ---------- targets
@@ -651,17 +652,29 @@ static void startRun() {
   S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
   perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear();
   applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
-  S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0;
+  S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0; resultsOpen = false; stageStatsReset();
   if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
   else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.8f); }
 }
+// ---------- results after each campaign stage: 1 star for clearing, +1 for 30% accuracy, +1 for losing at most one hull point
+static int stAccuracy() { return stShots > 0 ? (int)std::lround(100.f * std::min(1.f, stHits / (float)stShots)) : 100; }
+static void openResults() {
+  int lost = std::max(0, stHull0 - S.hull); stStars = 1 + (stAccuracy() >= 30 ? 1 : 0) + (lost <= 1 ? 1 : 0);
+  stBonus = stStars * (40 + 12 * S.level); SAVE.coins += stBonus; S.runCoins += stBonus; saveGame();
+  resultsOpen = true; S.pause = true; btnGun = false; btnBoost = false; btnZap = false; if (stStars == 3) sWin(); else sPing();
+}
+static void nextLevel();
+static void resultsNext() { resultsOpen = false; S.pause = false; nextLevel(); }
+static void stageStatsReset() { stShots = stHits = 0; stTime = 0; stHull0 = S.hull; stCoins0 = S.runCoins; }
 static void nextLevel() {
   S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f); missionInit();
+  stageStatsReset();
   if (gMission == MS_STRIKE) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - hull +1", 2.8f); }
 }
 static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); ally = Ally(); gMission = MS_STRIKE; }
 static void ensurePreview() { if (infActive) previewLevel(); }
 
+#include "clouds.inc"
 // ---------- scene rendering
 static const Mat* tankMat() { static Mat m; m.vc = true; return &m; }
 // ---------- sun shadow map: one orthographic map along the sun direction, centred ahead of the camera. Terrain, trees, outposts, tanks and aircraft all cast
@@ -780,7 +793,7 @@ static void renderScene() {
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
   }
-  drawWater(camPos);
+  drawWater(camPos); drawClouds();
   drawEnemies(); drawEnemyMissiles();
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {

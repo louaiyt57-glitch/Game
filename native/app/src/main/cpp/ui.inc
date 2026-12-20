@@ -6,6 +6,7 @@ static const uint32_t C_INK = 0x0a0b0d, C_CONC = 0x2a2d31, C_SLAB = 0x4b5056, C_
 static int boostId = -1, leverId = -1; static bool settingsFromPlay = false; static float touchFlash = 0;
 
 static void inkText(const char* s, float x, float y, float px, uint32_t col);
+static float stickCX() { return 17.f * U; } static float stickCY() { return SH - 16.f * U; }
 static void rRect(float x, float y, float w, float h, float rad, uint32_t c) {   // rounded rectangle from quads and corner fans
   rad = std::max(0.f, std::min(rad, std::min(w, h) * .5f)); if (w <= 0 || h <= 0) return;
   fillRect(x + rad, y, w - 2 * rad, h, c); fillRect(x, y + rad, rad, h - 2 * rad, c); fillRect(x + w - rad, y + rad, rad, h - 2 * rad, c);
@@ -44,6 +45,10 @@ static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U 
 static Rect rFire() { return {SW - 47 * U, SH - 38 * U, 17 * U, 17 * U}; }
 static Rect rSpecial() { return {SW - 25 * U, SH - 50 * U, 17 * U, 17 * U}; }
 static Rect rGun() { return {SW - 70 * U, SH - 18 * U, 18 * U, 18 * U}; }   // hold: auto-aimed cannon
+static Rect rZap() { return {SW - 70 * U, SH - 38 * U, 18 * U, 17 * U}; }   // hold to charge the electric cannon, release to fire
+static Rect rHangar2() { return {5 * U, 78 * U, 14 * U, 10 * U}; } static Rect rUpgB() { return {20.f * U, 78 * U, 14 * U, 10 * U}; } static Rect rSettingsB2() { return {35 * U, 78 * U, 14 * U, 10 * U}; }
+static Rect rUpRow(int i) { return {6 * U, 15 * U + i * 13.f * U, SW - 12 * U, 11 * U}; }
+static bool upgOpen = false;
 static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
 static Rect rLeverHit() { return {SW - 10 * U, 19 * U, 10 * U, 48 * U}; }
 static Rect rGear() { return {SW - 11 * U, 10.5f * U, 8 * U, 6.5f * U}; }
@@ -147,6 +152,7 @@ static void drawHud() {
   auto fillBtn = [&](Rect r, const char* lbl, float fill, uint32_t col, bool down) {
     chunkBox(r, C_INK, .6f, down ? C_AMBER : C_HUD, .85f); float hh = (r.h - 1.6f * U) * clampf(fill, 0, 1); fillRect(r.x + .8f * U, r.y + r.h - .8f * U - hh, r.w - 1.6f * U, hh, rgba(col, .6f));
     drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
+  if (SAVE.elec) fillBtn(rZap(), "ZAP", zapCd > 0 ? 1 - zapCd / .9f : (btnZap ? zapCharge : 1.f), 0x4ab4ff, zapCd > 0 || btnZap);
   fillBtn(rBoost(), ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
   { static char fb[16]; int am = ammoLeft(); if (ms.on) std::snprintf(fb, 16, "BOOM"); else if (am > 0) std::snprintf(fb, 16, "FIRE %d", am); else std::snprintf(fb, 16, "RELOAD");
     fillBtn(rFire(), fb, ms.on ? 1.f : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / (RELOAD_T * look().mRel), C_AMBER, ms.on || am == 0 || fireCd > 0); }
@@ -161,7 +167,9 @@ static void drawHud() {
     char vs[32]; std::snprintf(vs, 32, "VS %+d", (int)std::lround(vel.y)); drawText(vs, 4 * U, 19.5f * U, 2 * U, rgba(vel.y < -18 ? C_ROCKET : C_HAZE, 1));
   }
   // stick
-  if (stick.id >= 0) { float R2 = 9 * U; chunkBox({stick.ox - R2, stick.oy - R2, 2 * R2, 2 * R2}, C_INK, .25f, C_HUD, .35f, false); float kx = stick.ox + stick.x * R2, ky = stick.oy + stick.y * R2; chunkBox({kx - 3 * U, ky - 3 * U, 6 * U, 6 * U}, C_HUD, .8f, 0x000000, 1, false); }
+  { float R2 = 9 * U, cx = stickCX(), cy = stickCY(), on = stick.id >= 0 ? 1.f : .55f;   // fixed stick: always in the same place
+    rRect(cx - R2 - .5f * U, cy - R2 - .5f * U, 2 * R2 + U, 2 * R2 + U, R2 + .5f * U, rgba(0x1c1630, .45f * on)); rRect(cx - R2, cy - R2, 2 * R2, 2 * R2, R2, rgba(0x3f7fe0, .28f * on));
+    float kx = cx + stick.x * R2, ky = cy + stick.y * R2, kr = 3.4f * U; rRect(kx - kr - .4f * U, ky - kr - .4f * U, 2 * kr + .8f * U, 2 * kr + .8f * U, kr + .4f * U, rgba(0x1c1630, .9f * on)); rRect(kx - kr, ky - kr, 2 * kr, 2 * kr, kr, rgba(0xf4f0ff, .92f * on)); }
   drawRadar(); drawMissionHud();
   // target marker
   Target* best = nullptr; float bd = 1e9f; V3 bpos;
@@ -206,6 +214,7 @@ static void inkText(const char* s, float x, float y, float px, uint32_t col) {  
   drawText(s, x, y + o * .9f, px, rgba(0x1c1630, 1), 1, false); drawText(s, x, y, px, rgba(col, 1), 1, false);
 }
 static void drawFunHud() {
+  if (cloudIn > .02f) fillRect(0, 0, (float)SW, (float)SH, rgba(0xf4f6ff, .78f * cloudIn));   // inside a cloud
   if (hurtT > 0 || S.hull <= 1) {   // red edge: flashes on a hit, pulses while the hull is nearly gone
     float a = std::max(hurtT * .9f, S.hull <= 1 ? .22f + .14f * std::sin(S.t * 7.f) : 0.f), b = 5.f * U;
     for (int k = 0; k < 5; k++) { float t = k / 5.f, w = b * (1 - t), al = a * (1 - t) * .55f; uint32_t c = rgba(0xff2a3a, al);
@@ -273,7 +282,7 @@ static void drawMenu() {
   inkText("CARTOON SKY ACES", 27 * U, 5 * U, 2.2f * U, 0xffd23a);
   chunkBox({5 * U, 40 * U, 44 * U, 15 * U}, 0xf2a82a, .95f, C_AMBER, .9f);
   inkText((std::to_string(SAVE.coins) + " COINS").c_str(), 27 * U, 42.f * U, 3.2f * U, 0xffffff); drawText((std::string("PLANE  ") + cur().name).c_str(), 27 * U, 48.6f * U, 2.2f * U, rgba(0x4a2a00, 1), 1, false);
-  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar(), "HANGAR", 0x3f7fe0); drawBtn(rSettingsB(), "SETTINGS", 0x7a52d8);
+  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar2(), "HANGAR", 0x3f7fe0, false, 2.f * U); drawBtn(rUpgB(), "UPGRADE", 0x2fae6a, false, 2.f * U); drawBtn(rSettingsB2(), "SETTINGS", 0x7a52d8, false, 2.f * U);
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
   bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "STAGE " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
   const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const char* nm[4] = {M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()};
@@ -393,9 +402,57 @@ static void wsTouch(float x, float y) {
   }
   if (wsSel >= 0 && partOwned(wsSel) && inRect(rWsSell(), x, y)) { SAVE.coins += PARTS[wsSel].cost / 2; SAVE.own[wsSel] = 0; if (SAVE.equip[wsCat] == wsSel) SAVE.equip[wsCat] = -1; saveGame(); wsSel = -2; wsPreview(); }
 }
+// ---------- upgrades (shared by every plane): engine speed, afterburner, cannon damage, fire rate, and the electric cannon
+static const char* const UP_NAME[4] = {"ENGINE SPEED", "AFTERBURNER", "CANNON DAMAGE", "FIRE RATE"};
+static const char* const UP_DESC[4] = {"+5% cruise speed per level", "+6% boost speed, burns less fuel", "+15% damage per level (cannon and zap)", "+12% rounds per second per level"};
+static const uint32_t UP_COL[5] = {0x3f7fe0, 0xe0573f, 0xf2a82a, 0x7a52d8, 0x4ab4ff};
+static void drawUpgrades() {
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x2a1f5a, .82f));
+  inkText("UPGRADES", 6 * U + textW("UPGRADES", 5 * U) * .5f, 4 * U, 5 * U, 0xffffff);
+  { std::string c = std::to_string(SAVE.coins) + " COINS"; inkText(c.c_str(), SW * .5f + 8 * U, 5 * U, 3 * U, 0xffd23a); }
+  for (int i = 0; i < 5; i++) {
+    Rect r = rUpRow(i); chunkBox(r, UP_COL[i], .95f, C_HUD, .5f);
+    const char* nm = i < 4 ? UP_NAME[i] : "ELECTRIC CANNON"; const char* ds = i < 4 ? UP_DESC[i] : "hold ZAP to charge, release: a bolt that arcs to nearby enemies";
+    drawText(nm, r.x + 2.5f * U, r.y + 2 * U, 2.6f * U, rgba(0xffffff, 1)); drawText(ds, r.x + 2.5f * U, r.y + 6.4f * U, 1.6f * U, rgba(0xf4ecff, 1));
+    float bx = r.x + r.w - 20 * U; Rect b = {bx, r.y + 1.5f * U, 18 * U, r.h - 3 * U};
+    if (i < 4) { for (int k = 0; k < UP_MAX; k++) { float px = r.x + r.w * .55f + k * 3.6f * U; rRect(px, r.y + 3.5f * U, 2.8f * U, 4 * U, .8f * U, rgba(0x1c1630, .9f)); if (k < SAVE.up[i]) rRect(px + .4f * U, r.y + 3.9f * U, 2.f * U, 3.2f * U, .6f * U, rgba(0xffd23a, 1)); }
+      if (SAVE.up[i] >= UP_MAX) drawBtn(b, "MAX", 0x2fae6a, true, 2.2f * U); else { std::string c = std::to_string(upCost(i)); drawBtn(b, c.c_str(), SAVE.coins >= upCost(i) ? 0x2fae6a : 0x555060, SAVE.coins < upCost(i), 2.2f * U); } }
+    else { if (SAVE.elec) drawBtn(b, "OWNED", 0x2fae6a, true, 2.2f * U); else { std::string c = std::to_string(ELEC_COST); drawBtn(b, c.c_str(), SAVE.coins >= ELEC_COST ? 0x2fae6a : 0x555060, SAVE.coins < ELEC_COST, 2.2f * U); } }
+  }
+  drawBtn(rSetBack(), "BACK", C_ROCKET);
+}
+static void upgTap(float x, float y) {
+  if (inRect(rSetBack(), x, y)) { upgOpen = false; return; }
+  for (int i = 0; i < 5; i++) { Rect r = rUpRow(i); Rect b = {r.x + r.w - 20 * U, r.y + 1.5f * U, 18 * U, r.h - 3 * U}; if (!inRect(b, x, y)) continue;
+    if (i < 4) { if (SAVE.up[i] < UP_MAX && SAVE.coins >= upCost(i)) { SAVE.coins -= upCost(i); SAVE.up[i]++; sPing(); saveGame(); } }
+    else if (!SAVE.elec && SAVE.coins >= ELEC_COST) { SAVE.coins -= ELEC_COST; SAVE.elec = 1; sWin(); saveGame(); }
+    return; }
+}
+// ---------- stage results panel
+static Rect rResPanel() { return {SW * .5f - 40 * U, 10 * U, 80 * U, 80 * U}; }
+static Rect rResNext() { Rect p = rResPanel(); return {p.x + p.w - 38 * U, p.y + p.h - 15 * U, 34 * U, 11 * U}; }
+static Rect rResMenu() { Rect p = rResPanel(); return {p.x + 4 * U, p.y + p.h - 15 * U, 24 * U, 11 * U}; }
+static void bigStar(float cx, float cy, float R, uint32_t col) {
+  for (int i = 0; i < 5; i++) { float a0 = -1.5708f + i * 1.2566f, a1 = a0 + .6283f, a2 = a0 + 1.2566f; V3 c(cx, cy, 0), p0(cx + std::cos(a0) * R, cy + std::sin(a0) * R, 0), p1(cx + std::cos(a1) * R * .45f, cy + std::sin(a1) * R * .45f, 0), p2(cx + std::cos(a2) * R, cy + std::sin(a2) * R, 0); fillQuad(c, p0, p1, p2, col); }
+}
+static void drawResults() {
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x120c2a, .55f)); Rect p = rResPanel(); chunkBox(p, 0x3a2f7a, .96f, C_HUD, .9f);
+  bool fin = S.level == 25; std::string t = fin ? "CAMPAIGN COMPLETE!" : "STAGE " + std::to_string(S.level) + " CLEAR";
+  inkText(t.c_str(), p.x + p.w * .5f, p.y + 4 * U, 4.f * U, fin ? 0xffd23a : 0xffffff);
+  for (int k = 0; k < 3; k++) { float cx = p.x + p.w * .5f + (k - 1) * 14 * U, cy = p.y + 19 * U - (k == 1 ? 1.5f * U : 0), R = (k == 1 ? 6.5f : 5.5f) * U;
+    bigStar(cx, cy, R * 1.18f, rgba(0x1c1630, 1)); bigStar(cx, cy, R, rgba(k < stStars ? 0xffd23a : 0x5a5478, 1)); }
+  int acc = stAccuracy(), lost = std::max(0, stHull0 - S.hull), tm = (int)stTime; char b[64];
+  float y = p.y + 31 * U; auto line = [&](const char* k, const char* v, bool ok) { drawText(k, p.x + 6 * U, y, 2.4f * U, rgba(0xd8d0ff, 1)); drawText(v, p.x + p.w - 6 * U, y, 2.4f * U, rgba(ok ? 0x9aff6a : 0xffffff, 1), 2); y += 5.f * U; };
+  std::snprintf(b, 64, "%d:%02d", tm / 60, tm % 60); line("TIME", b, true);
+  std::snprintf(b, 64, "%d%%", acc); line("ACCURACY  (30% FOR A STAR)", b, acc >= 30);
+  std::snprintf(b, 64, "%d", lost); line("HULL LOST  (1 OR LESS FOR A STAR)", b, lost <= 1);
+  std::snprintf(b, 64, "+%d", S.runCoins - stCoins0); line("COINS THIS STAGE", b, true);
+  std::snprintf(b, 64, "+%d", stBonus); line("STAR BONUS", b, true);
+  drawBtn(rResMenu(), "MENU", 0x7a52d8, false, 2.4f * U); drawBtn(rResNext(), fin ? "KEEP GOING" : "NEXT STAGE", 0x2fae6a, false, 2.6f * U);
+}
 static void drawUI() {
-  if (S.state == 1 && !settingsOpen) drawHud();
-  else if (S.state == 0 && !settingsOpen) drawMenu();
+  if (S.state == 1 && !settingsOpen) { drawHud(); if (resultsOpen) { uiLayer(); drawResults(); } }
+  else if (S.state == 0 && !settingsOpen) { if (upgOpen) drawUpgrades(); else drawMenu(); }
   else if (S.state == 2 && !settingsOpen && S.deadT <= 0) drawDead();
   else if (S.state == 3) { if (wsOpen) drawWorkshop(); else drawHangar(); }
   if (settingsOpen) drawSettings();
@@ -412,10 +469,12 @@ static void settingsTap(float x, float y) {
     if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.px) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
 }
 static void handleTouch(int action, int id, float x, float y) {
+  if (resultsOpen && S.state == 1 && !settingsOpen) { if (action == 0) { if (inRect(rResNext(), x, y)) resultsNext(); else if (inRect(rResMenu(), x, y)) { resultsOpen = false; S.pause = false; S.state = 0; shipVisible = false; previewLevel(); } } return; }
   if (settingsOpen) { if (action == 0) settingsTap(x, y); return; }
   if (S.state == 0) {
     if (action != 0) return;
-    if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar(), x, y)) openHangar(); else if (inRect(rSettingsB(), x, y)) toggleSettings(true);
+    if (upgOpen) { upgTap(x, y); return; }
+    if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar2(), x, y)) openHangar(); else if (inRect(rUpgB(), x, y)) upgOpen = true; else if (inRect(rSettingsB2(), x, y)) toggleSettings(true);
     else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
     return;
   }
@@ -438,16 +497,17 @@ static void handleTouch(int action, int id, float x, float y) {
     if (SAVE.set.ctrl == 4 && inRect(rLeverHit(), x, y) && leverId < 0) { leverId = id; Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); return; }
     if (inRect(rBoost(), x, y)) { btnBoost = true; boostId = id; return; }
     if (inRect(rGun(), x, y)) { btnGun = true; gunId = id; return; }
+    if (SAVE.elec && inRect(rZap(), x, y)) { btnZap = true; zapId = id; return; }
     if (inRect(rFire(), x, y)) { fireMissile(); return; }
     if (inRect(rDodge(), x, y)) { dodge(); return; }
     if (cur().special && inRect(rSpecial(), x, y)) { special(); return; }
     if (SAVE.set.cam == 4 && x > SW * .5f && y < SH * .6f && orbId < 0) { orbId = id; orbX = x; orbY = y; return; }
-    if (stick.id < 0 && x < SW * .55f) { stick.id = id; stick.ox = x; stick.oy = y; stick.x = stick.y = 0; }
+    if (stick.id < 0 && x < SW * .55f) { stick.id = id; stick.ox = stickCX(); stick.oy = stickCY(); float dx = x - stick.ox, dy = y - stick.oy, R2 = 9 * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }
   } else if (action == 1) {
     if (id == stick.id) { float dx = x - stick.ox, dy = y - stick.oy, R2 = 9 * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }
     else if (id == leverId) { Rect l = rLever(); S.throttle = clampf(1 - (y - l.y) / l.h, 0, 1); }
     else if (id == orbId) { S.orbYaw -= (x - orbX) * .009f; S.orbPit = clampf(S.orbPit + (y - orbY) * .006f, -.25f, 1.3f); orbX = x; orbY = y; }
   } else {
-    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == gunId) { btnGun = false; gunId = -1; } if (id == orbId) orbId = -1; if (id == leverId) leverId = -1;
+    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == gunId) { btnGun = false; gunId = -1; } if (id == zapId) { btnZap = false; zapId = -1; } if (id == orbId) orbId = -1; if (id == leverId) leverId = -1;
   }
 }

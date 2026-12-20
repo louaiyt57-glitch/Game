@@ -1,7 +1,11 @@
 // ---------- hit feel: a white hit marker, a red edge when you are hurt, a tiny impact freeze on kills; the eye mesh used by the bosses (boss.inc)
 static float hurtT = 0, hitMarkT = 0, ouchCd = 0, hitStop = 0; static V3 hitMarkP;
-static float shieldT = 0, tripleT = 0, doubleT = 0;   // power-up timers (powerup.inc)
+struct Bolt { V3 a, b; float t = 0; uint32_t seed = 0; };   // electric cannon (zap.inc)
+static std::vector<Bolt> bolts; static float zapCharge = 0, zapCd = 0; static bool btnZap = false; static int zapId = -1;
+static float shieldT = 0, tripleT = 0, doubleT = 0;
+static int stShots = 0, stHits = 0, stHull0 = 0, stCoins0 = 0, stStars = 0, stBonus = 0; static float stTime = 0; static bool resultsOpen = false;   // per-stage results (play.inc / ui.inc)   // power-up timers (powerup.inc)
 static void dropPowerUp(V3 p, float chance); static void clearPowerUps();
+static float cloudIn = 0; static void updateClouds(float dt);   // clouds.inc
 static void stopTime(float t) { hitStop = std::max(hitStop, t); }      // a tiny freeze on big hits, like a cartoon impact frame
 static Mesh eyeMesh; static bool eyeBuilt = false;
 static void buildEyeMesh() {

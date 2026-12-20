@@ -48,7 +48,7 @@ static const char* WFS =
   " float gnd=step(.5,u_macro)*step(u_macro,1.5);float wat=step(1.5,u_macro)*step(u_macro,2.5);float met=step(2.5,u_macro);\n"   // macro: 1 ground, 2 water, 3 painted metal (aircraft, tanks)
   " float fol=1.0-step(.75,v_col.a);float alp=u_alpha;float fm=0.0;float lava=step(.3,u_emis.r)*wat;float dd=max(v_wd,0.0);\n"
   " if(wat>.5){if(v_wd<0.0)discard;\n"                                                                                     // shore: the water grid only exists where the terrain dips under the surface
-  "  alb=mix(alb*1.55+vec3(.02,.07,.06),alb*.5,smoothstep(0.0,24.0,dd));alp=mix(.2,u_alpha,smoothstep(0.0,17.0,dd));\n"       // clear shallows, deep colour further out
+  "  float dq=smoothstep(0.0,24.0,dd);dq=floor(dq*3.0+.35)/3.0*.85+dq*.15;alb=mix(alb*1.6+vec3(.03,.09,.08),alb*.5,dq);alp=mix(.2,u_alpha,smoothstep(0.0,17.0,dd));\n"       // clear shallows, deep colour further out
   "  float s1=vn(v_pos.xz*.33+vec2(u_time*.3,-u_time*.18)),s2=vn(v_pos.xz*1.15-vec2(u_time*.5,u_time*.3));\n"
   "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
@@ -77,7 +77,7 @@ static const char* WFS =
   "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*.5*wat+u_sunC*smoothstep(.6,.66,1.0-max(dot(n,-vd),0.0))*.16*(1.0-gnd)*(1.0-wat)*(1.0-fol);\n"
   "  if(met>.5){col*=.56;vec3 rf=reflect(vd,n);float up=smoothstep(.0,.08,rf.y)*.7+.15;vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=smoothstep(.75,.8,pow(max(dot(rf,u_sunD),0.0),40.0));\n"
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
-  "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
+  "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);float gl=step(.8,vn(v_pos.xz*.55+vec2(u_time*.5,u_time*.35)))*step(.7,vn(v_pos.xz*.13-vec2(u_time*.15,0.0)));col+=vec3(.8,.9,1.0)*gl*.5*(1.0-lava)*(1.0-fm);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
   " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.1),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"

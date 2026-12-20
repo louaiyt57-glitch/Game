@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
   int fails = 0;
   int Ls[] = {1, 2, 4, 5, 6, 9, 10, 11, 15, 50};
   for (int L : Ls) {
-    S.level = L; S.clearT = 0; S.hull = cur().hull; buildLevel(); resetShip(); resetCombat(); missionInit(); S.state = 1; S.invuln = 1e9f; frames(2);
+    S.level = L; S.clearT = 0; resultsOpen = false; S.pause = false; S.hull = cur().hull; buildLevel(); resetShip(); resetCombat(); missionInit(); S.state = 1; S.invuln = 1e9f; frames(2);
     Enemy& e = addEnemy(EN_JET, 0, shipPos + V3(0, 0, -600), V3(0, 0, 1)); float jhp = e.hp; Enemy& dr = addEnemy(EN_DRONE, 0, shipPos + V3(0, 0, -600), V3(0, 0, 1)); float dhp = dr.hp;
     printf("stage %2d  boss-stage %d  mission %d  jet hp %.1f drone hp %.1f  pace x%.2f dmg x%.2f  turn/speed ok\n", L, (int)bossStage(L), gMission, jhp, dhp, stagePace(), stageDmg());
     resetCombat();
@@ -44,7 +44,8 @@ int main(int argc, char** argv) {
       printf("   boss down: clearT %.1f cp %d stage %d hull %d\n", S.clearT, SAVE.cp, SAVE.stage, S.hull);
       if (S.clearT <= 0) { printf("  <-- FAIL no clear\n"); fails++; }
     }
-    int before = S.level; for (int i = 0; i < 100 && S.level == before; i++) gameFrame(1 / 20.f);
+    int before = S.level; bool sawRes = false; for (int i = 0; i < 100 && S.level == before; i++) { gameFrame(1 / 20.f); if (resultsOpen) { sawRes = true; resultsNext(); } }   // campaign: the results panel comes first
+    if (!sawRes) { printf("   <-- FAIL no results panel\n"); fails++; } else printf("   results: %d stars, bonus %d\n", stStars, stBonus);
     printf("   next stage -> %d (expected %d)\n", S.level, L + 1); if (S.level != L + 1) fails++;
     bossReset(); bs.on = false;
   }
