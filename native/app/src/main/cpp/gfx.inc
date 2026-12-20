@@ -33,7 +33,7 @@ static const char* WFS =
   "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
   "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
   "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
-  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;uniform float u_time;uniform float u_macro;\n"
+  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;uniform float u_time;uniform float u_macro;uniform float u_blend;\n"
   "uniform sampler2D u_sh;uniform vec4 u_shi;varying vec4 v_sh;uniform sampler2D u_det;\n"     // u_shi: x = shadow map size, z = 1 when shadows are on
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;\n"
   "float upk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
@@ -52,9 +52,8 @@ static const char* WFS =
   "  float s1=vn(v_pos.xz*.33+vec2(u_time*.3,-u_time*.18)),s2=vn(v_pos.xz*1.15-vec2(u_time*.5,u_time*.3));\n"
   "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
-  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;alb*=.78+.44*q;\n"   // ground: large-scale patchiness so the floor is never one flat colour
-  "  vec2 gp=v_pos.xz;float f2=vn(gp*1.9+3.1),f3=vn(gp*6.3+9.7);float crk=1.0-smoothstep(0.0,.022,abs(vn(gp*.23)-.5));float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"      // fine grain, hairline cracks on flat ground only, and a micro bump that catches the sun
-  "  alb*=1.0-cdf*(.05*(1.0-f2)+.04*(1.0-f3)+.06*crk*fl);\n"
+  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;float qs=q*4.0;q=mix(q,(floor(qs)+smoothstep(.35,.65,fract(qs)))*.25,.75);alb*=.8+.42*q;\n"   // ground: big painted patches in a few flat tones (soft-edged steps, like gouache daubs)
+  "  vec2 gp=v_pos.xz;float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"
   "  vec4 dA=texture2D(u_det,gp*.11),dB=texture2D(u_det,gp*.031+vec2(.37,.11));float gr=mix(dB.r,dA.r,cdf),rk=mix(dB.g,dA.g,cdf);\n"   // painted detail: grass strokes on flats, cracked rock on slopes, pebbles up close
   "  alb*=1.0+((gr-.5)*.6*fl+(rk-.5)*.7*(1.0-fl))*(cdf*.8+.2)+(dA.b-.5)*.14*cdf;\n"
   "  {float sv=vn(vec2(v_pos.y*.18,(v_pos.x+v_pos.z)*.012));float st=smoothstep(.78,.93,fract(v_pos.y*.085+sv*.7));alb*=1.0-st*.24*(1.0-fl);}\n"
@@ -66,8 +65,8 @@ static const char* WFS =
   "  if(wat>.5){vec2 w=v_pos.xz;vec2 g=vec2(sin(w.x*.21+u_time*1.1)+sin(w.y*.17-u_time*.9)+sin((w.x+w.y)*.09+u_time*.6),cos(w.y*.23+u_time*1.3)+cos(w.x*.13+u_time*.7)+cos((w.x-w.y)*.11-u_time*.5));n=normalize(n+vec3(g.x,0.0,g.y)*.05);}\n"
   "  float ndl=max(dot(n,u_sunD),0.0);if(fol>.5)ndl=pow(clamp(dot(n,u_sunD)*.55+.45,0.0,1.0),1.5);\n"
   "  float sh=1.0;if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,shd(sc),ed);}\n"
-  "  float lt=ndl*sh;float tb=smoothstep(.12,.2,lt)*.55+smoothstep(.5,.58,lt)*.45;\n"   // cartoon: light comes in flat painted bands (shade, half-tone, lit)
-  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.34*vec3(.95,.97,1.1)+u_sunC*tb*.95;\n"
+  "  float lt=ndl*sh;float tb=smoothstep(.12,.2,lt)*.55+smoothstep(.5,.58,lt)*.45;if(met>.5)tb=smoothstep(.1,.16,lt)*.4+smoothstep(.42,.48,lt)*.32+smoothstep(.78,.84,lt)*.28;\n"   // cartoon: light comes in flat painted bands (shade, half-tone, lit)
+  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.3*mix(vec3(.86,.86,1.12),vec3(1.0),tb)+u_sunC*tb*vec3(1.04,1.0,.9);\n"   // painter's light: shade leans cool violet, sunlit faces lean warm
   "  l+=u_hemiS*.2*max(dot(n,-u_camF),0.0);\n"                                  // soft fill from the camera side so shaded walls stay readable
   "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
   "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
@@ -76,15 +75,16 @@ static const char* WFS =
   "  if(fol>.5){float bk=pow(max(dot(vd,u_sunD),0.0),3.0)*(1.0-ndl*.55);col+=alb*u_sunC*bk*.6;}\n"
   "  vec3 hh=normalize(u_sunD-vd);float sp=smoothstep(.55,.62,pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat)))*step(.001,ndl)*(1.0-fol)*(1.0-gnd)*sh;col+=u_sunC*sp*mix(.35,1.0,wat);\n"
   "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*.5*wat+u_sunC*smoothstep(.6,.66,1.0-max(dot(n,-vd),0.0))*.16*(1.0-gnd)*(1.0-wat)*(1.0-fol);\n"
-  "  if(met>.5){col*=.84;vec3 rf=reflect(vd,n);float up=smoothstep(.0,.08,rf.y)*.7+.15;vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=smoothstep(.75,.8,pow(max(dot(rf,u_sunD),0.0),40.0));\n"
+  "  if(met>.5){col*=.56;vec3 rf=reflect(vd,n);float up=smoothstep(.0,.08,rf.y)*.7+.15;vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=smoothstep(.75,.8,pow(max(dot(rf,u_sunD),0.0),40.0));\n"
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
-  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.38),0.0);\n"
+  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.1),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
   " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
-  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,fc,clamp(f,0.0,1.0)),alp);}\n";
+  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,fc,clamp(f,0.0,1.0)),u_blend>.5?alp:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n";   // opaque draws keep their (log) distance in alpha: the post pass traces ink lines where it jumps
+
 
 // ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
 // while the shadow pass runs, so the ordinary draw code works unchanged (glUniform on a missing uniform is a no-op).
@@ -104,8 +104,8 @@ static const char* PVS =
   "varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
   "void main(){v_uv=a_uv;v_col=a_col;v_dep=dot(a_pos-u_cam,u_camF);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
 static const char* PFS =
-  "precision mediump float;uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);float a=v_col.a*t.a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb*t.rgb,u_fogC,f),a);}\n";
+  "precision mediump float;uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;uniform float u_cel;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_cel>.5){t.a=mix(t.a,smoothstep(.3,.42,t.a),.85);t.rgb=mix(t.rgb,vec3(smoothstep(.45,.6,dot(t.rgb,vec3(.333)))*.3+.7),.6);}float a=v_col.a*t.a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb*t.rgb,u_fogC,f),a);}\n";
 
 // ---------- sky shader (no fog, no depth)
 static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;void main(){v_uv=a_uv;gl_Position=u_vp*vec4(a_pos,1.0);}\n";
@@ -144,20 +144,18 @@ static const char* FFS =
   " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));\n"
   " c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
   " c=mix(c,c*c*(3.0-2.0*c),u_g.x);\n"
-  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,1.22)*1.05+vec3(.025,.02,.0),0.0,1.0);c=mix(c,sqrt(c),.12);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
+  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,1.06)*1.03+vec3(.03,.025,.01),0.0,1.0);c=mix(c,sqrt(c),.1);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
   " l=dot(c,vec3(.299,.587,.114));\n"
   " c*=mix(vec3(1.0),u_shT*1.9,.36*(1.0-smoothstep(0.0,.55,l)));\n"
   " c*=mix(vec3(1.0),u_hiT*1.55,.30*smoothstep(.35,1.0,l));\n"
   " if(u_sun.w>.001){vec3 sc=texture2D(u_tex,u_sun.xy).rgb+texture2D(u_tex,u_sun.xy+vec2(.012,0.0)).rgb+texture2D(u_tex,u_sun.xy-vec2(.012,0.0)).rgb;float vis=smoothstep(.9,2.5,sc.r+sc.g+sc.b);\n"
   "  vec2 d=(uv-u_sun.xy)*vec2(u_vg.y,1.0);float dd=length(d);\n"
   "  c+=u_sunCol*(exp(-dd*6.5)*.11+exp(-dd*30.0)*.26+exp(-abs(d.y)*70.0)*exp(-abs(d.x)*3.5)*.10)*u_sun.w*vis;}\n"
-  " {const vec3 K=vec3(.299,.587,.114);vec2 t=u_texel;\n"   // ink: edges in the picture are drawn as dark pen lines
-  "  float a=dot(texture2D(u_tex,uv+t*vec2(-1.0,-1.0)).rgb,K),b=dot(texture2D(u_tex,uv+t*vec2(0.0,-1.0)).rgb,K),d=dot(texture2D(u_tex,uv+t*vec2(1.0,-1.0)).rgb,K);\n"
-  "  float e=dot(texture2D(u_tex,uv+t*vec2(-1.0,0.0)).rgb,K),f=dot(texture2D(u_tex,uv+t*vec2(1.0,0.0)).rgb,K);\n"
-  "  float g=dot(texture2D(u_tex,uv+t*vec2(-1.0,1.0)).rgb,K),h=dot(texture2D(u_tex,uv+t*vec2(0.0,1.0)).rgb,K),k=dot(texture2D(u_tex,uv+t*vec2(1.0,1.0)).rgb,K);\n"
-  "  float gx=(d+2.0*f+k)-(a+2.0*e+g),gy=(g+2.0*h+k)-(a+2.0*b+d);float ed=sqrt(gx*gx+gy*gy);\n"
-  "  float ink=smoothstep(.2,.4,ed);c=mix(c,c*vec3(.16,.13,.18),ink*.88);}\n"
-  " {vec2 pp=floor(uv/u_texel);float pn=fract(sin(dot(pp,vec2(12.9898,78.233)))*43758.5453);float fb=fract(sin(dot(floor(pp*vec2(.13,.5)),vec2(39.3,11.1)))*9631.7);c*=.965+.035*pn+.02*fb;}\n"   // paper grain
+  " {vec2 t=u_texel*clamp(u_vg.z*.6,1.0,2.0);vec2 j=vec2(sin(uv.y*83.0+uv.x*19.0),cos(uv.x*71.0-uv.y*23.0))*.3;\n"   // ink: lines where the stored distance jumps (silhouettes, ridges), drawn with a slightly wobbly pen
+  "  float zc=texture2D(u_tex,uv).a,zl=texture2D(u_tex,uv+t*(vec2(-1.0,0.0)+j)).a,zr=texture2D(u_tex,uv+t*(vec2(1.0,0.0)+j)).a,zu=texture2D(u_tex,uv+t*(vec2(0.0,-1.0)+j)).a,zd=texture2D(u_tex,uv+t*(vec2(0.0,1.0)+j)).a;\n"
+  "  float e=max(abs(zl+zr-2.0*zc),abs(zu+zd-2.0*zc));float ink=smoothstep(.013,.03,e)*(1.0-.55*smoothstep(.86,.97,zc));\n"   // second difference: a flat or sloped surface gives ~0, both sides of an edge give a big jump (a two-pixel pen line)
+  "  ink*=.86+.14*sin(uv.x*29.0+sin(uv.y*13.0)*2.0);c=mix(c,c*vec3(.2,.16,.24),ink*.9);}\n"   // pen pressure varies along the line; ink takes the colour of what it outlines
+  " {vec2 pp=floor(uv/u_texel);float pn=fract(sin(dot(pp,vec2(12.9898,78.233)))*43758.5453);float fb=fract(sin(dot(floor(pp*vec2(.13,.5)),vec2(39.3,11.1)))*9631.7);c*=.975+.025*pn+.015*fb;}\n"   // paper grain
   " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"
   " gl_FragColor=vec4(min(c,vec3(1.0)),1.0);}\n";
 struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con = .15f, vib = 1.1f, bloom = .6f, expo = 1.f, vig = .3f, thr = .7f; V3 sunCol = V3(1, .9f, .7f); float sunI = 0, sunX = .5f, sunY = .5f; };
@@ -165,8 +163,8 @@ static PostFx post; static bool fbLinear = true;
 
 static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0;
 static GLint wU[40];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend"};
 
 // scene environment (set per map, per frame)
 struct Env {
@@ -190,6 +188,9 @@ static Mesh makeMesh(const std::vector<Vert>& v) {
 // ---------- materials
 struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; bool metal = false; };
 
+// Blending inside the scene buffer never touches its alpha channel: opaque surfaces store their distance there for the ink-outline pass,
+// so glass, water, smoke and glows must leave it as they found it.
+static inline void sceneBlend(bool add) { glBlendFuncSeparate(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); }
 static void setMat(const Mat& m) {
   glUniform1f(wU[U_USETEX], m.tex ? 1.f : 0.f);
   if (m.tex) glBindTexture(GL_TEXTURE_2D, m.tex);
@@ -197,9 +198,10 @@ static void setMat(const Mat& m) {
   glUniform3f(wU[U_TINT], m.tint.x, m.tint.y, m.tint.z);
   glUniform3f(wU[U_EMIS], m.emis.x, m.emis.y, m.emis.z);
   glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f); glUniform1f(wU[U_MACRO], m.metal ? 3.f : 0.f);
-  if (m.blendAdd) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE); }
-  else if (m.blend) { glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
+  if (m.blendAdd) { glEnable(GL_BLEND); sceneBlend(true); }
+  else if (m.blend) { glEnable(GL_BLEND); sceneBlend(false); }
   else glDisable(GL_BLEND);
+  glUniform1f(wU[U_BLEND], (m.blend || m.blendAdd) ? 1.f : 0.f);
   glDepthMask(m.depthWrite ? GL_TRUE : GL_FALSE);
 }
 static int drawCalls = 0;
@@ -496,7 +498,7 @@ struct Pool {
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
     glBindTexture(GL_TEXTURE_2D, tex);
-    glBlendFunc(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+    sceneBlend(add); glUniform1f(glGetUniformLocation(progP, "u_cel"), atlas ? 1.f : 0.f);
     glDrawArrays(GL_TRIANGLES, 0, (int)buf.size()); drawCalls++;
   }
   void lost() { vbo = 0; tex = 0; }

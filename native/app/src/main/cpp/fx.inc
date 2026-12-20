@@ -65,13 +65,14 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
       float cov = 0;
       if (ey > .015f && F.cloud > .01f) {
         float px_ = dir.x / (ey + .2f) * 1.5f, pz = dir.z / (ey + .2f) * 1.5f; float d = fxFbm(px_ * 1.25f + 11.7f, pz * 1.25f + 3.1f, 5);
-        float t0 = .74f - F.cloud * .42f; cov = fxSmooth(t0, t0 + .15f, d) * fxSmooth(.012f, .16f, ey);
+        float t0 = .74f - F.cloud * .42f; cov = fxSmooth(t0, t0 + .035f, d) * fxSmooth(.012f, .16f, ey);   // cartoon clouds: crisp, cut-paper edges
         if (cov > .002f) {
           float d2 = fxFbm((px_ + sd.x * .22f) * 1.25f + 11.7f, (pz + sd.z * .22f) * 1.25f + 3.1f, 4);
-          float shade = clampf(1.f - (d2 - d) * 5.f, .2f, 1.2f); float rim = std::pow(std::max(sdot, 0.f), 7.f) * .5f * (1 - fxSmooth(t0 + .05f, t0 + .3f, d));
+          float shade = clampf(1.f - (d2 - d) * 5.f, .2f, 1.2f); shade = .38f + .62f * fxSmooth(.5f, .62f, shade);  /* two flat tones: lit top, shaded belly */ float rim = std::pow(std::max(sdot, 0.f), 7.f) * .5f * (1 - fxSmooth(t0 + .05f, t0 + .3f, d));
           float cc[3]; for (int q = 0; q < 3; q++) cc[q] = (lerpf(cd[q], cl[q], clampf(shade, 0, 1)) * F.cloudH + disc[q] * rim * .6f);
-          float fade = 1.f - fxSmooth(0.f, .22f, ey) * 0; float ah = fxSmooth(.0f, .3f, ey); float a = cov * (.55f + .4f * ah) * fade;
-          for (int q = 0; q < 3; q++) { cc[q] = lerpf(fogc[q], cc[q], .45f + .55f * ah); c[q] = lerpf(c[q], cc[q], clampf(a, 0, 1)); }
+          float fade = 1.f - fxSmooth(0.f, .22f, ey) * 0; float ah = fxSmooth(.0f, .3f, ey); float a = cov * (.7f + .3f * ah) * fade;
+          float ink = fxSmooth(t0 - .004f, t0 + .012f, d) * (1.f - fxSmooth(t0 + .02f, t0 + .045f, d)) * fxSmooth(.03f, .2f, ey) * .55f;   // pen outline around each cloud
+          for (int q = 0; q < 3; q++) { cc[q] = lerpf(fogc[q], cc[q], .45f + .55f * ah); c[q] = lerpf(c[q], cc[q], clampf(a, 0, 1)); c[q] = lerpf(c[q], cd[q] * .45f, ink); }
         }
       }
       if (F.stars > 0 && ey > .02f) { float r = fxHash(x >> 1, y >> 1), th_ = 1.f - .0045f * F.stars; if (r > th_) { float b = (r - th_) / (.0045f * F.stars); b = (.3f + .7f * b) * fxSmooth(.02f, .3f, ey) * (1 - cov) * (.6f + .4f * fxHash(x >> 1, (y >> 1) + 999)); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
@@ -87,6 +88,7 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
           float base = layer ? .0f : .5f; float m[3]; for (int q = 0; q < 3; q++) m[q] = lerpf(mc[q], fogc[q], layer ? .12f : .5f);
           float edge = fxSmooth(0, h * .9f, ey);   // fades into the haze at the horizon
           for (int q = 0; q < 3; q++) { float col = lerpf(fogc[q] * .92f, m[q], edge * (layer ? 1.f : .85f)); c[q] = col; }
+          { float ri = fxSmooth(h - .006f, h - .0015f, ey) * (layer ? .5f : .25f) * fxSmooth(.0f, .02f, h); for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], m[q] * .4f, ri); }   // inked ridge line on the painted far mountains
           if (F.mount == 2 && F.win && layer && ey > .004f) { int N = 150; float f = u * N; int cc2 = (int)std::floor(f); float fr = f - cc2; float cx = std::floor(fr * 6.f), cy = std::floor(ey * 2400.f);
             if (fxHash((int)cx + cc2 * 13, (int)cy) > .62f && fr > .12f && fr < .88f && std::fmod(fr * 6.f, 1.f) > .25f && std::fmod(ey * 2400.f, 1.f) > .3f) { float wb = .55f + .45f * fxHash((int)cx + cc2, (int)cy + 5); c[0] = lerpf(c[0], 1.f, wb * .8f); c[1] = lerpf(c[1], .86f, wb * .7f); c[2] = lerpf(c[2], .55f, wb * .5f); } }
           if (F.mount == 4 && ey > h * .86f && h > F.mountH * .5f) { float g = fxSmooth(.86f, 1.f, ey / h); c[0] = lerpf(c[0], 1.f, g * .9f); c[1] = lerpf(c[1], .45f, g * .8f); c[2] = lerpf(c[2], .1f, g * .5f); }
