@@ -34,7 +34,7 @@ static const char* WFS =
   "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
   "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
   "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;uniform float u_time;uniform float u_macro;uniform float u_blend;\n"
-  "uniform sampler2D u_sh;uniform vec4 u_shi;varying vec4 v_sh;\n"     // u_shi: x = shadow map size, z = 1 when shadows are on
+  "uniform sampler2D u_sh;uniform vec4 u_shi;varying vec4 v_sh;uniform sampler2D u_det;\n"     // u_shi: x = shadow map size, z = 1 when shadows are on
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;\n"
   "float upk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
   "float shd(vec3 sc){float N=u_shi.x;vec2 p=sc.xy*N-.5;vec2 f=fract(p);vec2 b=(floor(p)+.5)/N;float t=1.0/N;float z=sc.z-.0005;\n"                // 4-tap bilinear PCF
@@ -53,8 +53,10 @@ static const char* WFS =
   "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
   " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
   " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;float qs=q*4.0;q=mix(q,(floor(qs)+smoothstep(.35,.65,fract(qs)))*.25,.75);alb*=.8+.42*q;\n"   // ground: big painted patches in a few flat tones (soft-edged steps, like gouache daubs)
-  "  vec2 gp=v_pos.xz;float bs=vn(vec2(gp.x*.16+gp.y*.07,gp.y*.9-gp.x*.42));float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"      // brush strokes: stretched noise, only near the camera
-  "  alb*=1.0+cdf*(.09*smoothstep(.55,.8,bs)-.07*smoothstep(.45,.2,bs))*(.5+.5*fl);\n"
+  "  vec2 gp=v_pos.xz;float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"
+  "  vec4 dA=texture2D(u_det,gp*.11),dB=texture2D(u_det,gp*.031+vec2(.37,.11));float gr=mix(dB.r,dA.r,cdf),rk=mix(dB.g,dA.g,cdf);\n"   // painted detail: grass strokes on flats, cracked rock on slopes, pebbles up close
+  "  alb*=1.0+((gr-.5)*.6*fl+(rk-.5)*.7*(1.0-fl))*(cdf*.8+.2)+(dA.b-.5)*.14*cdf;\n"
+  "  {float sv=vn(vec2(v_pos.y*.18,(v_pos.x+v_pos.z)*.012));float st=smoothstep(.78,.93,fract(v_pos.y*.085+sv*.7));alb*=1.0-st*.24*(1.0-fl);}\n"
   "  }\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
@@ -161,8 +163,8 @@ static PostFx post; static bool fbLinear = true;
 
 static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0;
 static GLint wU[40];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_BLEND, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_blend"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend"};
 
 // scene environment (set per map, per frame)
 struct Env {
@@ -350,6 +352,27 @@ static GLuint texRingSoft() {   // shockwave: a bright thin crest with a faint t
     a *= pfSmooth(1.f, .9f, r); uint8_t* o = &px[(y * 128 + x) * 4]; o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.f * std::min(1.f, a)); }
   return makeTex(128, 128, px, false, false, true);
 }
+// tileable ground detail (256 px): R grass strokes, G cracked rock, B pebble speckle; grey .5 = no change
+static float pnoise(float x, float y, int P, int s) {
+  int xi = (int)std::floor(x), yi = (int)std::floor(y); float fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  auto h = [&](int a, int b) { return pfHash(((a % P) + P) % P, ((b % P) + P) % P, s); };
+  return (h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * fx) * (1 - fy) + (h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * fx) * fy;
+}
+static GLuint texDetail() {
+  const int W = 256; static uint8_t px[W * W * 4];
+  for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) {
+    float u = x / (float)W, v = y / (float)W;
+    float g = 0, a = .5f; int P = 8; for (int o = 0; o < 5; o++) { g += a * pnoise(u * P * 3, v * P, P * 3, 11 + o); a *= .5f; P *= 2; }   // strokes stretched one way
+    float g2 = 0; a = .5f; P = 16; for (int o = 0; o < 4; o++) { g2 += a * pnoise(u * P, v * P * 3, P, 31 + o); a *= .5f; P *= 2; }   // and the other way
+    float gr = .5f + (g + g2 - .94f) * .9f;
+    float r = 0; a = .5f; P = 6; for (int o = 0; o < 5; o++) { r += a * pnoise(u * P, v * P, P, 51 + o); a *= .5f; P *= 2; }
+    float cr = pnoise(u * 10, v * 10, 10, 71) * .7f + pnoise(u * 20, v * 20, 20, 72) * .3f, crack = 1.f - pfSmooth(0.f, .035f, std::fabs(cr - .5f));
+    float rk = .5f + (r - .47f) * .9f - .32f * crack;
+    float sp = pfHash(x, y, 91); float pb = sp > .965f ? .85f : sp < .03f ? .2f : .5f;
+    uint8_t* o = &px[(y * W + x) * 4]; o[0] = (uint8_t)(255 * clampf(gr, 0, 1)); o[1] = (uint8_t)(255 * clampf(rk, 0, 1)); o[2] = (uint8_t)(255 * pb); o[3] = 255;
+  }
+  GLuint t = makeTex(W, W, px, true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
+}
 static GLuint texRing() {
   static uint8_t px[32 * 32 * 4]; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { float d = std::hypot(x - 15.5f, y - 15.5f); uint8_t* p = px + (y * 32 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (d > 12.5f && d < 15.5f) ? 255 : 0; }
   return makeTex(32, 32, px, false, false);
@@ -362,7 +385,7 @@ static GLuint texFont() {
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
-static GLuint tSoft, tRing, tWhite, tFont, tPuffS, tPuffF, tGlow, tRingS;
+static GLuint tSoft, tRing, tWhite, tFont, tPuffS, tPuffF, tGlow, tRingS, tDet;
 static GLuint tSky = 0;
 
 static void pushTri(std::vector<Vert>& o, V3 a, V3 b, V3 c, uint32_t col, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float u2 = 0, float v2 = 0) {
@@ -600,7 +623,7 @@ static void initGfx() {
   }
   glBindAttribLocation(progSh, 0, "a_pos"); glBindAttribLocation(progSh, 1, "a_nrm"); glBindAttribLocation(progSh, 2, "a_uv"); glBindAttribLocation(progSh, 3, "a_col"); glLinkProgram(progSh);
   for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]);
-  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffS = texPuff(true); tPuffF = texPuff(false); tGlow = texGlow(); tRingS = texRingSoft();
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffS = texPuff(true); tPuffF = texPuff(false); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail();
   pFire.tex = tPuffF; pSmoke.tex = tPuffS; pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
@@ -619,6 +642,6 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
+  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = tDet = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
   pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progW = progP = progS = progU = progF = progSh = 0;
 }

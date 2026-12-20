@@ -30,6 +30,7 @@ void gameTouch(int action, int id, float x, float y) { if (glReady) handleTouch(
 void gameFrame(float rawDt) {
   if (!glReady) return;
   float dt = std::min(.05f, rawDt);
+  if (hitStop > 0 && S.state == 1) { hitStop -= dt; dt *= .06f; }   // impact frame
   if (S.state == 1 && !S.pause) perfTick(rawDt);
   S.t += dt; bool paused = S.pause || settingsOpen;
   if (!paused) {

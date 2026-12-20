@@ -171,6 +171,18 @@ static void drawBoss() {
   Mat g; g.vc = true; g.metal = true; g.tint = tint; g.emis = bc * (.42f + bs.chg * .7f + fl * .6f + (bs.dead ? .4f : 0.f) + .08f * std::sin(S.t * 5.f)); if (bs.fade < .999f) { g.blend = true; g.alpha = clampf(bs.fade + .1f, .1f, 1.f); }
   setMat(g); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].glow, mul(B, bs.bm[b]));
   if (!bs.dead) { addFlare(bs.p, S_ * (.22f + .35f * bs.chg), D.col, .05f); if (bs.god > 0) addFlare(bs.p, S_ * 1.5f, D.col, .05f); }
+  if (!bs.dead && bs.fade > .5f) {   // one big cartoon eye on the heart: glares at you, squints while charging, goes dizzy when stunned, bulges in horror at your missile
+    static float shock = 0; bool scared = ms.on && ms.p.dist(bs.p) < 420.f && ms.d.dot((bs.p - ms.p).norm()) > .8f; shock += ((scared ? 1.f : 0.f) - shock) * .15f;
+    buildEyeMesh(); float r = S_ * (.13f + .07f * shock), sq = bs.chg > .5f ? .45f : (std::fmod(bs.t, 4.f) < .12f ? .15f : 1.f);
+    V3 c = bs.p + bs.fwd * (S_ * (.36f + .12f * shock));
+    Mat w; w.vc = true; w.unlit = true; w.tint = V3(.97f, .96f, .92f); setMat(w); drawMesh(eyeMesh, mul(mTrans(c.x, c.y, c.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mScale(r, r * sq, r))));
+    if (sq > .3f) { V3 look = (camPos - c).norm(); if (bs.stun) { float a = S.t * 10.f; look = (look + bs.rgt * std::cos(a) * .6f + bs.up * std::sin(a) * .6f).norm(); }
+      float pr = r * (.42f - .27f * shock); V3 pc = c + look * (r * .8f);
+      Mat k; k.vc = true; k.tint = V3(.04f, .03f, .06f) * .65f + bc * .17f; setMat(k); drawMesh(eyeMesh, mul(mTrans(pc.x, pc.y, pc.z), mScale(pr, pr, pr))); }
+    V3 brc = c + bs.up * (r * (1.1f + .6f * shock)); float tilt = bs.stun ? .5f * std::sin(S.t * 8.f) : 0.f;
+    Mat br; br.tint = V3(.08f, .06f, .1f); setMat(br);
+    for (int sd = -1; sd <= 1; sd += 2) { V3 bc2 = brc + bs.rgt * (sd * r * .55f); drawMesh(cubeMesh, mul(mTrans(bc2.x, bc2.y, bc2.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mul(mRotZ(sd * (.38f * (1.f - shock) - .4f * shock) + tilt), mScale(r * 1.05f, r * .24f, r * .3f))))); }
+  }
 }
 static void bossShadow(float kx, float kz, Mat& sh) {
   if (!bs.on || !clipVisible(bs.p, BOSSD[bs.id].R * 1.7f)) return; OrbModel& m = OM[bs.id]; if (m.b.empty()) return;

@@ -87,7 +87,8 @@ static bool targetExists(Target* t) { return std::find(targets.begin(), targets.
 // ---------- effects
 static float expLightI = 0;
 static V3 expLightPos;
-static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());   // (defined with the enemies)
+static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());
+   // (defined with the enemies)
 static void explode(V3 pos, float size) {
   const float q = Q(), sz = size, sq = std::sqrt(sz);
   addFlare(pos, 8.f * sz, 0xfff3d0, .14f); addFlare(pos, 4.2f * sz, 0xffffff, .1f);   // hard white-hot flash
@@ -635,7 +636,7 @@ static void perfTick(float raw) {
   if (perf.ema > 36) { perf.slow += raw; if (perf.slow > 2.2f) { perf.lvl++; perf.slow = 0; perf.ema = 22; applyPerf(); } } else perf.slow = std::max(0.f, perf.slow - raw);
 }
 static int blockSize() {
-  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 480.0));   // Auto: ~480 lines, smoothed + edge anti-aliasing
+  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));   // Auto: ~720 lines, smoothed + edge anti-aliasing
   return b + (perf.lvl >= 3 ? 1 : 0);
 }
 static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
@@ -678,7 +679,7 @@ static void setSceneUniforms(const M4& vp) {
   glUniform3f(wU[U_FOGC], env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(wU[U_FOGD], env.fogD); glUniform1f(wU[U_SAT], env.sat);
   glUniform3f(wU[U_CAM], camPos.x, camPos.y, camPos.z); glUniform3f(wU[U_CAMF], camFwd.x, camFwd.y, camFwd.z);
   terrTime = S.t; glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
-  glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniform1i(wU[U_SH], 1); glUniform4f(wU[U_SHI], (float)shN, 0.f, gShadowOn ? 1.f : 0.f, 0.f);
+  glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, tDet); glActiveTexture(GL_TEXTURE0); glUniform4f(wU[U_SHI], (float)shN, 0.f, gShadowOn ? 1.f : 0.f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
 static M4 targetBase(const Target* t) {

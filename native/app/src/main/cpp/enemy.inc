@@ -6,6 +6,7 @@ struct Enemy {
   int type = EN_JET, var = 0; bool alive = true;
   V3 p, fwd = V3(0, 0, -1), rgt = V3(1, 0, 0), up = V3(0, 1, 0), v, brkDir;
   float sp = 60, hp = 8, R = 6, t = 0, fireCd = 2, gunT = 0, missCd = 6, brkT = 0, bank = 0, spin = 0, ph = 0, flashT = 0, smk = 0;
+  float eyeK = 0, eyeP = 0, eyeV = 0, blink = 1; bool shocked = false;   // cartoon eyes (fun.inc)
   int burstN = 0, state = 0, side = 0; bool tgtAlly = false; float flank = 1, evCd = 0;   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
 };
 struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0; };   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell, 3 = boss plasma orb / mine
@@ -33,6 +34,7 @@ static float stageDmg() { return std::min(1.5f, 1.f + .012f * (stageN() - 1)); }
 static bool hostileMode() { return S.mode == MD_CAMPAIGN || S.mode == MD_ENDLESS; }
 static float plHitR() { return 3.4f * shipK(); }   // how big the plane feels to enemy fire
 static M4 basisM(V3 r, V3 u, V3 f) { M4 m; m.m[0] = r.x; m.m[1] = r.y; m.m[2] = r.z; m.m[4] = u.x; m.m[5] = u.y; m.m[6] = u.z; m.m[8] = -f.x; m.m[9] = -f.y; m.m[10] = -f.z; return m; }
+#include "fun.inc"
 static bool segSphere(V3 a, V3 b, V3 c, float r) {
   V3 ab = b - a; float l2 = ab.len2(), t = l2 > 1e-8f ? clampf((c - a).dot(ab) / l2, 0.f, 1.f) : 0.f; V3 q = a + ab * t; return (q - c).len2() < r * r;
 }
@@ -49,16 +51,18 @@ static int liveEnemies() { int n = 0; for (const Enemy& e : enemies) if (e.alive
 // ---------- damage
 static void damagePlayer(float dmg, bool heavy) {
   if (S.state != 1 || planeSafe()) return;
-  S.dmgAcc += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f); flash(0xe23b2e, heavy ? .5f : .2f); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + (heavy ? .9f : .3f)); sThud();
+  if (shieldT > 0) { sparkBurst(shipPos, 0, 1, 0, 4); return; }
+  S.dmgAcc += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f); flash(0xe23b2e, heavy ? .35f : .12f); hurtT = heavy ? .8f : .45f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + (heavy ? .9f : .3f)); sThud();
   while (S.dmgAcc >= .999f) { S.dmgAcc -= 1.f; S.hull--; S.invuln = 1.1f; if (S.hull <= 0) { S.dmgAcc = 0; die(); return; } }
 }
 static void killEnemy(Enemy& e, bool byPlayer = true) {
   if (!e.alive) return; e.alive = false; bool jet = e.type == EN_JET;
   explode(e.p, jet ? (e.var == 2 ? 4.2f : 3.1f) : 1.7f); spawnDebris(e.p, jet ? 12 : 6, 30);
+  if (byPlayer) { stopTime(jet ? .07f : .04f); dropPowerUp(e.p, jet ? .38f : .2f); }
   if (jet) for (int i = 1; i <= 2; i++) delayed.push_back({.12f * i, 1, nullptr, e.p + V3(frand() * 8 - 4, frand() * 4 - 2, frand() * 8 - 4), 1.6f});
   if (!byPlayer) return;
   S.kills++; S.combo = S.comboT > 0 ? std::min(4, S.combo + 1) : 1; S.comboT = 7;
-  int pts = (jet ? JET[e.var].pts : 150) * S.combo; if (S.mode != MD_FREE) { S.score += pts; award(pts); }
+  int pts = (jet ? JET[e.var].pts : 150) * S.combo * (doubleT > 0 ? 2 : 1); if (S.mode != MD_FREE) { S.score += pts; award(pts); }
   toast(std::string(jet ? JET[e.var].name : "Drone") + " down", "+" + std::to_string(pts) + (S.combo > 1 ? "  x" + std::to_string(S.combo) : ""), 1.f);
   if (S.mode == MD_ENDLESS && S.kills % 6 == 0) S.hull = std::min(cur().hull, S.hull + 1);
 }
@@ -74,7 +78,7 @@ static void enemyBlast(V3 p, float r, float dmg) {   // missile / nova shockwave
   bossBlast(p, r, dmg);
 }
 static bool missileHitsEnemy(V3 p, float r) {   // the player's steered missile
-  for (Enemy& e : enemies) if (e.alive && e.p.dist(p) < e.R + r + 3.f) { damageEnemy(e, 14.f, p); return true; }   // a little forgiving: a near miss still counts
+  for (Enemy& e : enemies) if (e.alive && e.p.dist(p) < e.R + r + 3.f) { damageEnemy(e, 14.f, p); stopTime(.12f); return true; }   // a little forgiving: a near miss still counts
   if (bossHitSeg(p, p, r, 14.f)) return true;
   for (EMsl& m : emsls) if (m.life > 0 && m.p.dist(p) < 3.f + r) { m.life = 0; explode(m.p, 1.4f); return true; }
   return false;
@@ -146,6 +150,7 @@ static void updateWaves(float dt) {
   if (liveEnemies() <= (pr ? 3 : 1)) { spawnWave(); waveT = (pr ? 8.f : 13.f) + (waveN % 3) * 3.f; } else waveT = 2.f;
 }
 static void resetCombat() {
+  clearPowerUps();
   enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
 }
 
@@ -274,6 +279,7 @@ static void updateGun(float dt) {
       V3 d = fwdV; if (lockOn) { V3 tp = lockPos + lockVel * (o.dist(lockPos) / PB_SPD); d = (tp - o).norm(); }
       d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .006f).norm();
       shots.push_back({o, d * PB_SPD + vel * .3f, 1.3f, 1.2f, 0});
+      if (tripleT > 0) for (int k = -1; k <= 1; k += 2) { V3 dk = (d + rgtV * (k * .07f)).norm(); shots.push_back({o, dk * PB_SPD + vel * .3f, 1.3f, 1.2f, 0}); }   // triple gun power-up
       if ((gunSnd++ % 3) == 0) sGun();
       addFlare(o + d * 1.4f, 2.6f + frand() * 1.2f, 0xfff0b0, .055f, vel);
       if (gunHeat >= 1.f) { gunHeat = 1.f; gunHot = true; toast("Cannon overheated", "", .9f); break; }
@@ -289,7 +295,7 @@ static void updateShots(float dt) {
     if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { impactFx(s.p, s.kind); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
-      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); dead = true; break; }
+      for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); hitMarkT = .14f; hitMarkP = s.p; dead = true; break; }
       if (!dead) for (EMsl& m : emsls) if (m.life > 0 && segSphere(p0, s.p, m.p, 3.2f)) { m.life = 0; explode(m.p, 1.3f); dead = true; break; }
       if (!dead) for (Target* t : targets) if (t->alive && t->tank && t->visible && segSphere(p0, s.p, t->center + V3(0, 1.8f, 0), 5.8f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); gunHitTank(t, s.p); dead = true; break; }
       if (!dead && bossHitSeg(p0, s.p, s.r, 1.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }
@@ -327,6 +333,7 @@ static void updateEMsls(float dt) {
 
 #include "boss.inc"
 #include "bossai.inc"
+#include "powerup.inc"
 static void updateCombat(float dt) {
   if (S.state != 1 || S.pause) return;
   updateGun(dt);
@@ -336,6 +343,7 @@ static void updateCombat(float dt) {
     if (e.type == EN_JET) updateJet(e, dt); else updateDrone(e, dt);
     if (S.state != 1) return;
   }
+  updateEyes(dt); updatePowerUps(dt);
   updateBoss(dt); if (S.state != 1) return;
   updateShots(dt); if (S.state != 1) return;
   updateEMsls(dt); if (S.state != 1) return;
@@ -368,11 +376,11 @@ static void buildEnemyMeshes() {
   emitCol(vt, V3(-1.9f, -.03f, -.18f), V3(1.9f, .03f, .18f), 0x20242a); emitCol(vt, V3(-.18f, -.03f, -1.9f), V3(.18f, .03f, 1.9f), 0x20242a);
   enDroneBody = makeMesh(vb); enDroneGlow = makeMesh(vg); enRotor = makeMesh(vt);
 }
-static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
+static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
 
 // ---------- drawing
 static void drawEnemies() {
-  drawBoss();
+  drawBoss(); if (S.state == 1) drawPowerUps();
   if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
   for (Enemy& e : enemies) {
     if (!e.alive || !clipVisible(e.p, 16.f)) continue;
