@@ -79,7 +79,7 @@ static const char* WFS =
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);float gl=step(.8,vn(v_pos.xz*.55+vec2(u_time*.5,u_time*.35)))*step(.7,vn(v_pos.xz*.13-vec2(u_time*.15,0.0)));col+=vec3(.8,.9,1.0)*gl*.5*(1.0-lava)*(1.0-fm);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
-  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*1.1),0.0);\n"
+  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*.96),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
   " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
@@ -139,12 +139,12 @@ static const char* FFS =
   "  c+=(vec3(1.0)-c)*min(b*(u_g.z*1.1/6.8),vec3(1.0));}\n"
   " c*=u_g.w;\n"
   // soft shoulder: highlights roll off towards white instead of clipping channel by channel
-  " vec3 o=max(c-.78,0.0);c=min(c,vec3(.78))+.22*(1.0-exp(-o/.22));\n"
+  " vec3 o=max(c-.7,0.0);c=min(c,vec3(.7))+.26*(1.0-exp(-o/.26));\n"
   // vibrance: lift dull colours more than already vivid ones
   " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));\n"
   " c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
   " c=mix(c,c*c*(3.0-2.0*c),u_g.x);\n"
-  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,1.06)*1.03+vec3(.03,.025,.01),0.0,1.0);c=mix(c,sqrt(c),.1);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
+  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,.97)+vec3(.012,.012,.016),0.0,1.0);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
   " l=dot(c,vec3(.299,.587,.114));\n"
   " c*=mix(vec3(1.0),u_shT*1.9,.36*(1.0-smoothstep(0.0,.55,l)));\n"
   " c*=mix(vec3(1.0),u_hiT*1.55,.30*smoothstep(.35,1.0,l));\n"
@@ -154,7 +154,7 @@ static const char* FFS =
   " {vec2 t=u_texel*clamp(u_vg.z*.6,1.0,2.0);vec2 j=vec2(sin(uv.y*83.0+uv.x*19.0),cos(uv.x*71.0-uv.y*23.0))*.3;\n"   // ink: lines where the stored distance jumps (silhouettes, ridges), drawn with a slightly wobbly pen
   "  float zc=texture2D(u_tex,uv).a,zl=texture2D(u_tex,uv+t*(vec2(-1.0,0.0)+j)).a,zr=texture2D(u_tex,uv+t*(vec2(1.0,0.0)+j)).a,zu=texture2D(u_tex,uv+t*(vec2(0.0,-1.0)+j)).a,zd=texture2D(u_tex,uv+t*(vec2(0.0,1.0)+j)).a;\n"
   "  float e=max(abs(zl+zr-2.0*zc),abs(zu+zd-2.0*zc));float ink=smoothstep(.013,.03,e)*(1.0-.55*smoothstep(.86,.97,zc));\n"   // second difference: a flat or sloped surface gives ~0, both sides of an edge give a big jump (a two-pixel pen line)
-  "  ink*=.86+.14*sin(uv.x*29.0+sin(uv.y*13.0)*2.0);c=mix(c,c*vec3(.2,.16,.24),ink*.9);}\n"   // pen pressure varies along the line; ink takes the colour of what it outlines
+  "  ink*=.86+.14*sin(uv.x*29.0+sin(uv.y*13.0)*2.0);c=mix(c,c*vec3(.34,.32,.4),ink*.62);}\n"   // pen pressure varies along the line; ink takes the colour of what it outlines
   " {vec2 pp=floor(uv/u_texel);float pn=fract(sin(dot(pp,vec2(12.9898,78.233)))*43758.5453);float fb=fract(sin(dot(floor(pp*vec2(.13,.5)),vec2(39.3,11.1)))*9631.7);c*=.975+.025*pn+.015*fb;}\n"   // paper grain
   " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"
   " gl_FragColor=vec4(min(c,vec3(1.0)),1.0);}\n";
@@ -378,10 +378,13 @@ static GLuint texRing() {
   return makeTex(32, 32, px, false, false);
 }
 static GLuint texWhite() { uint8_t px[4] = {255, 255, 255, 255}; return makeTex(1, 1, px, false, false); }
-static GLuint texFont() {
-  std::vector<uint8_t> px((size_t)FNT_CW * FNT_COLS * FNT_CH * 6 * 4);
-  for (int i = 0; i < FNT_CW * FNT_COLS * FNT_CH * 6; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; px[i * 4 + 3] = FNT_PX[i]; }
-  return makeTex(FNT_CW * FNT_COLS, FNT_CH * 6, px.data(), false, false);
+static GLuint texFont() {   // Poppins atlas (font.inc, base64 alpha), smooth: linear filtering + mipmaps
+  static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; int dv[256]; for (int i = 0; i < 256; i++) dv[i] = -1; for (int i = 0; i < 64; i++) dv[(unsigned char)T[i]] = i;
+  const int W = FNT_CW * FNT_COLS, H = FNT_CH * 6; std::vector<uint8_t> a; a.reserve(W * H); int acc = 0, bits = 0;
+  for (int k = 0; FNT_B64[k]; k++) for (const char* p = FNT_B64[k]; *p; p++) { int v = dv[(unsigned char)*p]; if (v < 0) continue; acc = (acc << 6) | v; bits += 6; if (bits >= 8) { bits -= 8; a.push_back((uint8_t)((acc >> bits) & 255)); } }
+  a.resize(W * H, 0); std::vector<uint8_t> px((size_t)W * H * 4);
+  for (int i = 0; i < W * H; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; px[i * 4 + 3] = a[i]; }
+  GLuint t = makeTex(W, H, px.data(), false, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
@@ -555,18 +558,19 @@ static void fillQuad(V3 a, V3 b, V3 c, V3 d, uint32_t col) {
   uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({b.x, b.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al});
   uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al}); uvRect.push_back({d.x, d.y, 0, 0, r, g, bb, al});
 }
-static float textW(const char* s, float px) {   // px = glyph cell height in screen pixels
-  float k = px / 16.f, w = 0; for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = 63; w += FNT_ADV[c - 32] * k; } return w;
+static const float FNT_SCALE = 1.42f;   // Poppins capitals fill ~60% of a cell: scale so caps are about as tall as px suggests
+static float textW(const char* s, float px) {   // px = text size in screen pixels (about the capital height + a little)
+  float k = px * FNT_SCALE / FNT_CH, w = 0; for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = 63; w += FNT_ADV[c - 32] * k; } return w;
 }
 // align: 0 left, 1 centre, 2 right
 static void drawText(const char* s, float x, float y, float px, uint32_t col, int align = 0, bool shadow = true) {
   float w = textW(s, px); if (align == 1) x -= w / 2; else if (align == 2) x -= w;
+  const float k = px * FNT_SCALE / FNT_CH, tw = (float)(FNT_CW * FNT_COLS), th = (float)(FNT_CH * 6), y0 = y - px * .24f;
   for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
-    float cx = x + (pass == 0 ? px * .12f : 0), cy = y + (pass == 0 ? px * .12f : 0); uint32_t c = pass == 0 ? ((col & 0xff000000) | 0) : col;
+    float off = pass == 0 ? std::max(1.f, px * .07f) : 0.f, cx = x + off, cy = y0 + off; uint32_t c = pass == 0 ? (((uint32_t)(((col >> 24) & 255) * .55f)) << 24) : col;   // soft drop shadow
     for (const char* p = s; *p; p++) {
       int ch = (unsigned char)*p; if (ch < 32 || ch > 126) ch = 63; int i = ch - 32;
-      float k = px / 16.f, tx = (i % FNT_COLS) * (float)FNT_CW, ty = (i / FNT_COLS) * (float)FNT_CH;
-      float tw = FNT_CW * FNT_COLS, th = FNT_CH * 6;
+      float tx = (i % FNT_COLS) * (float)FNT_CW, ty = (i / FNT_COLS) * (float)FNT_CH;
       pushQ(uvText, cx, cy, cx + FNT_CW * k, cy + FNT_CH * k, tx / tw, ty / th, (tx + FNT_CW) / tw, (ty + FNT_CH) / th, c);
       cx += FNT_ADV[i] * k;
     }

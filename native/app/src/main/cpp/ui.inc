@@ -2,7 +2,7 @@
 static float U = 4;   // 1% of screen height in pixels
 struct Rect { float x, y, w, h; };
 static bool inRect(const Rect& r, float x, float y) { return x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h; }
-static const uint32_t C_INK = 0x0a0b0d, C_CONC = 0x2a2d31, C_SLAB = 0x4b5056, C_HAZE = 0x9aa0a6, C_ROCKET = 0xe23b2e, C_AMBER = 0xffb21e, C_HUD = 0xe9ecef;
+static const uint32_t C_INK = 0x0a0b0d, C_CONC = 0x22304e, C_SLAB = 0x4b5056, C_HAZE = 0x9aa0a6, C_ROCKET = 0xf06a3a, C_AMBER = 0xffb04a, C_HUD = 0xe9ecef;
 static int boostId = -1, leverId = -1; static bool settingsFromPlay = false; static float touchFlash = 0;
 
 static void inkText(const char* s, float x, float y, float px, uint32_t col);
@@ -16,13 +16,13 @@ static void rRect(float x, float y, float w, float h, float rad, uint32_t c) {  
 }
 static uint32_t mixC(uint32_t a, uint32_t b, float t) { auto ch = [&](int s) { return (uint32_t)((((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t)) << s; }; return ch(16) | ch(8) | ch(0); }
 // cartoon panel: soft drop shadow, thick ink outline, rounded body with a glossy top and a darker belly
+// calm glass panel: soft shadow, rounded body, a hairline rim and a faint sheen on top
 static void chunkBox(Rect r, uint32_t fill, float fa, uint32_t border, float ba, bool shadow = true) {
-  (void)border; float o = std::max(2.f, U * .55f), rad = std::min(r.h * .3f, 2.6f * U);
-  if (shadow) rRect(r.x + o * .3f, r.y + o * 1.6f, r.w, r.h, rad, rgba(0x000000, .35f * std::max(fa, ba)));
-  rRect(r.x - o * .5f, r.y - o * .5f, r.w + o, r.h + o, rad + o * .5f, rgba(0x1c1630, std::max(fa, ba) * .95f));
-  rRect(r.x + o * .5f, r.y + o * .5f, r.w - o, r.h - o, rad - o * .5f, rgba(mixC(fill, 0x000000, .22f), fa));
-  rRect(r.x + o * .5f, r.y + o * .5f, r.w - o, r.h * .72f - o, rad - o * .5f, rgba(fill, fa));
-  rRect(r.x + o * 1.6f, r.y + o * 1.2f, r.w - o * 3.2f, std::max(o, r.h * .2f), std::min(rad, r.h * .1f), rgba(mixC(fill, 0xffffff, .45f), fa * .55f));
+  (void)border; (void)ba; float rad = std::min(r.h * .28f, 2.2f * U), o = std::max(1.f, U * .22f);
+  if (shadow) rRect(r.x, r.y + U * .5f, r.w, r.h, rad, rgba(0x000000, .22f * fa));
+  rRect(r.x - o, r.y - o, r.w + 2 * o, r.h + 2 * o, rad + o, rgba(0xffffff, .16f * fa));
+  rRect(r.x, r.y, r.w, r.h, rad, rgba(fill, fa));
+  rRect(r.x + o, r.y + o, r.w - 2 * o, r.h * .45f, rad, rgba(0xffffff, .06f * fa));
 }
 static void drawBtn(Rect r, const char* label, uint32_t fill, bool dim = false, float px = 0) {
   if (px <= 0) px = U * 2.6f;
@@ -40,12 +40,12 @@ static Rect rLaunch() { return {5 * U, 62 * U, 44 * U, 13 * U}; }
 static Rect rHangar() { return {5 * U, 78 * U, 21 * U, 10 * U}; }
 static Rect rSettingsB() { return {28 * U, 78 * U, 21 * U, 10 * U}; }
 static Rect rSel(int i) { return {58 * U, 13.5f * U + i * 21.5f * U, std::min(80.f * U, SW - 63.f * U), 16.5f * U}; }   // the four selectors on the right: MAP, MODE, DIFFICULTY, STAGE
-static Rect rBoost() { return {SW - 25 * U, SH - 26 * U, 21 * U, 21 * U}; }
-static Rect rDodge() { return {SW - 47 * U, SH - 17 * U, 17 * U, 17 * U - 4 * U + 4 * U}; }
-static Rect rFire() { return {SW - 47 * U, SH - 38 * U, 17 * U, 17 * U}; }
-static Rect rSpecial() { return {SW - 25 * U, SH - 50 * U, 17 * U, 17 * U}; }
-static Rect rGun() { return {SW - 70 * U, SH - 18 * U, 18 * U, 18 * U}; }   // hold: auto-aimed cannon
-static Rect rZap() { return {SW - 70 * U, SH - 38 * U, 18 * U, 17 * U}; }   // hold to charge the electric cannon, release to fire
+static Rect rBoost() { return {SW - (22.f + 7.f) * U, (58.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }
+static Rect rDodge() { return {SW - (35.f + 7.f) * U, (70.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }
+static Rect rFire() { return {SW - (38.f + 7.5f) * U, (90.f - 7.5f) * U, 2 * 7.5f * U, 2 * 7.5f * U}; }
+static Rect rSpecial() { return {SW - (50.f + 6.5f) * U, (64.f - 6.5f) * U, 2 * 6.5f * U, 2 * 6.5f * U}; }
+static Rect rGun() { return {SW - (16.f + 11.f) * U, (84.f - 11.f) * U, 2 * 11.f * U, 2 * 11.f * U}; }   // hold: auto-aimed cannon
+static Rect rZap() { return {SW - (52.f + 7.f) * U, (82.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }   // hold to charge the electric cannon, release to fire
 static Rect rHangar2() { return {5 * U, 78 * U, 14 * U, 10 * U}; } static Rect rUpgB() { return {20.f * U, 78 * U, 14 * U, 10 * U}; } static Rect rSettingsB2() { return {35 * U, 78 * U, 14 * U, 10 * U}; }
 static Rect rUpRow(int i) { return {6 * U, 15 * U + i * 13.f * U, SW - 12 * U, 11 * U}; }
 static bool upgOpen = false;
@@ -129,6 +129,29 @@ static void drawMissionHud() {   // health of the thing you are protecting, top 
 }
 #include "radar.inc"
 static void drawFunHud();
+// ---------- round HUD buttons: dark glass disc, thin rim, a white icon, and a progress ring in the button's colour
+static void arcRing(float cx, float cy, float r0, float r1, float a0, float a1, uint32_t col) {
+  int n = std::max(2, (int)(std::fabs(a1 - a0) / .18f)); for (int i = 0; i < n; i++) { float u0 = a0 + (a1 - a0) * i / n, u1 = a0 + (a1 - a0) * (i + 1) / n;
+    fillQuad(V3(cx + std::cos(u0) * r0, cy + std::sin(u0) * r0, 0), V3(cx + std::cos(u0) * r1, cy + std::sin(u0) * r1, 0), V3(cx + std::cos(u1) * r1, cy + std::sin(u1) * r1, 0), V3(cx + std::cos(u1) * r0, cy + std::sin(u1) * r0, 0), col); }
+}
+static void btnIcon(const char* lbl, float cx, float cy, float s, uint32_t c) {   // s: icon half-size
+  auto Q = [&](float ax, float ay, float bx, float by, float qx, float qy, float dx, float dy) { fillQuad(V3(cx + ax * s, cy + ay * s, 0), V3(cx + bx * s, cy + by * s, 0), V3(cx + qx * s, cy + qy * s, 0), V3(cx + dx * s, cy + dy * s, 0), c); };
+  std::string L = lbl;
+  if (L == "GUN" || L == "HOT") { arcRing(cx, cy, s * .62f, s * .78f, 0, 6.2832f, c); Q(-.1f, -1, .1f, -1, .1f, -.42f, -.1f, -.42f); Q(-.1f, .42f, .1f, .42f, .1f, 1, -.1f, 1); Q(-1, -.1f, -.42f, -.1f, -.42f, .1f, -1, .1f); Q(.42f, -.1f, 1, -.1f, 1, .1f, .42f, .1f); rRect(cx - s * .12f, cy - s * .12f, s * .24f, s * .24f, s * .12f, c); }
+  else if (L.rfind("FIRE", 0) == 0 || L == "RELOAD" || L == "BOOM") { Q(-.2f, -.35f, .2f, -.35f, .2f, .55f, -.2f, .55f); Q(-.2f, -.35f, 0, -1, 0, -1, .2f, -.35f); Q(-.2f, .25f, -.55f, .75f, -.2f, .55f, -.2f, .55f); Q(.2f, .25f, .55f, .75f, .2f, .55f, .2f, .55f); Q(-.12f, .6f, .12f, .6f, 0, 1, 0, 1); }
+  else if (L == "ROLL") { arcRing(cx, cy, s * .55f, s * .78f, -2.4f, 2.0f, c); float a = 2.0f; float ex = std::cos(a) * .665f, ey = std::sin(a) * .665f; Q(ex - .38f, ey - .05f, ex + .3f, ey - .22f, ex + .02f, ey + .38f, ex + .02f, ey + .38f); }
+  else if (L == "BOOST" || L == "SPEED") { for (int k = 0; k < 2; k++) { float y = -.15f + k * .55f; Q(-.8f, y + .25f, 0, y - .45f, 0, y - .1f, -.8f, y + .6f); Q(0, y - .45f, .8f, y + .25f, .8f, y + .6f, 0, y - .1f); } }
+  else if (L == "ZAP") { Q(.15f, -1, -.55f, .12f, -.05f, .12f, .4f, -1); Q(.05f, -.12f, .55f, -.12f, -.15f, 1, -.15f, 1); }
+  else { for (int i = 0; i < 5; i++) { float a0 = -1.5708f + i * 1.2566f, a1 = a0 + .6283f, a2 = a0 + 1.2566f; Q(0, 0, std::cos(a0), std::sin(a0), std::cos(a1) * .45f, std::sin(a1) * .45f, std::cos(a2), std::sin(a2)); } }
+}
+static void roundBtn(Rect r, const char* lbl, float fill, uint32_t col, bool down) {
+  float cx = r.x + r.w * .5f, cy = r.y + r.h * .5f, R = r.w * .5f;
+  rRect(cx - R, cy - R, 2 * R, 2 * R, R, rgba(0x0c1220, down ? .55f : .36f));
+  arcRing(cx, cy, R - R * .1f, R, -1.5708f, 4.7124f, rgba(0xffffff, .14f));
+  float f = clampf(fill, 0, 1); if (f > .002f) arcRing(cx, cy, R - R * .1f, R, -1.5708f, -1.5708f + f * 6.2832f, rgba(col, down ? 1.f : .85f));
+  btnIcon(lbl, cx, cy - R * .1f, R * .42f, rgba(down ? col : 0xffffff, f >= .999f || down ? .95f : .6f));
+  drawText(lbl, cx, cy + R * .48f, R * .2f, rgba(0xffffff, .75f), 1, false);
+}
 static void drawHud() {
   drawFunHud(); uiLayer();
   const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel(S.mode, big, sl, tl, lb);
@@ -149,9 +172,7 @@ static void drawHud() {
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1); float w = std::max(textW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.2f * U)) + 6 * U; Rect r{SW / 2 - w / 2, 15 * U + 6 * U, w, 10 * U};
     chunkBox(r, C_INK, .75f * a, C_AMBER, .9f * a); drawText(toastS.a.c_str(), SW / 2, r.y + 1.8f * U, 3.4f * U, rgba(C_HUD, a), 1); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, r.y + 6.2f * U, 2.2f * U, rgba(C_AMBER, a), 1); }
   // buttons
-  auto fillBtn = [&](Rect r, const char* lbl, float fill, uint32_t col, bool down) {
-    chunkBox(r, C_INK, .6f, down ? C_AMBER : C_HUD, .85f); float hh = (r.h - 1.6f * U) * clampf(fill, 0, 1); fillRect(r.x + .8f * U, r.y + r.h - .8f * U - hh, r.w - 1.6f * U, hh, rgba(col, .6f));
-    drawText(lbl, r.x + r.w / 2, r.y + (r.h - 2.8f * U) / 2, 2.8f * U, rgba(down ? C_AMBER : C_HUD, 1), 1); };
+  auto fillBtn = [&](Rect r, const char* lbl, float fill, uint32_t col, bool down) { roundBtn(r, lbl, fill, col, down); };
   if (SAVE.elec) fillBtn(rZap(), "ZAP", zapCd > 0 ? 1 - zapCd / .9f : (btnZap ? zapCharge : 1.f), 0x4ab4ff, zapCd > 0 || btnZap);
   fillBtn(rBoost(), ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, C_ROCKET, btnBoost); fillBtn(rDodge(), "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_ROCKET, S.dodgeCd > 0);
   { static char fb[16]; int am = ammoLeft(); if (ms.on) std::snprintf(fb, 16, "BOOM"); else if (am > 0) std::snprintf(fb, 16, "FIRE %d", am); else std::snprintf(fb, 16, "RELOAD");
@@ -209,10 +230,7 @@ static float hudRadius(V3 p, float r) {   // on-screen radius in pixels of a sph
   bool b1, b2; V3 a = projectPt(p, b1), c = projectPt(p + camUp * r, b2); return std::fabs((c.y - a.y) * .5f * SH);
 }
 // hit marker and the red "hurt" edge (state lives in fun.inc)
-static void inkText(const char* s, float x, float y, float px, uint32_t col) {   // fat cartoon lettering: dark outline all round, then the colour
-  float o = std::max(1.5f, px * .11f); for (int i = 0; i < 8; i++) { float a = i * .7853982f; drawText(s, x + std::cos(a) * o, y + std::sin(a) * o, px, rgba(0x1c1630, 1), 1, false); }
-  drawText(s, x, y + o * .9f, px, rgba(0x1c1630, 1), 1, false); drawText(s, x, y, px, rgba(col, 1), 1, false);
-}
+static void inkText(const char* s, float x, float y, float px, uint32_t col) { drawText(s, x, y, px, rgba(col, 1), 1, true); }
 static void drawFunHud() {
   if (cloudIn > .02f) fillRect(0, 0, (float)SW, (float)SH, rgba(0xf4f6ff, .78f * cloudIn));   // inside a cloud
   if (hurtT > 0 || S.hull <= 1) {   // red edge: flashes on a hit, pulses while the hull is nearly gone
@@ -276,22 +294,22 @@ static void drawCombatHud() {
 static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
 static std::string noDot(const char* s) { std::string o; for (const char* p = s; *p; p++) { if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB7) { o += "-"; p++; } else o += *p; } return o; }   // the pixel font has no middle dot
 static void drawMenu() {
-  for (int k = 0; k < 8; k++) { float t = k / 8.f; fillRect(0, 0, (54.f - 4.f * k) * U, (float)SH, rgba(0x1a1440, .09f + .02f * k)); (void)t; }   // the world shows through; a soft shade behind the left column
+  for (int k = 0; k < 8; k++) fillRect(0, 0, (56.f - 4.f * k) * U, (float)SH, rgba(0x0b1222, .07f + .015f * k));   // the world shows through; a soft shade behind the left column
   float bob = std::sin(S.t * 2.2f) * .6f * U;
-  inkText("BREAKER", 27 * U, 11 * U + bob, 8.5f * U, 0xffffff); inkText("RUN!", 27 * U, 21.5f * U - bob, 8.5f * U, 0xff5a3c);
-  inkText("CARTOON SKY ACES", 27 * U, 5 * U, 2.2f * U, 0xffd23a);
-  chunkBox({5 * U, 40 * U, 44 * U, 15 * U}, 0xf2a82a, .95f, C_AMBER, .9f);
-  inkText((std::to_string(SAVE.coins) + " COINS").c_str(), 27 * U, 42.f * U, 3.2f * U, 0xffffff); drawText((std::string("PLANE  ") + cur().name).c_str(), 27 * U, 48.6f * U, 2.2f * U, rgba(0x4a2a00, 1), 1, false);
-  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar2(), "HANGAR", 0x3f7fe0, false, 2.f * U); drawBtn(rUpgB(), "UPGRADE", 0x2fae6a, false, 2.f * U); drawBtn(rSettingsB2(), "SETTINGS", 0x7a52d8, false, 2.f * U);
+  inkText("BREAKER", 27 * U, 11 * U + bob, 8.f * U, 0xffffff); inkText("RUN", 27 * U, 21.5f * U - bob, 8.f * U, 0xff8a4a);
+  inkText("SKY ACES", 27 * U, 5.5f * U, 2.f * U, 0xb8c4dc);
+  chunkBox({5 * U, 40 * U, 44 * U, 15 * U}, 0x18223a, .82f, C_AMBER, .9f);
+  inkText((std::to_string(SAVE.coins) + " COINS").c_str(), 27 * U, 42.f * U, 3.2f * U, 0xffffff); drawText((std::string("PLANE  ") + cur().name).c_str(), 27 * U, 48.6f * U, 2.2f * U, rgba(0xb8c4dc, 1), 1, false);
+  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar2(), "HANGAR", 0x22304e, false, 2.f * U); drawBtn(rUpgB(), "UPGRADE", 0x22304e, false, 2.f * U); drawBtn(rSettingsB2(), "SETTINGS", 0x22304e, false, 2.f * U);
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
   bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "STAGE " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
   const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const char* nm[4] = {M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()};
-  for (int i = 0; i < 4; i++) { Rect r = rSel(i); inkText(lab[i], r.x + textW(lab[i], 2.1f * U) * .5f + U, r.y - 4.4f * U, 2.1f * U, 0xffd23a); chunkBox(r, i == 0 ? 0x3f7fe0 : i == 1 ? 0x7a52d8 : i == 2 ? 0xe0573f : 0x2fae6a, .95f, C_HUD, .5f);
-    inkText("<", r.x + 3.5f * U, r.y + 5.8f * U, 4.5f * U, 0xffd23a); inkText(">", r.x + r.w - 3.5f * U, r.y + 5.8f * U, 4.5f * U, 0xffd23a);
+  for (int i = 0; i < 4; i++) { Rect r = rSel(i); drawText(lab[i], r.x + U, r.y - 3.8f * U, 1.9f * U, rgba(0xffa25a, 1), 0, true); chunkBox(r, 0x18223a, .82f, C_HUD, .5f);
+    inkText("<", r.x + 3.5f * U, r.y + 6.2f * U, 3.6f * U, 0xffa25a); inkText(">", r.x + r.w - 3.5f * U, r.y + 6.2f * U, 3.6f * U, 0xffa25a);
     inkText(nm[i], r.x + r.w / 2, r.y + 3.6f * U, 3.2f * U, 0xffffff); drawText(noDot(sb[i]).c_str(), r.x + r.w / 2, r.y + 10.4f * U, 1.7f * U, rgba(0xf4ecff, 1), 1); }
 }
 static void drawDead() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(0x2a1f5a, .78f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, .76f));
   drawText(S.endKick.c_str(), 5 * U, 8 * U, 2.4f * U, rgba(0xffd23a, 1));
   std::string t = S.endTitle; size_t sp = t.find(' '); std::string a = sp == std::string::npos ? t : t.substr(0, sp), b = sp == std::string::npos ? "" : t.substr(sp + 1);
   inkText(a.c_str(), 5 * U + textW(a.c_str(), 6.5f * U) * .5f, 14 * U, 6.5f * U, 0xffffff); inkText(b.c_str(), 5 * U + textW(b.c_str(), 6.5f * U) * .5f, 23 * U, 6.5f * U, 0xff5a3c);
@@ -327,9 +345,9 @@ static void drawHangar() {   // dark panels on the sides, the real 3D plane turn
   drawBtn(rBuy(), lbl.c_str(), C_ROCKET, dim);
 }
 static void drawSettings() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(0x2a1f5a, settingsFromPlay ? .82f : .72f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, settingsFromPlay ? .8f : .7f));
   inkText("SETTINGS", 5 * U + textW("SETTINGS", 5 * U) * .5f, 4 * U, 5 * U, 0xffffff); { Rect a = rSetRow(0), b = rSetRow(7); drawText("GAME", a.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); drawText("GRAPHICS", b.x, 12.2f * U, 2.2f * U, rgba(C_AMBER, 1)); }
-  for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); chunkBox(r, i < 7 ? 0x3f7fe0 : 0x7a52d8, .95f, C_HUD, .4f); drawText(rows[i].name, r.x + 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(0xffffff, 1));
+  for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); chunkBox(r, 0x18223a, .85f, C_HUD, .4f); drawText(rows[i].name, r.x + 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(0xffffff, 1));
     std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
     drawText(("< " + v + " >").c_str(), r.x + r.w - 2.5f * U, r.y + 3 * U, 2.3f * U, rgba(0xffd23a, 1), 2); }
   drawBtn(rSetBack(), "BACK", C_ROCKET); if (settingsFromPlay) drawBtn(rEnd(), "END RUN", 0x7a52d8);
@@ -405,9 +423,9 @@ static void wsTouch(float x, float y) {
 // ---------- upgrades (shared by every plane): engine speed, afterburner, cannon damage, fire rate, and the electric cannon
 static const char* const UP_NAME[4] = {"ENGINE SPEED", "AFTERBURNER", "CANNON DAMAGE", "FIRE RATE"};
 static const char* const UP_DESC[4] = {"+5% cruise speed per level", "+6% boost speed, burns less fuel", "+15% damage per level (cannon and zap)", "+12% rounds per second per level"};
-static const uint32_t UP_COL[5] = {0x3f7fe0, 0xe0573f, 0xf2a82a, 0x7a52d8, 0x4ab4ff};
+static const uint32_t UP_COL[5] = {0x18223a, 0x18223a, 0x18223a, 0x18223a, 0x1a2c48};
 static void drawUpgrades() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(0x2a1f5a, .82f));
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, .8f));
   inkText("UPGRADES", 6 * U + textW("UPGRADES", 5 * U) * .5f, 4 * U, 5 * U, 0xffffff);
   { std::string c = std::to_string(SAVE.coins) + " COINS"; inkText(c.c_str(), SW * .5f + 8 * U, 5 * U, 3 * U, 0xffd23a); }
   for (int i = 0; i < 5; i++) {
@@ -416,8 +434,8 @@ static void drawUpgrades() {
     drawText(nm, r.x + 2.5f * U, r.y + 2 * U, 2.6f * U, rgba(0xffffff, 1)); drawText(ds, r.x + 2.5f * U, r.y + 6.4f * U, 1.6f * U, rgba(0xf4ecff, 1));
     float bx = r.x + r.w - 20 * U; Rect b = {bx, r.y + 1.5f * U, 18 * U, r.h - 3 * U};
     if (i < 4) { for (int k = 0; k < UP_MAX; k++) { float px = r.x + r.w * .55f + k * 3.6f * U; rRect(px, r.y + 3.5f * U, 2.8f * U, 4 * U, .8f * U, rgba(0x1c1630, .9f)); if (k < SAVE.up[i]) rRect(px + .4f * U, r.y + 3.9f * U, 2.f * U, 3.2f * U, .6f * U, rgba(0xffd23a, 1)); }
-      if (SAVE.up[i] >= UP_MAX) drawBtn(b, "MAX", 0x2fae6a, true, 2.2f * U); else { std::string c = std::to_string(upCost(i)); drawBtn(b, c.c_str(), SAVE.coins >= upCost(i) ? 0x2fae6a : 0x555060, SAVE.coins < upCost(i), 2.2f * U); } }
-    else { if (SAVE.elec) drawBtn(b, "OWNED", 0x2fae6a, true, 2.2f * U); else { std::string c = std::to_string(ELEC_COST); drawBtn(b, c.c_str(), SAVE.coins >= ELEC_COST ? 0x2fae6a : 0x555060, SAVE.coins < ELEC_COST, 2.2f * U); } }
+      if (SAVE.up[i] >= UP_MAX) drawBtn(b, "MAX", 0x2a6a52, true, 2.2f * U); else { std::string c = std::to_string(upCost(i)); drawBtn(b, c.c_str(), SAVE.coins >= upCost(i) ? C_ROCKET : 0x3a4258, SAVE.coins < upCost(i), 2.2f * U); } }
+    else { if (SAVE.elec) drawBtn(b, "OWNED", 0x2a6a52, true, 2.2f * U); else { std::string c = std::to_string(ELEC_COST); drawBtn(b, c.c_str(), SAVE.coins >= ELEC_COST ? C_ROCKET : 0x3a4258, SAVE.coins < ELEC_COST, 2.2f * U); } }
   }
   drawBtn(rSetBack(), "BACK", C_ROCKET);
 }
@@ -436,7 +454,7 @@ static void bigStar(float cx, float cy, float R, uint32_t col) {
   for (int i = 0; i < 5; i++) { float a0 = -1.5708f + i * 1.2566f, a1 = a0 + .6283f, a2 = a0 + 1.2566f; V3 c(cx, cy, 0), p0(cx + std::cos(a0) * R, cy + std::sin(a0) * R, 0), p1(cx + std::cos(a1) * R * .45f, cy + std::sin(a1) * R * .45f, 0), p2(cx + std::cos(a2) * R, cy + std::sin(a2) * R, 0); fillQuad(c, p0, p1, p2, col); }
 }
 static void drawResults() {
-  fillRect(0, 0, (float)SW, (float)SH, rgba(0x120c2a, .55f)); Rect p = rResPanel(); chunkBox(p, 0x3a2f7a, .96f, C_HUD, .9f);
+  fillRect(0, 0, (float)SW, (float)SH, rgba(0x060a14, .5f)); Rect p = rResPanel(); chunkBox(p, 0x141d33, .94f, C_HUD, .9f);
   bool fin = S.level == 25; std::string t = fin ? "CAMPAIGN COMPLETE!" : "STAGE " + std::to_string(S.level) + " CLEAR";
   inkText(t.c_str(), p.x + p.w * .5f, p.y + 4 * U, 4.f * U, fin ? 0xffd23a : 0xffffff);
   for (int k = 0; k < 3; k++) { float cx = p.x + p.w * .5f + (k - 1) * 14 * U, cy = p.y + 19 * U - (k == 1 ? 1.5f * U : 0), R = (k == 1 ? 6.5f : 5.5f) * U;
@@ -448,7 +466,7 @@ static void drawResults() {
   std::snprintf(b, 64, "%d", lost); line("HULL LOST  (1 OR LESS FOR A STAR)", b, lost <= 1);
   std::snprintf(b, 64, "+%d", S.runCoins - stCoins0); line("COINS THIS STAGE", b, true);
   std::snprintf(b, 64, "+%d", stBonus); line("STAR BONUS", b, true);
-  drawBtn(rResMenu(), "MENU", 0x7a52d8, false, 2.4f * U); drawBtn(rResNext(), fin ? "KEEP GOING" : "NEXT STAGE", 0x2fae6a, false, 2.6f * U);
+  drawBtn(rResMenu(), "MENU", 0x22304e, false, 2.4f * U); drawBtn(rResNext(), fin ? "KEEP GOING" : "NEXT STAGE", C_ROCKET, false, 2.6f * U);
 }
 static void drawUI() {
   if (S.state == 1 && !settingsOpen) { drawHud(); if (resultsOpen) { uiLayer(); drawResults(); } }
