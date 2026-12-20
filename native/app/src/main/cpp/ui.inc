@@ -218,6 +218,21 @@ static void drawFunHud() {
   }
   if (hitMarkT > 0) { float x, y, an; if (hudPoint(hitMarkP, x, y, an)) { float d = 1.6f * U, g = .7f * U; uint32_t c = rgba(0xffffff, hitMarkT / .14f);
     for (int i = 0; i < 4; i++) { float sx = (i & 1) ? 1.f : -1.f, sy = (i & 2) ? 1.f : -1.f; fillQuad(V3(x + sx * g, y + sy * g - 2, 0), V3(x + sx * (g + d), y + sy * (g + d) - 2, 0), V3(x + sx * (g + d), y + sy * (g + d) + 2, 0), V3(x + sx * g, y + sy * g + 2, 0), c); } } }
+  if (speedK > .05f) {   // cartoon speed lines rushing in from the edges while boosting
+    float cx = SW * .5f, cy = SH * .46f, R0 = std::hypot((float)SW, (float)SH) * .5f; uint32_t seed = (uint32_t)(S.t * 24.f);
+    for (int i = 0; i < 34; i++) { uint32_t h = (seed * 2654435761u) ^ (i * 40503u); h ^= h >> 13; h *= 1274126177u; float a = (h & 1023) / 1023.f * 6.2831853f, ln = .18f + ((h >> 10) & 255) / 255.f * .22f, w = (1.f + ((h >> 18) & 3)) * .25f * U;
+      float c = std::cos(a), sn = std::sin(a), r1 = R0 * (1.02f), r0 = R0 * (1.f - ln); V3 nx(-sn * w, c * w, 0);
+      V3 A(cx + c * r0, cy + sn * r0, 0), B(cx + c * r1, cy + sn * r1, 0); fillQuad(A, B + nx, B - nx, A, rgba(0xffffff, .8f * speedK)); } }
+  for (const Enemy& e : enemies) {   // dizzy stars circling a battered enemy
+    if (!e.alive || e.dizzy <= .05f) continue; float x, y, an; if (!hudPoint(e.p + e.up * (e.R * .9f), x, y, an)) continue;
+    float rr = clampf(hudRadius(e.p, e.R), 1.5f * U, 9.f * U), al = clampf(e.dizzy * 2.f, 0, 1);
+    for (int k = 0; k < 3; k++) { float a = S.t * 6.f + k * 2.094f, sx = x + std::cos(a) * rr * .9f, sy = y + std::sin(a) * rr * .28f, ss = std::max(.9f * U, rr * .22f) * (.8f + .25f * std::sin(a));
+      toonStar(sx, sy, ss * 1.25f, a, rgba(0x1c1630, al), 5); toonStar(sx, sy, ss, a, rgba(0xffe040, al), 5); } }
+  for (const Drop& d : drops) {   // sweat drops
+    float x, y, an; if (!hudPoint(d.p, x, y, an)) continue; float r = clampf(hudRadius(d.p, .55f), .5f * U, 1.6f * U), al = clampf((d.dur - d.t) / .2f, 0, 1);
+    for (int pass = 0; pass < 2; pass++) { float o = pass == 0 ? std::max(1.5f, r * .25f) : 0.f; uint32_t c = pass == 0 ? rgba(0x1c1630, al) : rgba(0x8ad8ff, al);
+      rRect(x - r - o, y - r - o, 2 * (r + o), 2 * (r + o), r + o, c); fillQuad(V3(x - (r + o) * .8f, y - r * .3f, 0), V3(x, y - r * 2.4f - o, 0), V3(x + (r + o) * .8f, y - r * .3f, 0), V3(x, y, 0), c); }
+    rRect(x - r * .45f, y - r * .4f, r * .4f, r * .4f, r * .2f, rgba(0xffffff, al)); }
   for (const Pop& q : pops) {
     float x, y, an; if (!hudPoint(q.p, x, y, an)) continue;
     float t = q.t, s = t < .1f ? t / .1f * 1.3f : t < .2f ? 1.3f - (t - .1f) * 3.f : 1.f, fade = clampf((q.dur - t) / .2f, 0, 1); if (fade <= 0) continue;

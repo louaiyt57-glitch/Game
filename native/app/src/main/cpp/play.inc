@@ -87,7 +87,8 @@ static bool targetExists(Target* t) { return std::find(targets.begin(), targets.
 // ---------- effects
 static float expLightI = 0;
 static V3 expLightPos;
-static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());   // (defined with the enemies)
+static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());
+static void popWord(V3 p, const char* w, uint32_t col, float sz, float dur = .95f); static void popScreen(const char* w, uint32_t col, float sz);   // comic words (fun.inc)   // (defined with the enemies)
 static void explode(V3 pos, float size) {
   const float q = Q(), sz = size, sq = std::sqrt(sz);
   addFlare(pos, 8.f * sz, 0xfff3d0, .14f); addFlare(pos, 4.2f * sz, 0xffffff, .1f);   // hard white-hot flash
@@ -235,7 +236,7 @@ static void dodge() {
   if (!livePlay() || S.dodgeCd > 0 || ms.on) return;
   const Rocket& R = cur(); float ix = stick.x;
   S.dodgeDir = std::fabs(ix) > .2f ? (ix > 0 ? 1.f : -1.f) : (frand() < .5f ? -1.f : 1.f);
-  S.dodgeT = .38f; S.dodgeCd = R.dcd; S.invuln = std::max(S.invuln, .55f); sWhoosh();
+  S.dodgeT = .38f; S.dodgeCd = R.dcd; S.invuln = std::max(S.invuln, .55f); sWhoosh(); popScreen(frand() < .5f ? "WHEE!" : "WHOOSH!", 0x5ad8ff, .8f);
   vel += rgtV * (S.dodgeDir * 36);
   sparkBurst(shipPos, -rgtV.x * S.dodgeDir, 0, -rgtV.z * S.dodgeDir, 10);
 }
@@ -293,7 +294,7 @@ static void fireMissile() {
   if (fireCd > 0) return;
   int side = mount[0] ? 0 : 1; mount[side] = false; mountAnim[side] = 0; ms.side = side;
   V3 rt = rgtV, up = upV;
-  ms.on = true; ms.p = shipPos + rt * ((side ? -1.f : 1.f) * mntX * SHIP_S * shipK()) + up * (mntZ * SHIP_S * shipK()) + fwdV * (mntY * SHIP_S * shipK() + 3.f); ms.yaw = std::atan2(-fwdV.x, -fwdV.z); ms.pitch = std::asin(clampf(fwdV.y, -1.f, 1.f)); ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
+  ms.on = true; popWord(shipPos + fwdV * 14.f, "FWOOSH!", 0xffa020, .85f, .7f); ms.p = shipPos + rt * ((side ? -1.f : 1.f) * mntX * SHIP_S * shipK()) + up * (mntZ * SHIP_S * shipK()) + fwdV * (mntY * SHIP_S * shipK() + 3.f); ms.yaw = std::atan2(-fwdV.x, -fwdV.z); ms.pitch = std::asin(clampf(fwdV.y, -1.f, 1.f)); ms.yawV = ms.pitchV = 0; ms.sx = ms.sy = 0; ms.roll = 0;
   ms.speed = std::max(vel.len() * 1.15f, 110.f) * look().mSpd; ms.life = MSL_LIFE; ms.d = fwdV; stick.x = stick.y = 0;
   sWhoosh(); flash(0xffffff, .15f); toast("Missile away", "Steer it - press again to detonate", 1.6f);
 }
@@ -470,7 +471,7 @@ static void updatePlay(float dt) {
     S.yaw += S.yawV * dt; S.pitch += S.pitchV * dt; if (ci != 4 && std::fabs(S.sy) < .08f) S.pitch *= 1 - std::min(1.f, dt * .45f); S.pitch = clampf(S.pitch, ci == 4 ? -1.5f : -1.2f, ci == 4 ? 1.5f : 1.2f);
     { V3 aw; if (noseAssist(aw)) { float k2 = std::min(1.f, dt * 2.f) * .5f; S.yaw += angDiff(std::atan2(-aw.x, -aw.z) - S.yaw) * k2; S.pitch += (std::asin(clampf(aw.y, -.99f, .99f)) - S.pitch) * k2; } }
   }
-  bool wantB = btnBoost && !ms.on && S.energy > .04f && !warping; S.boostOn = wantB;
+  bool wantB = btnBoost && !ms.on && S.energy > .04f && !warping; if (wantB && !S.boostOn) popScreen("ZOOM!", 0xffd23a, .9f); S.boostOn = wantB;
   S.energy = clampf(S.energy + (wantB ? -R.use : R.regen) * dt, 0, 1);
   if (warping) { S.warpT -= dt; S.speed += (230 - S.speed) * std::min(1.f, dt * 6); } else if (ci != 4) S.speed += ((wantB ? vBo : vSp) - S.speed) * std::min(1.f, dt * (wantB ? 3.5f : 1.8f));
   S.dodgeCd = std::max(0.f, S.dodgeCd - dt); S.invuln = std::max(0.f, S.invuln - dt); S.comboT = std::max(0.f, S.comboT - dt); S.spCd = std::max(0.f, S.spCd - dt);
