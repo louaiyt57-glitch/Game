@@ -226,6 +226,7 @@ static void drawCombatHud() {
     for (int k = 0; k < bs.nsub; k++) { float sf = bs.subMax > 0 ? clampf(bs.sub[k] / bs.subMax, 0.f, 1.f) : 0.f; fillRect(SW / 2.f - bs.nsub * 1.3f * U + k * 2.6f * U, by + bh + 1.f * U, 2.f * U, .8f * U, rgba(sf > 0 ? 0xffffff : 0x555555, sf > 0 ? .9f : .6f)); }
     float px, py, ang; V3 bp = bs.p; if (hudPoint(bp, px, py, ang)) hudBracket(px, py, clampf(hudRadius(bp, BOSSD[bs.id].R) * 1.2f, 3.f * U, 12.f * U), t, rgba(bc, .9f)); else hudArrow(px, py, ang, rgba(bc, .95f));
     char b[24]; std::snprintf(b, 24, "%dm", (int)(bs.p - shipPos).len()); drawText(b, SW / 2.f, 18.6f * U, 1.6f * U, rgba(0xffffff, .8f), 1);
+    if (!bs.dead) { char ab[40]; std::snprintf(ab, 40, "ABILITIES %d/6", std::min(6, bs.nAb + bs.phase)); drawText(ab, SW / 2.f, 21.f * U, 1.4f * U, rgba(0xffffff, .6f), 1); if (bs.act >= 0) drawText(bsAbName(bs.id, bs.act), SW / 2.f, 23.4f * U, 2.f * U, rgba(bc, 1), 1); }
   } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); drawText(b, SW / 2.f, 13.4f * U, 1.9f * U, rgba(RED, 1), 1); } }
 }
 static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
