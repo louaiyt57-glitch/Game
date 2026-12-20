@@ -67,6 +67,13 @@ int main(int argc, char** argv) {
   snprintf(nm, 256, "%s/eyes_2.ppm", out); save(nm); ms.on = false;
   killEnemy(enemies[1]); for (int f = 0; f < 4; f++) { place(); aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); } snprintf(nm, 256, "%s/eyes_3.ppm", out); save(nm);
   damagePlayer(1.f, true); hold(3); snprintf(nm, 256, "%s/eyes_4.ppm", out); save(nm); enemies.clear();
+  // 7) power-ups: capsules ahead, then one picked up (shield bubble + chips)
+  hold(20); enemies.clear(); clearPowerUps(); for (int i = 0; i < PU_N; i++) { PowerUp u; u.type = i; u.p = shipPos + fwdV * 70.f + rgtV * ((i - 2) * 12.f) + V3(0, 4, 0); powerUps.push_back(u); }
+  hold(2); snprintf(nm, 256, "%s/pu_0.ppm", out); save(nm);
+  for (int i = 0; i < PU_N; i++) if (powerUps.size()) { int before = (int)powerUps.size(); grabPowerUp(powerUps.back()); powerUps.pop_back(); (void)before; }
+  hold(6); snprintf(nm, 256, "%s/pu_1.ppm", out); save(nm); if (shieldT <= 0 || tripleT <= 0 || doubleT <= 0) { printf("power-up timers not set\n"); fails++; }
+  { int n0 = (int)shots.size(); btnGun = true; hold(6); btnGun = false; printf("triple gun shots %d\n", (int)shots.size() - n0); }
+  clearPowerUps();
   // 5) afterburner
   hold(60); btnBoost = true; S.energy = 1.f; hold(14); snprintf(nm, 256, "%s/boost_0.ppm", out); save(nm); btnBoost = false;
   printf("FAILS %d\n", fails); return fails ? 1 : 0;

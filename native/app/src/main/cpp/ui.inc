@@ -228,11 +228,12 @@ static void drawFunHud() {
     float rr = clampf(hudRadius(e.p, e.R), 1.5f * U, 9.f * U), al = clampf(e.dizzy * 2.f, 0, 1);
     for (int k = 0; k < 3; k++) { float a = S.t * 6.f + k * 2.094f, sx = x + std::cos(a) * rr * .9f, sy = y + std::sin(a) * rr * .28f, ss = std::max(.9f * U, rr * .22f) * (.8f + .25f * std::sin(a));
       toonStar(sx, sy, ss * 1.25f, a, rgba(0x1c1630, al), 5); toonStar(sx, sy, ss, a, rgba(0xffe040, al), 5); } }
-  for (const Drop& d : drops) {   // sweat drops
-    float x, y, an; if (!hudPoint(d.p, x, y, an)) continue; float r = clampf(hudRadius(d.p, .55f), .5f * U, 1.6f * U), al = clampf((d.dur - d.t) / .2f, 0, 1);
-    for (int pass = 0; pass < 2; pass++) { float o = pass == 0 ? std::max(1.5f, r * .25f) : 0.f; uint32_t c = pass == 0 ? rgba(0x1c1630, al) : rgba(0x8ad8ff, al);
-      rRect(x - r - o, y - r - o, 2 * (r + o), 2 * (r + o), r + o, c); fillQuad(V3(x - (r + o) * .8f, y - r * .3f, 0), V3(x, y - r * 2.4f - o, 0), V3(x + (r + o) * .8f, y - r * .3f, 0), V3(x, y, 0), c); }
-    rRect(x - r * .45f, y - r * .4f, r * .4f, r * .4f, r * .2f, rgba(0xffffff, al)); }
+  { float tm[3] = {shieldT, tripleT, doubleT}; const int ty[3] = {PU_SHIELD, PU_TRIPLE, PU_DOUBLE}; int n = 0; for (float t : tm) if (t > 0) n++;   // active power-ups under the hull pips
+    float w = 11.f * U, h = 4.2f * U, x = SW * .5f - (n * (w + U) - U) * .5f, y = 8.2f * U;
+    for (int i = 0; i < 3; i++) { if (tm[i] <= 0) continue; if (tm[i] < 2.f && std::fmod(tm[i], .3f) < .12f) { x += w + U; continue; }
+      chunkBox({x, y, w, h}, PU_COL[ty[i]], .95f, C_HUD, .9f); char b[24]; std::snprintf(b, 24, "%s %d", PU_TAG[ty[i]], (int)std::ceil(tm[i])); inkText(b, x + w * .5f, y + h * .5f - 1.f * U, 2.f * U, 0xffffff); x += w + U; } }
+  for (const PowerUp& u : powerUps) { float x, y, an; if (!hudPoint(u.p, x, y, an)) continue; float d = u.p.dist(shipPos); if (d > 600.f) continue;   // tag over each capsule
+    inkText(PU_TAG[u.type], x, y - clampf(hudRadius(u.p, 3.f), 1.f * U, 6.f * U) - 3.f * U, 2.4f * U, PU_COL[u.type]); }
   for (const Pop& q : pops) {
     float x, y, an; if (!hudPoint(q.p, x, y, an)) continue;
     float t = q.t, s = t < .1f ? t / .1f * 1.3f : t < .2f ? 1.3f - (t - .1f) * 3.f : 1.f, fade = clampf((q.dur - t) / .2f, 0, 1); if (fade <= 0) continue;

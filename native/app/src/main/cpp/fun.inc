@@ -1,11 +1,10 @@
 // ---------- cartoon reactions
-// Enemies have big eyes that follow you, blink, squint when they get hit, and pop right out of their heads when your missile comes for them.
+// Bosses carry a big cartoon eye (boss.inc); enemies still flinch ("!!") when your missile comes for them and see stars when peppered.
 // Comic words ("BOOM!", "POW!", "OUCH!") burst out of hits and explosions; a red edge flashes when you are hurt.
 struct Pop { V3 p; char w[12]; float t = 0, dur = 1, sz = 1, rot = 0; uint32_t col = 0xffe040; };
 static std::vector<Pop> pops; static float hurtT = 0, hitMarkT = 0, ouchCd = 0, hitStop = 0, speedK = 0; static V3 hitMarkP;
-struct Drop { V3 p, v; float t = 0, dur = .7f; };                     // sweat drops flicked off a worried enemy
-struct EyeBall { V3 p, v, ax; float t = 0, rot = 0, r = 1; };         // eyes that fly off a destroyed enemy and bounce away
-static std::vector<Drop> drops; static std::vector<EyeBall> eyeBalls;
+static float shieldT = 0, tripleT = 0, doubleT = 0;   // power-up timers (powerup.inc)
+static void dropPowerUp(V3 p, float chance); static void clearPowerUps();
 static void stopTime(float t) { hitStop = std::max(hitStop, t); }      // a tiny freeze on big hits, like a cartoon impact frame
 static void popWord(V3 p, const char* w, uint32_t col, float sz, float dur) {
   if (pops.size() >= 10) pops.erase(pops.begin());
@@ -40,43 +39,6 @@ static void updateEyes(float dt) {
     float want = e.shocked ? 1.f : 0.f; e.eyeV += ((want - e.eyeP) * 190.f - e.eyeV * 6.5f) * dt; e.eyeP += e.eyeV * dt;   // springy: overshoots, wobbles, settles
     e.blink -= dt; if (e.blink < -.12f) e.blink = 1.8f + frand() * 3.f;
     e.dizzy = std::max(0.f, e.dizzy - dt);
-    if (e.eyeK > .25f && frand() < dt * (e.shocked ? 9.f : 3.f) && drops.size() < 40) { float sd = frand() < .5f ? -1.f : 1.f; Drop d; d.p = e.p + e.up * (e.R * .55f) + e.rgt * (sd * e.R * .45f); d.v = e.rgt * (sd * 7.f) + e.up * 7.f + e.v * .9f; drops.push_back(d); }
   }
-  for (auto& d : drops) { d.t += dt; d.v.y -= 30.f * dt; d.p += d.v * dt; } drops.erase(std::remove_if(drops.begin(), drops.end(), [](const Drop& d) { return d.t >= d.dur; }), drops.end());
-  for (auto& b : eyeBalls) { b.t += dt; b.v.y -= 32.f * dt; b.p += b.v * dt; b.rot += dt * 9.f; float g = gH(b.p.x, b.p.z) + b.r; if (b.p.y < g) { b.p.y = g; b.v.y = std::fabs(b.v.y) * .55f; b.v.x *= .7f; b.v.z *= .7f; } }
-  eyeBalls.erase(std::remove_if(eyeBalls.begin(), eyeBalls.end(), [](const EyeBall& b) { return b.t > 3.f; }), eyeBalls.end());
   speedK += ((S.boostOn ? 1.f : 0.f) - speedK) * std::min(1.f, dt * 6.f);
-}
-static void eyesFly(const Enemy& e) {   // the eyes survive the blast and go bouncing off on their own
-  if (eyeBalls.size() > 16) eyeBalls.erase(eyeBalls.begin(), eyeBalls.begin() + 2);
-  float k = e.type == EN_JET ? 1.f : .8f;
-  for (int s = -1; s <= 1; s += 2) { EyeBall b; b.r = 1.05f * k * 1.3f; b.p = e.p + e.up * (1.6f * k) + e.rgt * (s * 1.2f * k); b.v = e.rgt * (s * (9.f + frand() * 8.f)) + V3(0, 18.f + frand() * 10.f, 0) + e.v * .4f; eyeBalls.push_back(b); }
-}
-static void drawEyeBalls() {
-  buildEyeMesh();
-  for (const EyeBall& b : eyeBalls) {
-    float fade = clampf((3.f - b.t) / .4f, 0, 1), r = b.r * fade; if (r < .05f) continue;
-    Mat w; w.vc = true; w.unlit = true; w.tint = V3(.97f, .96f, .92f); setMat(w); drawMesh(eyeMesh, mul(mTrans(b.p.x, b.p.y, b.p.z), mScale(r, r, r)));
-    V3 d(std::cos(b.rot), std::sin(b.rot * .7f) * .5f, std::sin(b.rot)); d = d.norm(); V3 pc = b.p + d * (r * .8f);   // pupil rolls round and round: dazed
-    Mat k; k.vc = true; k.tint = V3(.04f, .03f, .06f); setMat(k); drawMesh(eyeMesh, mul(mTrans(pc.x, pc.y, pc.z), mScale(r * .42f, r * .42f, r * .42f)));
-  }
-}
-static void drawEyes(const Enemy& e) {
-  buildEyeMesh(); const bool jet = e.type == EN_JET;
-  float k = jet ? (e.var == 2 ? 1.25f : 1.f) : .8f, r = 1.05f * k * (1.f + .75f * e.eyeK);   // eye radius grows with fear
-  V3 base = jet ? e.p + e.fwd * (2.4f * k) + e.up * (1.7f * k) : e.p + e.fwd * (2.2f * k) + e.up * (.9f * k);
-  float pop = std::max(-.3f, e.eyeP) * 2.4f * k, sq = (e.flashT > 0 || e.blink < 0) ? .22f : 1.f;   // pops forward; squeezed shut when hit or blinking
-  float angry = .5f * (1.f - e.eyeK) - .45f * e.eyeK;   // brows: angry slant when hunting you, flung up when scared
-  for (int s = -1; s <= 1; s += 2) {
-    V3 c = base + e.rgt * (s * 1.15f * k * (1.f + .3f * e.eyeK)) + e.fwd * pop + e.up * (pop * .25f);
-    Mat w; w.vc = true; w.unlit = true; w.tint = V3(.97f, .96f, .92f); setMat(w); drawMesh(eyeMesh, mul(mTrans(c.x, c.y, c.z), mul(basisM(e.rgt, e.up, e.fwd), mScale(r, r * sq, r))));
-    if (sq > .5f) {
-      V3 look = (camPos - c).norm(); float jit = e.eyeK > .8f ? .05f * std::sin(S.t * 60.f + s) : 0.f, pr = r * (.46f - .28f * e.eyeK);   // pupils shrink to dots in terror
-      V3 pc = c + look * (r * .78f) + e.rgt * (jit * r);
-      Mat b; b.vc = true; b.tint = V3(.04f, .03f, .06f); setMat(b); drawMesh(eyeMesh, mul(mTrans(pc.x, pc.y, pc.z), mScale(pr, pr, pr)));
-    }
-    V3 bc = c + e.up * (r * (1.15f + .5f * e.eyeK)) + e.fwd * (r * .2f);
-    Mat br; br.tint = V3(.08f, .06f, .1f); setMat(br);
-    drawMesh(cubeMesh, mul(mTrans(bc.x, bc.y, bc.z), mul(basisM(e.rgt, e.up, e.fwd), mul(mRotZ(s * angry), mScale(r * 1.25f, r * .26f, r * .35f)))));
-  }
 }
