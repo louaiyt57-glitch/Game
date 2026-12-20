@@ -101,7 +101,7 @@ static const char* PVS =
   "void main(){v_uv=a_uv;v_col=a_col;v_dep=dot(a_pos-u_cam,u_camF);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
 static const char* PFS =
   "precision mediump float;uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
-  "void main(){float a=v_col.a*texture2D(u_tex,v_uv).a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb,u_fogC,f),a);}\n";
+  "void main(){vec4 t=texture2D(u_tex,v_uv);float a=v_col.a*t.a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb*t.rgb,u_fogC,f),a);}\n";
 
 // ---------- sky shader (no fog, no depth)
 static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;void main(){v_uv=a_uv;gl_Position=u_vp*vec4(a_pos,1.0);}\n";
@@ -310,6 +310,34 @@ static GLuint texSoft() {
   uint8_t px[8 * 8 * 4]; for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { bool on = std::hypot(x - 3.5f, y - 3.5f) < 3.7f; uint8_t* p = px + (y * 8 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = on ? 255 : 0; }
   return makeTex(8, 8, px, false, false);
 }
+// soft turbulent puffs: a 2x2 atlas of 64 px cells (four different clouds). Smoke carries its own shading (dense core darker, thin rim lighter); fire stays white so the particle colour decides.
+static float pfHash(int x, int y, int s) { uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)s * 2246822519u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffffffu) / 16777216.f; }
+static float pfNoise(float x, float y, int s) {
+  int xi = (int)std::floor(x), yi = (int)std::floor(y); float fx = x - xi, fy = y - yi; fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
+  float a = pfHash(xi, yi, s), b = pfHash(xi + 1, yi, s), c = pfHash(xi, yi + 1, s), d = pfHash(xi + 1, yi + 1, s); return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
+}
+static float pfSmooth(float a, float b, float x) { float t = std::min(1.f, std::max(0.f, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
+static GLuint texPuff(bool smoke) {
+  const int C = 64, W = 128; static uint8_t px[W * W * 4];
+  for (int v = 0; v < 4; v++) for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) {
+    float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w);
+    float wx = u + .35f * (pfNoise(u * 2.1f + 5 + v * 3, w * 2.1f + 1, v) - .5f), wy = w + .35f * (pfNoise(u * 2.1f + 9, w * 2.1f + 4 + v * 5, v + 7) - .5f);   // domain warp: billowy, not blotchy
+    float n = 0, am = .5f, fq = 2.1f; for (int o = 0; o < 4; o++) { n += am * pfNoise((wx + 3) * fq + v * 17.3f, (wy + 3) * fq + v * 9.1f, v + o * 13); am *= .5f; fq *= 2.03f; } n /= .9375f;
+    float dn = n * 1.1f + (1 - r * r) * 1.3f - .86f, al = pfSmooth(0.f, .5f, dn) * pfSmooth(1.f, .7f, r);
+    float sh = smoke ? 1.f - .3f * pfSmooth(.1f, .9f, dn) + .1f * (n - .5f) : 1.f;   // self-shadowing
+    uint8_t* o = &px[(((v >> 1) * C + y) * W + (v & 1) * C + x) * 4]; uint8_t g = (uint8_t)(255.f * std::min(1.f, std::max(0.f, sh))); o[0] = o[1] = o[2] = g; o[3] = (uint8_t)(255.f * al);
+  }
+  return makeTex(W, W, px, false, false, true);
+}
+static GLuint texGlow() {   // radial falloff: sparks, embers, flashes, soft halos
+  static uint8_t px[64 * 64 * 4]; for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { float r = std::hypot((x + .5f) / 32.f - 1, (y + .5f) / 32.f - 1), a = std::pow(std::max(0.f, 1 - r), 2.f); uint8_t* o = &px[(y * 64 + x) * 4]; o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.f * a); }
+  return makeTex(64, 64, px, false, false, true);
+}
+static GLuint texRingSoft() {   // shockwave: a bright thin crest with a faint trailing wake
+  static uint8_t px[128 * 128 * 4]; for (int y = 0; y < 128; y++) for (int x = 0; x < 128; x++) { float r = std::hypot((x + .5f) / 64.f - 1, (y + .5f) / 64.f - 1), cr = (r - .8f) / .07f, a = std::exp(-cr * cr) + .22f * pfSmooth(.35f, .8f, r) * (1 - pfSmooth(.8f, .86f, r));
+    a *= pfSmooth(1.f, .9f, r); uint8_t* o = &px[(y * 128 + x) * 4]; o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.f * std::min(1.f, a)); }
+  return makeTex(128, 128, px, false, false, true);
+}
 static GLuint texRing() {
   static uint8_t px[32 * 32 * 4]; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { float d = std::hypot(x - 15.5f, y - 15.5f); uint8_t* p = px + (y * 32 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (d > 12.5f && d < 15.5f) ? 255 : 0; }
   return makeTex(32, 32, px, false, false);
@@ -322,7 +350,7 @@ static GLuint texFont() {
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
-static GLuint tSoft, tRing, tWhite, tFont;
+static GLuint tSoft, tRing, tWhite, tFont, tPuffS, tPuffF, tGlow, tRingS;
 static GLuint tSky = 0;
 
 static void pushTri(std::vector<Vert>& o, V3 a, V3 b, V3 c, uint32_t col, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float u2 = 0, float v2 = 0) {
@@ -389,35 +417,46 @@ static void emitTorus(std::vector<Vert>& o, float R, float r, int rs, int ts) {
 
 // ---------- particles (CPU billboards in a dynamic VBO)
 struct PVert { float x, y, z, u, v; uint8_t r, g, b, a; };
-struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1; V3 c0, c1; };
-struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
+struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, rot = 0, spin = 0, stretch = 0, pw = 1; int var = 0; bool ease = false, flat = false; V3 c0, c1; };
+struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, spin = 0, stretch = 0, pw = 1; bool ease = false, flat = false; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
+// spin: max rotation speed (rad/s, random sign); stretch: seconds of motion the quad is stretched along its velocity (sparks); ease: grows fast first, then settles (blasts);
+// pw: alpha fade exponent (>1 holds bright, then drops); flat: lies on the ground (dust rings)
+static V3 pCam;   // camera position for the stretched quads, set before the particle pass
 struct Pool {
-  std::vector<Particle> p; int cap = 0; bool add = true; GLuint tex = 0; GLuint vbo = 0; std::vector<PVert> buf;
-  void init(int n, bool additive) { cap = n; add = additive; p.clear(); p.reserve(n); }
+  std::vector<Particle> p; int cap = 0; bool add = true, atlas = false; GLuint tex = 0; GLuint vbo = 0; std::vector<PVert> buf;
+  void init(int n, bool additive, bool atl = false) { cap = n; add = additive; atlas = atl; p.clear(); p.reserve(n); }
   void emit(V3 pos, float vx, float vy, float vz, const PEmit& o) {
     if ((int)p.size() >= cap) return;
-    Particle q; q.pos = pos; q.vel = {vx, vy, vz}; q.life = q.max = o.life; q.s0 = o.s0; q.s1 = o.s1; q.g = o.g; q.drag = o.drag; q.a = o.a; q.c0 = rgbV(o.c0); q.c1 = rgbV(o.c1); p.push_back(q);
+    Particle q; q.pos = pos; q.vel = {vx, vy, vz}; q.life = q.max = o.life; q.s0 = o.s0; q.s1 = o.s1; q.g = o.g; q.drag = o.drag; q.a = o.a; q.c0 = rgbV(o.c0); q.c1 = rgbV(o.c1);
+    q.rot = frand() * 6.2831853f; q.spin = (frand() - .5f) * 2.f * o.spin; q.stretch = o.stretch; q.pw = o.pw; q.ease = o.ease; q.flat = o.flat; q.var = (int)(frand() * 4.f) & 3; p.push_back(q);
   }
   void update(float dt) {
     size_t w = 0;
     for (size_t i = 0; i < p.size(); i++) {
       Particle& q = p[i]; q.life -= dt; if (q.life <= 0) continue;
-      q.vel.y += q.g * dt; q.vel = q.vel * std::max(0.f, 1 - q.drag * dt); q.pos += q.vel * dt;
+      q.vel.y += q.g * dt; q.vel = q.vel * std::max(0.f, 1 - q.drag * dt); q.pos += q.vel * dt; q.rot += q.spin * dt;
       p[w++] = q;
     }
     p.resize(w);
   }
   void draw(V3 right, V3 up) {
     if (p.empty()) return;
-    buf.clear();
+    buf.clear(); const float ins = 1.f / 128.f;
     for (auto& q : p) {
-      float t = 1 - q.life / q.max, s = lerpf(q.s0, q.s1, t) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (1 - t);
+      float t = 1 - q.life / q.max, te = q.ease ? 1 - (1 - t) * (1 - t) : t, s = lerpf(q.s0, q.s1, te) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (q.pw == 1.f ? 1 - t : std::pow(1 - t, q.pw));
+      a *= clampf((q.pos.dist(pCam) - s) / (s * 2.5f), 0.f, 1.f);   // big puffs melt away near the camera instead of blocking the view
       V3 c = q.c0 * (1 - t) + q.c1 * t;
       uint8_t R = (uint8_t)(clampf(c.x, 0, 1) * 255), G = (uint8_t)(clampf(c.y, 0, 1) * 255), B = (uint8_t)(clampf(c.z, 0, 1) * 255), A = (uint8_t)(clampf(a, 0, 1) * 255);
-      V3 r = right * s, u = up * s; V3 a0 = q.pos - r - u, a1 = q.pos + r - u, a2 = q.pos + r + u, a3 = q.pos - r + u;
-      buf.push_back({a0.x, a0.y, a0.z, 0, 1, R, G, B, A}); buf.push_back({a1.x, a1.y, a1.z, 1, 1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, 1, 0, R, G, B, A});
-      buf.push_back({a0.x, a0.y, a0.z, 0, 1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, 1, 0, R, G, B, A}); buf.push_back({a3.x, a3.y, a3.z, 0, 0, R, G, B, A});
+      V3 ax, ay;
+      if (q.stretch > 0) { float sp = q.vel.len(); V3 dn = sp > .01f ? q.vel * (1.f / sp) : up, sd = dn.cross(pCam - q.pos); float sl = sd.len(); if (sl < 1e-4f) continue; ax = sd * (s / sl); ay = dn * (s + sp * q.stretch * .5f); }
+      else if (q.flat) { float cs = std::cos(q.rot), sn = std::sin(q.rot); ax = V3(cs, 0, sn) * s; ay = V3(-sn, 0, cs) * s; }
+      else { float cs = std::cos(q.rot), sn = std::sin(q.rot); ax = (right * cs + up * sn) * s; ay = (up * cs - right * sn) * s; }
+      float u0 = 0, v0 = 0, u1 = 1, v1 = 1; if (atlas) { u0 = (q.var & 1) * .5f + ins; v0 = (q.var >> 1) * .5f + ins; u1 = u0 + .5f - 2 * ins; v1 = v0 + .5f - 2 * ins; }
+      V3 a0 = q.pos - ax - ay, a1 = q.pos + ax - ay, a2 = q.pos + ax + ay, a3 = q.pos - ax + ay;
+      buf.push_back({a0.x, a0.y, a0.z, u0, v1, R, G, B, A}); buf.push_back({a1.x, a1.y, a1.z, u1, v1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, u1, v0, R, G, B, A});
+      buf.push_back({a0.x, a0.y, a0.z, u0, v1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, u1, v0, R, G, B, A}); buf.push_back({a3.x, a3.y, a3.z, u0, v0, R, G, B, A});
     }
+    if (buf.empty()) return;
     if (!vbo) glGenBuffers(1, &vbo);
     glBindBuffer(GL_ARRAY_BUFFER, vbo); glBufferData(GL_ARRAY_BUFFER, buf.size() * sizeof(PVert), buf.data(), GL_STREAM_DRAW);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)0);
@@ -429,7 +468,7 @@ struct Pool {
   }
   void lost() { vbo = 0; tex = 0; }
 };
-static Pool pFire, pSmoke, pRing;
+static Pool pFire, pSmoke, pRing, pGlow;
 
 // ---------- low-res framebuffer
 static GLuint fbo = 0, fbTex = 0, fbDepth = 0; static int fbW = 0, fbH = 0;
@@ -549,8 +588,8 @@ static void initGfx() {
   }
   glBindAttribLocation(progSh, 0, "a_pos"); glBindAttribLocation(progSh, 1, "a_nrm"); glBindAttribLocation(progSh, 2, "a_uv"); glBindAttribLocation(progSh, 3, "a_col"); glLinkProgram(progSh);
   for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]);
-  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont();
-  pFire.tex = tSoft; pSmoke.tex = tSoft; pRing.tex = tRing;
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffS = texPuff(true); tPuffF = texPuff(false); tGlow = texGlow(); tRingS = texRingSoft();
+  pFire.tex = tPuffF; pSmoke.tex = tPuffS; pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
   for (int j = 0; j < SR; j++) for (int i = 0; i < SG; i++) {
@@ -563,11 +602,11 @@ static void initGfx() {
   std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
     pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
   groundMesh = makeMesh(gv);
-  pFire.init(460, true); pSmoke.init(280, false); pRing.init(8, true);
+  pFire.init(560, true, true); pSmoke.init(340, false, true); pRing.init(24, true); pGlow.init(520, true);
 }
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
-  pFire.lost(); pSmoke.lost(); pRing.lost(); progW = progP = progS = progU = progF = progSh = 0;
+  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progW = progP = progS = progU = progF = progSh = 0;
 }

@@ -66,7 +66,7 @@ static Debris debris[54]; static Mesh cubeMesh;
 static void spawnDebris(V3 pos, int n, float spd) {
   for (int i = 0; i < n; i++) {
     Debris* d = nullptr; for (auto& x : debris) if (x.life <= 0) { d = &x; break; } if (!d) return;
-    d->pos = pos; float s = .5f + frand() * 1.3f; d->sc = V3(s, s * (.5f + frand()), s);
+    d->pos = pos; float s = .35f + frand() * .9f; d->sc = V3(s, s * (.18f + frand() * .25f), s * (.5f + frand() * .5f));   // torn plates, not boxes
     float k = spd * (.5f + frand()); d->vel = V3(frand() - .5f, frand() * .9f + .2f, frand() - .5f) * k;
     d->spin = V3(frand() * 8 - 4, frand() * 8 - 4, frand() * 8 - 4); d->rot = V3(); d->life = 1.8f + frand() * 1.2f;
   }
@@ -76,6 +76,8 @@ static void updateDebris(float dt) {
     if (d.life <= 0) continue; d.life -= dt; d.vel.y -= 26 * dt; d.pos += d.vel * dt;
     { float gyd = gH(d.pos.x, d.pos.z) + .4f; if (d.pos.y < gyd) { d.pos.y = gyd; d.vel.y *= -.3f; d.vel.x *= .6f; d.vel.z *= .6f; } }
     d.rot += d.spin * dt; if (d.life < .5f) d.sc = d.sc * .95f;
+    if (d.life > .9f && Q() > 0 && frand() < 14.f * dt * Q()) { PEmit e; e.life = .8f; e.s0 = .9f; e.s1 = 2.8f; e.spin = 1.5f; e.c0 = 0x5a4a40; e.c1 = 0x161414; e.a = .42f; e.drag = 1.5f; pSmoke.emit(d.pos, 0, .6f, 0, e);   // burning wreckage drags a smoke trail
+      if (frand() < .5f) { PEmit f; f.life = .35f; f.s0 = 1.1f; f.s1 = .3f; f.c0 = 0xffb050; f.c1 = 0xc02a08; f.a = .9f; pGlow.emit(d.pos, 0, 0, 0, f); } }
   }
 }
 struct Delayed { float t; int kind; Target* tg; V3 pos; float size; };
@@ -85,32 +87,67 @@ static bool targetExists(Target* t) { return std::find(targets.begin(), targets.
 // ---------- effects
 static float expLightI = 0;
 static V3 expLightPos;
+static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());   // (defined with the enemies)
 static void explode(V3 pos, float size) {
-  float q = Q(); int n = (int)std::lround(11 * size * q);
-  for (int i = 0; i < n; i++) {
-    V3 d = V3(frand() - .5f, frand() - .35f, frand() - .5f).norm(); float sp = (5 + frand() * 16) * std::sqrt(size); V3 p = pos + d * (frand() * size * 2);
-    PEmit e; e.life = .5f + frand() * .7f; e.s0 = 1.6f * size * (.6f + frand() * .6f); e.s1 = 4.6f * size; e.c0 = (i % 3 == 0) ? 0xfff0b8 : 0xffb347; e.c1 = (i % 4 == 0) ? 0x8a1604 : 0xe0300a; e.a = .92f; e.g = 2; e.drag = 2; pFire.emit(p, d.x * sp, d.y * sp, d.z * sp, e);   // hot core, orange body, deep-red edge
+  const float q = Q(), sz = size, sq = std::sqrt(sz);
+  addFlare(pos, 8.f * sz, 0xfff3d0, .14f); addFlare(pos, 4.2f * sz, 0xffffff, .1f);   // hard white-hot flash
+  { PEmit g; g.life = .3f; g.s0 = 5.f * sz; g.s1 = 15.f * sz; g.ease = true; g.c0 = 0xfff0c0; g.c1 = 0xff7a22; g.a = .85f; g.pw = 1.6f; pGlow.emit(pos, 0, 0, 0, g); }   // blinding glow that the bloom turns into a halo
+  if (q > 0) {
+    { PEmit g; g.life = .7f; g.s0 = 3.f * sz; g.s1 = 11.f * sz; g.ease = true; g.c0 = 0xffd890; g.c1 = 0xff4a10; g.a = .55f; g.pw = 1.4f; pGlow.emit(pos, 0, 0, 0, g); }   // the fireball's hot heart
+    int nf = std::min(54, (int)std::lround(9 * sz * q));   // fireball: billowing puffs, white-hot centre -> orange -> deep red, swelling fast then settling
+    for (int i = 0; i < nf; i++) {
+      V3 d = V3(frand() - .5f, frand() - .3f, frand() - .5f).norm(); float sp = (4.f + frand() * 13.f) * sq; V3 p = pos + d * (frand() * sz * 2.1f);
+      PEmit e; e.life = .55f + frand() * .75f; e.s0 = 2.4f * sz * (.6f + frand() * .6f); e.s1 = (7.f + 3.f * frand()) * sz; e.ease = true; e.spin = 3.f; e.pw = 1.7f; e.a = .95f; e.drag = 1.6f;
+      e.c0 = (i % 3 == 0) ? 0xfff2c0 : 0xffb84a; e.c1 = (i % 4 == 0) ? 0x7a1004 : (i % 4 == 1 ? 0xff5a10 : 0xc83008); pFire.emit(p, d.x * sp, d.y * sp, d.z * sp, e);
+    }
+    int ns = std::min(36, (int)std::lround(7 * sz * q));   // dark smoke: lit orange underneath at first, then charcoal, rising like a column
+    for (int i = 0; i < ns; i++) {
+      V3 d = V3(frand() - .5f, frand() * .5f + .1f, frand() - .5f).norm(); V3 p = pos + d * (frand() * sz * 2.f);
+      PEmit e; e.life = 1.9f + frand() * 2.3f; e.s0 = 2.6f * sz; e.s1 = (7.f + 3.5f * frand()) * sz; e.ease = true; e.spin = 1.2f; e.c0 = 0x9a6a46; e.c1 = 0x45403a; e.a = .6f; e.g = 2.2f; e.drag = 1.1f; e.pw = 1.5f;
+      pSmoke.emit(p, d.x * 7 * sq, d.y * 6 * sq + 3.5f, d.z * 7 * sq, e);
+    }
+    int nsp = std::min(60, (int)std::lround(14 * sz * q));   // streak sparks: stretched along their flight, falling in arcs
+    for (int i = 0; i < nsp; i++) {
+      V3 d = V3(frand() - .5f, frand() - .15f, frand() - .5f).norm(); float sp = (18.f + frand() * 36.f) * sq;
+      PEmit e; e.life = .55f + frand() * .8f; e.s0 = .55f; e.s1 = .12f; e.stretch = .05f; e.c0 = 0xfff0b0; e.c1 = 0xff4a10; e.a = 1; e.g = -30; e.drag = .35f; e.pw = 1.3f; pGlow.emit(pos + d * (sz * .5f), d.x * sp, d.y * sp, d.z * sp, e);
+    }
+    int ne = std::min(24, (int)std::lround(5 * sz * q));   // embers drifting up
+    for (int i = 0; i < ne; i++) {
+      V3 d = V3(frand() - .5f, frand() * .6f, frand() - .5f).norm(); float sp = (4.f + frand() * 8.f) * sq;
+      PEmit e; e.life = 1.4f + frand() * 2.2f; e.s0 = .75f; e.s1 = .25f; e.c0 = 0xffa850; e.c1 = 0x801808; e.a = .9f; e.g = 1.2f; e.drag = 1.2f; pGlow.emit(pos, d.x * sp, d.y * sp, d.z * sp, e);
+    }
+    { PEmit e; e.life = .5f; e.s0 = 2.f; e.s1 = 20.f * sz; e.ease = true; e.c0 = 0xffe4b8; e.c1 = 0xff8a3a; e.a = .75f; pRing.emit(pos, 0, 0, 0, e);   // shockwave crest
+      if (sz > 2.f) { PEmit e2; e2.life = .9f; e2.s0 = 3.f; e2.s1 = 34.f * sz; e2.ease = true; e2.c0 = 0xffcc90; e2.c1 = 0xff6a2a; e2.a = .35f; pRing.emit(pos, 0, 0, 0, e2); } }
+    float gy = gH(pos.x, pos.z), h = pos.y - gy, reach = 7.f + 5.f * sz;   // close to the ground: a dust ring races outwards
+    if (h < reach) {
+      float k = 1.f - clampf(h / reach, 0.f, 1.f); V3 gp(pos.x, gy + .6f, pos.z);
+      { PEmit e; e.flat = true; e.life = .9f; e.s0 = 3.f; e.s1 = 30.f * sz * (.5f + .5f * k); e.ease = true; e.c0 = 0xd8c8a8; e.c1 = 0x8a7a62; e.a = .15f + .5f * k; pRing.emit(gp, 0, 0, 0, e); }
+      int nd = std::min(30, (int)std::lround(9 * sz * q * k));
+      for (int i = 0; i < nd; i++) {
+        float an = frand() * 6.2831853f, sp = (12.f + frand() * 14.f) * sq; V3 dd(std::cos(an), 0, std::sin(an));
+        PEmit e; e.life = 1.4f + frand() * 1.4f; e.s0 = 2.4f * sz; e.s1 = 8.f * sz; e.ease = true; e.spin = 1.f; e.c0 = 0xa89a80; e.c1 = 0x544a3e; e.a = .5f; e.drag = 1.6f; e.g = .4f; pSmoke.emit(gp + dd * (sz * 1.5f), dd.x * sp, 1.f + frand() * 2.f, dd.z * sp, e);
+      }
+    }
   }
-  for (int i = 0; i < (int)std::lround(9 * size * q); i++) {
-    V3 d = V3(frand() - .5f, frand() * .6f, frand() - .5f).norm(); V3 p = pos + d * (frand() * size * 2.5f);
-    PEmit e; e.life = 2.2f + frand() * 2.4f; e.s0 = 2.4f * size; e.s1 = 10 * size; e.c0 = 0x4a403a; e.c1 = 0x121214; e.a = .62f; e.g = 3; e.drag = .8f; pSmoke.emit(p, d.x * 5, d.y * 5 + 4.5f, d.z * 5, e);   // a smoke column that lingers
-  }
-  for (int i = 0; i < (int)std::lround(22 * size * q); i++) {
-    V3 d = V3(frand() - .5f, frand() - .2f, frand() - .5f).norm(); float sp = 20 + frand() * 34;
-    PEmit e; e.life = .6f + frand() * .8f; e.s0 = .7f; e.s1 = .12f; e.c0 = 0xffe08a; e.c1 = 0xff4010; e.a = 1; e.g = -26; e.drag = .5f; pFire.emit(pos, d.x * sp, d.y * sp, d.z * sp, e);
-  }
-  if (q > 0) { PEmit e; e.life = .6f; e.s0 = 2; e.s1 = 13 * size; e.c0 = 0xffd9a0; e.c1 = 0xff5a14; e.a = .55f; pRing.emit(pos, 0, 0, 0, e); }
   expLightPos = pos; expLightI = std::max(expLightI, 5 * size);
   spawnDebris(pos, (int)std::lround(6 * size * std::max(.3f, q)), 26);
   if (SAVE.set.shake) { float d = pos.dist(camPos); S.shake = std::min(1.8f, S.shake + .32f * size * clampf(1 - d / 220, .15f, 1)); }
   sBoom(size);
 }
-static void sparkBurst(V3 pos, float nx, float ny, float nz, int n) {
+static void sparkBurst(V3 pos, float nx, float ny, float nz, int n) {   // metal hit: short bright streaks
   n = (int)std::lround(n * Q());
   for (int i = 0; i < n; i++) {
-    V3 d = V3(nx + frand() - .5f, ny + frand() - .5f, nz + frand() - .5f).norm(); float sp = 10 + frand() * 24;
-    PEmit e; e.life = .35f + frand() * .5f; e.s0 = .6f; e.s1 = .1f; e.c0 = 0xffe9a8; e.c1 = 0xff5014; e.a = 1; e.g = -20; e.drag = .8f; pFire.emit(pos, d.x * sp, d.y * sp, d.z * sp, e);
+    V3 d = V3(nx + frand() - .5f, ny + frand() - .5f, nz + frand() - .5f).norm(); float sp = 10 + frand() * 30;
+    PEmit e; e.life = .3f + frand() * .45f; e.s0 = .5f; e.s1 = .08f; e.stretch = .05f; e.c0 = 0xfff0c0; e.c1 = 0xff5a18; e.a = 1; e.g = -22; e.drag = .5f; e.pw = 1.4f; pGlow.emit(pos, d.x * sp, d.y * sp, d.z * sp, e);
   }
+}
+static void impactFx(V3 p, int kind) {   // a round hits the ground: sparks, a kick of dust (spray over water), a tiny flash
+  float q = Q(); if (q <= 0) return;
+  bool wet = terrainH(p.x, p.z) < gTP.wl - .01f;
+  if (!wet) sparkBurst(p, 0, 1, 0, kind == 0 ? 4 : 7);
+  addFlare(p + V3(0, .6f, 0), kind == 0 ? 3.4f : 5.5f, wet ? 0xcfe8ff : 0xffd8a0, .06f);
+  if (frand() < (kind == 0 ? .5f : .9f) * q) { PEmit e; e.life = wet ? 1.1f : 1.5f; e.s0 = 2.f; e.s1 = kind == 0 ? 8.f : 12.f; e.ease = true; e.spin = 1.5f; e.c0 = wet ? 0xe8f4ff : 0xa89a7c; e.c1 = wet ? 0xa8c8e8 : 0x5a5042; e.a = wet ? .6f : .5f; e.g = wet ? -6.f : 1.f; e.drag = 1.8f; pSmoke.emit(p, (frand() - .5f) * 4, 5 + frand() * 7, (frand() - .5f) * 4, e); }
+  if (frand() < .6f * q) { PEmit f; f.life = .22f; f.s0 = 1.5f; f.s1 = kind == 0 ? 5.f : 8.f; f.ease = true; f.c0 = wet ? 0xe0f0ff : 0xffe0a0; f.c1 = wet ? 0x8ab4e0 : 0xff7a20; f.a = .8f; pGlow.emit(p + V3(0, .8f, 0), 0, 0, 0, f); }   // the flash of the strike
 }
 static void ambient(float dt) {
   if (!SAVE.set.weather || Q() == 0) return;
@@ -286,6 +323,7 @@ static void updateMissile(float dt) {
   if (q > 0) {
     V3 tp = ms.p - ms.d * 2.6f; PEmit e; e.life = .3f; e.s0 = 1.5f; e.s1 = .2f; e.c0 = 0xffe0a0; e.c1 = 0xff4010; e.a = .95f; e.drag = 2;
     pFire.emit(tp, -ms.d.x * 8 + (frand() - .5f) * 2, -ms.d.y * 8 + (frand() - .5f) * 2, -ms.d.z * 8 + (frand() - .5f) * 2, e);
+    { PEmit g; g.life = .06f; g.s0 = 3.6f; g.s1 = 4.2f; g.c0 = 0xffe8b8; g.c1 = 0xff6a20; g.a = .8f; pGlow.emit(tp, 0, 0, 0, g); }   // glowing motor
     if (frand() < .8f * q) { PEmit sm; sm.life = 1.2f; sm.s0 = 1.1f; sm.s1 = 4; sm.c0 = 0x8a8480; sm.c1 = 0x2a2826; sm.a = .4f; sm.drag = 1.2f; pSmoke.emit(tp, -ms.d.x * 3, .6f, -ms.d.z * 3, sm); }
   }
   env.pl1 = ms.p; env.pi1 = 1.4f;
@@ -489,6 +527,7 @@ static void updatePlay(float dt) {
       V3 tpe = shipLocal(p, en.x, en.y - .15f, en.z); float es = clampf(en.r / .5f, .55f, 1.3f);
       PEmit e; e.life = .32f; e.s0 = (bst ? 1.5f : .95f) * sk * es; e.s1 = .2f * sk; e.c0 = bst ? 0xcfeaff : hotC; e.c1 = bst ? 0x2a7bff : darkC; e.a = .95f; e.drag = 2;
       pFire.emit(tpe, -fwdV.x * 9 + (frand() - .5f) * 2, -fwdV.y * 9 + (frand() - .5f) * 2, -fwdV.z * 9 + (frand() - .5f) * 2, e);
+      { PEmit g; g.life = .05f; g.s0 = (bst ? 3.4f : 2.2f) * sk * es; g.s1 = g.s0 * 1.15f; g.c0 = bst ? 0xcfeaff : hotC; g.c1 = bst ? 0x6aa8ff : hotC; g.a = bst ? .75f : .5f; pGlow.emit(tpe, 0, 0, 0, g); }   // luminous nozzle: the bloom turns it into a halo
     }
     if (frand() < (bst ? .8f : .45f) * q) { PEmit s; s.life = 1.1f; s.s0 = .9f; s.s1 = 3.8f; s.c0 = 0x4a4543; s.c1 = 0x151515; s.a = .32f; s.drag = 1.2f; pSmoke.emit(tp, -fwdV.x * 4, -fwdV.y * 4 + .5f, -fwdV.z * 4, s); }
     if (warping) for (int i = 0; i < 6; i++) { V3 t2 = p + fwdV * (10 + frand() * 40); t2.x += (frand() - .5f) * 14; t2.y += (frand() - .5f) * 10; t2.z += (frand() - .5f) * 14; PEmit w; w.life = .22f; w.s0 = .6f; w.s1 = .2f; w.c0 = 0xffffff; w.c1 = 0x2aa8ff; w.a = .9f; pFire.emit(t2, -fwdV.x * 170, -fwdV.y * 170, -fwdV.z * 170, w); }
@@ -765,8 +804,8 @@ static void renderScene() {
       rot.m[0] = t * x * x + cs; rot.m[1] = t * x * y + s * zz; rot.m[2] = t * x * zz - s * y; rot.m[4] = t * x * y - s * zz; rot.m[5] = t * y * y + cs; rot.m[6] = t * y * zz + s * x; rot.m[8] = t * x * zz + s * y; rot.m[9] = t * y * zz - s * x; rot.m[10] = t * zz * zz + cs; }
     drawShipModel(mul(mTrans(c.p.x, c.p.y, c.p.z), mul(rot, mScale(.8f * shipK(), .8f * shipK(), .8f * shipK()))), 1, false);
   }
-  { Mat dm; dm.tint = rgbV(0x585c61); bool set = false;
-    for (auto& d : debris) { if (d.life <= 0) continue; if (!set) { setMat(dm); set = true; }
+  { for (auto& d : debris) { if (d.life <= 0) continue;
+      Mat dm; dm.tint = rgbV(0x4a4c50); dm.metal = .6f; float hot = clampf((d.life - 1.2f) / 1.2f, 0.f, 1.f); dm.emis = rgbV(0xff6a1a) * (hot * 1.4f); setMat(dm);   // glows red-hot, then cools to scorched metal
       drawMesh(cubeMesh, mul(mTrans(d.pos.x, d.pos.y, d.pos.z), mul(mRotX(d.rot.x), mul(mRotY(d.rot.y), mul(mRotZ(d.rot.z), mScale(d.sc.x, d.sc.y, d.sc.z)))))); } }
   // race rings
   for (auto& r : raceRings) { if (!r.vis) continue; Mat m; m.unlit = true; m.tint = rgbV(r.col); m.alpha = r.alpha; m.blend = true; setMat(m);
@@ -816,7 +855,7 @@ static void renderScene() {
     glUniform3f(glGetUniformLocation(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(glGetUniformLocation(progP, "u_fogD"), env.fogD);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]);
-    pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+    pCam = camPos; pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
   blitFbo();
 }

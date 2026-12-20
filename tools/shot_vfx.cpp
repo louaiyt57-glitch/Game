@@ -1,0 +1,64 @@
+// Desktop check of the visual effects: explosions over time, cannon hits, missile + engine trails, boss laser and boss death.
+//   shot_vfx <outdir> [map]      contact-sheet frames (use VW/VH env for size)
+//   shot_vfx stress              many simultaneous blasts: particle caps, finite values, frame cost
+#define BR_DBG 1
+#include "../native/app/src/main/cpp/game.cpp"
+#include <EGL/egl.h>
+#include <chrono>
+#if 0
+#define IMPACT_HOOK (void)0
+#endif
+static int VW = getenv("VW") ? atoi(getenv("VW")) : 800, VH = getenv("VH") ? atoi(getenv("VH")) : 360;
+static void save(const char* name) {
+  std::vector<unsigned char> px(VW * VH * 4); glReadPixels(0, 0, VW, VH, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+  FILE* f = fopen(name, "wb"); fprintf(f, "P6\n%d %d\n255\n", VW, VH);
+  for (int y = VH - 1; y >= 0; y--) for (int x = 0; x < VW; x++) fwrite(&px[(y * VW + x) * 4], 1, 3, f);
+  fclose(f);
+}
+static void aim(V3 pos, V3 dir, float spd) { shipPos = pos; fwdV = dir.norm(); rgtV = fwdV.cross(V3(0, 1, 0)).norm(); upV = rgtV.cross(fwdV).norm(); vel = fwdV * spd; S.snap = true; }
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0);
+  std::string cmd = argc > 1 ? argv[1] : "/tmp"; bool stress = cmd == "stress"; const char* out = stress ? "/tmp" : cmd.c_str();
+  if (stress) { VW = 160; VH = 90; }
+  EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
+  EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};
+  EGLConfig cfg; EGLint n; eglChooseConfig(d, ca, &cfg, 1, &n);
+  EGLint pa[] = {EGL_WIDTH, VW, EGL_HEIGHT, VH, EGL_NONE}; EGLSurface s = eglCreatePbufferSurface(d, cfg, pa);
+  EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
+  remove("/tmp/br_test_save5.dat"); gameSetSavePath("/tmp/br_test_save5.dat"); gameGlInit(VW, VH);
+  SAVE.coins = 5000; SAVE.owned = 127; SAVE.mode = MD_CAMPAIGN; SAVE.diff = 1; SAVE.set.shadow = 0; setMap(argc > 2 ? atoi(argv[2]) : 0);
+  auto frames = [&](int k, float dt = 1 / 30.f) { for (int i = 0; i < k; i++) gameFrame(dt); };
+  gameFrame(1 / 30.f); gameTouch(0, 1, rLaunch().x + 5, rLaunch().y + 5); gameTouch(2, 1, 0, 0); frames(3); S.invuln = 1e9f;
+  char nm[256]; int fails = 0;
+  V3 p(0, std::max(170.f, gH(0, 300) + 100.f), 300);
+  auto hold = [&](int k) { for (int i = 0; i < k; i++) { aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); } };
+  if (stress) {
+    hold(10); int worstP = 0; double worstMs = 0, sumMs = 0; int N = 240;
+    for (int f = 0; f < N; f++) {
+      if (f % 6 == 0) { V3 bc = shipPos + fwdV * (60.f + frand() * 120.f) + V3((frand() - .5f) * 120, (frand() - .5f) * 60, 0); explode(bc, 1.5f + frand() * 4.f); sparkBurst(bc, 0, 1, 0, 30); }
+      aim(p, V3(0, -.08f, -1), 40); auto t0 = std::chrono::steady_clock::now(); gameFrame(1 / 30.f); double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(); sumMs += ms; worstMs = std::max(worstMs, ms);
+      worstP = std::max(worstP, (int)(pFire.p.size() + pSmoke.p.size() + pRing.p.size()));
+      for (auto& q : pFire.p) if (!std::isfinite(q.pos.x + q.pos.y + q.pos.z)) fails++;
+      for (auto& q : pSmoke.p) if (!std::isfinite(q.pos.x + q.pos.y + q.pos.z)) fails++;
+    }
+    printf("stress: max particles %d (fire %d smoke %d ring %d caps)  avg frame %.1f ms worst %.1f ms  nonfinite %d\n", worstP, pFire.cap, pSmoke.cap, pRing.cap, sumMs / N, worstMs, fails);
+    printf("FAILS %d\n", fails ? 1 : 0); return fails ? 1 : 0;
+  }
+  // 1) one big blast over time
+  hold(8); V3 bc = shipPos + fwdV * 95.f + V3(10, -6, 0); explode(bc, 4.2f);
+  float times[6] = {.06f, .18f, .4f, .8f, 1.6f, 3.2f}; float tt = 0;
+  for (int k = 0; k < 6; k++) { int nf = (int)std::lround((times[k] - tt) * 30.f); if (nf > 0) hold(nf); tt = times[k]; snprintf(nm, 256, "%s/blast_%d.ppm", out, k); save(nm); }
+  // 2) a jet-sized blast close up
+  hold(40); { V3 b2 = shipPos + fwdV * 100.f + rgtV * 30.f + V3(0, 12, 0); explode(b2, 3.1f); float t2[4] = {.1f, .3f, .7f, 1.5f}; float t0 = 0;
+    for (int k = 0; k < 4; k++) { int nf = (int)std::lround((t2[k] - t0) * 30.f); if (nf > 0) hold(nf); t0 = t2[k]; snprintf(nm, 256, "%s/close_%d.ppm", out, k); save(nm); } }
+  // 3) round impacts: sparks, dust and flash on a spot in front of the camera
+  hold(150); p = V3(0, std::max(170.f, gH(0, 300) + 100.f), 300); hold(6); { V3 gp = camPos + camFwd * 36.f + rgtV * 9.f + V3(0, -7.f, 0);
+    for (int f = 0; f < 6; f++) { impactFx(gp + V3((frand() - .5f) * 10, 0, (frand() - .5f) * 10), f & 1); hold(1); }
+    snprintf(nm, 256, "%s/hit_0.ppm", out); save(nm); hold(7); snprintf(nm, 256, "%s/hit_1.ppm", out); save(nm); }
+  // 4) hostile missile closing in: flame and smoke trail
+  hold(40); p = V3(0, std::max(170.f, gH(0, 300) + 100.f), 300); hold(3); { EMsl m; m.p = shipPos + fwdV * 220.f + V3(40, 25, 0); m.d = (shipPos - m.p).norm(); m.life = 7.f; m.speed = 70.f; emsls.push_back(m); }
+  for (int k = 0; k < 3; k++) { hold(k == 0 ? 20 : 12); snprintf(nm, 256, "%s/msl_%d.ppm", out, k); save(nm); }
+  // 5) afterburner
+  hold(60); btnBoost = true; S.energy = 1.f; hold(14); snprintf(nm, 256, "%s/boost_0.ppm", out); save(nm); btnBoost = false;
+  printf("FAILS %d\n", fails); return fails ? 1 : 0;
+}

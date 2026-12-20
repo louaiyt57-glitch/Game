@@ -12,7 +12,7 @@ struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg =
 struct EMsl { V3 p, d; float life = 0, speed = 90; };           // hostile homing missile
 struct Flare { V3 p, v; float life = .08f, max = .08f, size = 2; uint32_t col = 0xffffff; };   // muzzle flash / hit flash, drawn as a star
 static std::vector<Enemy> enemies; static std::vector<Shot> shots; static std::vector<EMsl> emsls; static std::vector<Flare> flares;
-static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3()) { if (flares.size() < 80) { Flare f; f.p = p; f.v = v; f.life = f.max = life; f.size = size; f.col = col; flares.push_back(f); } }
+static void addFlare(V3 p, float size, uint32_t col, float life, V3 v) { if (flares.size() < 80) { Flare f; f.p = p; f.v = v; f.life = f.max = life; f.size = size; f.col = col; flares.push_back(f); } }
 static bool bossHitSeg(V3 p0, V3 p1, float r, float dmg); static void bossBlast(V3 p, float r, float dmg); static V3 bossAimPoint(); static bool bossActive(); static void bossReset(); static void bossForgetGl(); static void updateBoss(float dt);
 static float waveT = 6, alarmT = 0, gunHeat = 0, gunCd = 0, lockDist = 0; static int waveN = 0, gunSide = 0, gunSnd = 0;
 static bool btnGun = false, gunHot = false, lockOn = false, mslWarn = false; static int gunId = -1; static V3 lockPos, lockVel;
@@ -286,7 +286,7 @@ static void updateShots(float dt) {
   const float pr = plHitR();
   for (size_t i = shots.size(); i-- > 0;) {
     Shot& s = shots[i]; V3 p0 = s.p; s.p += s.v * dt; s.life -= dt; s.age += dt; bool dead = s.life <= 0;
-    if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { sparkBurst(s.p, 0, 1, 0, 2); dead = true; }
+    if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { impactFx(s.p, s.kind); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
       for (Enemy& e : enemies) if (e.alive && segSphere(p0, s.p, e.p, e.R + s.r + 2.f)) { addFlare(s.p, 3.4f, 0xffefc0, .07f, e.v); damageEnemy(e, 1.f, s.p); dead = true; break; }
@@ -318,6 +318,7 @@ static void updateEMsls(float dt) {
       if (segSphere(p0, m.p, shipPos, pr + 2.f)) { boom = true; hit = true; } else if (m.p.y < gH(m.p.x, m.p.z) + 1.f || boxAt(m.p, .8f) || m.life <= 0) boom = true;
       if (d < 700.f) mslWarn = true;
       if (Q() > 0) { PEmit f; f.life = .28f; f.s0 = 1.5f; f.s1 = .2f; f.c0 = 0xffd0a0; f.c1 = 0xff3a10; f.a = .95f; f.drag = 2; pFire.emit(m.p - m.d * 2.6f, -m.d.x * 8, -m.d.y * 8, -m.d.z * 8, f);
+        { PEmit g; g.life = .06f; g.s0 = 3.4f; g.s1 = 4.f; g.c0 = 0xffc090; g.c1 = 0xff3a10; g.a = .75f; pGlow.emit(m.p - m.d * 2.4f, 0, 0, 0, g); }
         if (frand() < .8f * Q()) { PEmit s; s.life = 1.1f; s.s0 = 1.1f; s.s1 = 4.f; s.c0 = 0x8a8480; s.c1 = 0x2a2826; s.a = .4f; s.drag = 1.2f; pSmoke.emit(m.p - m.d * 2.6f, -m.d.x * 3, .6f, -m.d.z * 3, s); } }
     }
     if (boom) { V3 mp = m.p; emsls.erase(emsls.begin() + i); explode(mp, hit ? 2.4f : 1.5f); if (hit) { damagePlayer(1.f, true); knockV += (shipPos - mp).norm() * 14.f; } if (S.state != 1) return; }

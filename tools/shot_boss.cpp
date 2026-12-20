@@ -3,6 +3,7 @@
 //   shot_boss abil  [id]            plays all 7 abilities of each boss, prints what they spawned
 //   shot_boss move  [id]            flies every movement style while the player circles, prints range / speed / altitude
 //   shot_boss fire  <outdir>        the shared laser and two other abilities of every boss, captured mid-attack
+//   shot_boss death <outdir>        (BOSS=id) the death sequence captured over time
 //   shot_boss kill  [id]            hits the boss with shots at core and armour, checks damage multipliers and the death flow
 #define BR_DBG 1
 #include "../native/app/src/main/cpp/game.cpp"
@@ -46,6 +47,13 @@ int main(int argc, char** argv) {
       printf("boss %d %s ok\n", id, bossName().c_str());
     }
     return 0;
+  }
+  if (cmd == "death") {   // death sequence captured: chain blasts, bones flying apart, the finale and its shockwaves
+    char nm[256]; int bid = getenv("BOSS") ? atoi(getenv("BOSS")) : 0;
+    startBoss(bid, 0); bs.p = V3(0, 230, 0); bs.v = V3(); bs.fwd = V3(0, 0, 1); bsBasis(0, 0); bs.hp = 1.f; bossHitSeg(bs.p + V3(0, 0, 80), bs.p, .5f, 50.f);
+    float caps[6] = {.4f, 1.2f, 2.0f, 2.65f, 2.85f, 3.5f}; int shot = 0;
+    for (int f = 0; f < 20 * 5 && shot < 6; f++) { shipPos = V3(0, 232, 150); vel = V3(0, 0, -30); S.snap = true; gameFrame(1 / 20.f); if (f / 20.f >= caps[shot]) { snprintf(nm, 256, "%s/death%d_%d.ppm", out, bid, shot); save(nm); shot++; } }
+    printf("death captured %d\n", shot); return 0;
   }
   if (cmd == "fire") {   // the shared laser and two other abilities of every boss, captured mid-attack
     char nm[256];
