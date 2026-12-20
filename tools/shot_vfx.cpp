@@ -58,6 +58,15 @@ int main(int argc, char** argv) {
   // 4) hostile missile closing in: flame and smoke trail
   hold(40); p = V3(0, std::max(170.f, gH(0, 300) + 100.f), 300); hold(3); { EMsl m; m.p = shipPos + fwdV * 220.f + V3(40, 25, 0); m.d = (shipPos - m.p).norm(); m.life = 7.f; m.speed = 70.f; emsls.push_back(m); }
   for (int k = 0; k < 3; k++) { hold(k == 0 ? 20 : 12); snprintf(nm, 256, "%s/msl_%d.ppm", out, k); save(nm); }
+  // 6) cartoon eyes: calm, then a missile flies at it
+  hold(30); p = V3(0, std::max(170.f, gH(0, 300) + 100.f), 300); hold(3); enemies.clear(); pFire.p.clear(); pSmoke.p.clear(); pGlow.p.clear(); pRing.p.clear(); for (auto& d : debris) d.life = 0; pops.clear(); flares.clear(); { Enemy e; e.type = EN_JET; e.var = 0; e.R = 6; e.hp = 99; enemies.push_back(e); Enemy d; d.type = EN_DRONE; d.R = 4; d.hp = 99; enemies.push_back(d); }
+  auto place = [&]() { Enemy& e = enemies[0]; e.p = shipPos + fwdV * 24.f + rgtV * 9.f + V3(0, 5, 0); e.fwd = (shipPos - e.p).norm(); e.rgt = e.fwd.cross(V3(0, 1, 0)).norm(); e.up = e.rgt.cross(e.fwd); e.v = V3();
+    Enemy& d = enemies[1]; d.p = shipPos + fwdV * 20.f - rgtV * 9.f + V3(0, 6, 0); d.fwd = (shipPos - d.p).norm(); d.rgt = d.fwd.cross(V3(0, 1, 0)).norm(); d.up = d.rgt.cross(d.fwd); d.v = V3(); };
+  for (int f = 0; f < 8; f++) { place(); aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); } snprintf(nm, 256, "%s/eyes_0.ppm", out); save(nm);
+  for (int f = 0; f < 12; f++) { place(); ms.on = true; ms.d = (enemies[0].p - shipPos).norm(); ms.p = enemies[0].p - ms.d * 38.f; ms.life = 5.f; aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); if (f == 4) { snprintf(nm, 256, "%s/eyes_1.ppm", out); save(nm); } }
+  snprintf(nm, 256, "%s/eyes_2.ppm", out); save(nm); ms.on = false;
+  killEnemy(enemies[1]); for (int f = 0; f < 4; f++) { place(); aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); } snprintf(nm, 256, "%s/eyes_3.ppm", out); save(nm);
+  damagePlayer(1.f, true); hold(3); snprintf(nm, 256, "%s/eyes_4.ppm", out); save(nm); enemies.clear();
   // 5) afterburner
   hold(60); btnBoost = true; S.energy = 1.f; hold(14); snprintf(nm, 256, "%s/boost_0.ppm", out); save(nm); btnBoost = false;
   printf("FAILS %d\n", fails); return fails ? 1 : 0;
