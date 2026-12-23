@@ -131,7 +131,7 @@ struct Target {
   AABB b{}, b0{}; V3 center; std::string nm;   // nm: 'Ship' / 'Plane' / 'Car' for toasts
   // tank
   bool axisX = false; float lane = 0, a = 0, b2 = 0, u = 0, sp = 10, ph = 0, puff = 0; int dir = 1; float turAng = 0;
-  float gunCd = 2.5f, armor = 1.f, aimA = 0; bool aimInit = false;   // tank gun (enemy.inc)
+  float gunCd = 2.5f, armor = 1.f, aimA = 0; bool aimInit = false; float chg = 0; V3 chgP;   // tank gun (enemy.inc); chg: wind-up before a shot, chgP: the point it fires at
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };

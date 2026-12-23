@@ -32,7 +32,7 @@ static void bsBeam(V3 a, V3 d, float w, float al, uint32_t col, bool hurt, float
       if (frand() < .5f * Q()) { PEmit e; e.life = 1.2f; e.s0 = w * 3.f; e.s1 = w * 9.f; e.ease = true; e.spin = 1.5f; e.c0 = 0x8a7c68; e.c1 = 0x3a342c; e.a = .5f; e.g = 1.5f; e.drag = 1.2f; pSmoke.emit(b, (frand() - .5f) * 6, 3 + frand() * 5, (frand() - .5f) * 6, e); }
     }
   }
-  if (hurt && S.state == 1 && segSphere(a, b, shipPos, plHitR() + w)) { bs.st[5] -= dt; if (bs.st[5] <= 0) { bs.st[5] = .16f; damagePlayer(.3f, false); sparkBurst(shipPos, 0, 1, 0, 4); } }
+  if (hurt && S.state == 1 && segSphere(a, b, shipPos, plHitR() + w)) { bs.st[5] -= dt; if (bs.st[5] <= 0) { bs.st[5] = .16f; DBG_DO(gDbgSrc = 6); damagePlayer(.3f, false); sparkBurst(shipPos, 0, 1, 0, 4); } }
 }
 static void bsSteer(V3 want, float turn, float dt) {
   want = want.norm(); float ang = std::acos(clampf(bs.fwd.dot(want), -1.f, 1.f)), step = std::min(ang, turn * dt);
@@ -288,6 +288,6 @@ static void updateBoss(float dt) {
   if (bs.p.z > lz) { bs.p.z = lz; bs.v.z = std::min(bs.v.z, 0.f); } if (bs.p.z < -lz) { bs.p.z = -lz; bs.v.z = std::max(bs.v.z, 0.f); }
   bsBasis(dt, (bs.v - vOld).dot(bs.rgt) / std::max(dt, .001f) * .15f); bossPose(dt);
   // ramming the boss hurts
-  if (bs.fade > .5f) { BsSph w[10]; int n = bossSpheres(w); for (int i = 0; i < n; i++) if (w[i].c.dist(shipPos) < w[i].r + plHitR() && S.invuln <= 0) { damagePlayer(1.f, true); knockV += (shipPos - w[i].c).norm() * 30.f; break; } }
+  if (bs.fade > .5f) { BsSph w[10]; int n = bossSpheres(w); for (int i = 0; i < n; i++) if (w[i].c.dist(shipPos) < w[i].r + plHitR() && S.invuln <= 0) { DBG_DO(gDbgSrc = 6); damagePlayer(1.f, true); knockV += (shipPos - w[i].c).norm() * 30.f; break; } }
   if (bs.hp < bs.maxHp * .5f && Q() > 0 && frand() < 5.f * dt) { PEmit sm; sm.life = 1.6f; sm.s0 = 3.f; sm.s1 = 9.f; sm.c0 = 0x4a4642; sm.c1 = 0x161412; sm.a = .55f; sm.drag = 1.f; pSmoke.emit(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .4f, (frand() - .5f) * D.R), 0, 5.f, 0, sm); }
 }
