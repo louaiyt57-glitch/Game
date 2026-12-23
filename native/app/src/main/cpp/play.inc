@@ -11,6 +11,7 @@ static const float ZERO3[3] = {0, 0, 0};
 
 // ---------- ship meshes
 static Mesh shipA, shipR, flameMesh, msA, msR; static bool shipBuilt = false; static int shipLookIdx = -1;
+static GLuint gInkProg = 0;   // hangar pen-line pass (renderScene); dropped with the other GL ids in enemyForgetGl
 static bool wsOpen = false;   // workshop screen open (hangar sub-screen)
 static int pvCat = -1, pvId = -1; static uint32_t shipAccC = 0xe23b2e, shipFlameC = 0xffa030;   // workshop preview override / colours of the built ship
 static int lookKeyX(int af, int oc, int oi) { uint32_t h = (uint32_t)af + 7; for (int c = 0; c < CT_N; c++) h = h * 131u + (uint32_t)(SAVE.equip[c] + 2) * (partOwned(SAVE.equip[c]) ? 1u : 0u); h = h * 131u + (uint32_t)(oc + 2) * 977u + (uint32_t)(oi + 2); return (int)(h & 0x7fffffff); }
@@ -575,7 +576,7 @@ static void updateTargets(float dt) {
 static float menuT = 0;
 static float menuCloudLift(V3 p, V3 dir);   // ui.inc: lowest height that keeps the menu camera clear above nearby clouds
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
-  camUp = V3(0, 1, 0);
+  camUp = V3(0, 1, 0); vfxFrame(dt);   // bossvfx.inc: this frame's boss effects become the drawn list
   if (mode == 0) {   // menu: a slow, high glide round the edge of the play area, looking in across the clouds and hills to the far mountains (never into a slope or a cloud)
     static float mh = -1e9f; float a = S.t * .03f; V3 out(std::sin(a), 0, std::cos(a)), tg(-std::cos(a), 0, std::sin(a)), pos = out * 1080.f, dir = (tg * .8f - out * .6f).norm();
     float g = std::max(gH(pos.x, pos.z), gTP.wl) + 30.f, lift = -1e9f;
@@ -586,6 +587,24 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   if (mode == 1) {   // hangar / workshop: the plane turns against open sky. The hangar keeps it in the free middle between its text panels.
     V3 off = wsOpen ? V3(0, 0, 0) : V3(-3.0f, -1.7f, 0);
     camPos = shipPos + V3(off.x, 3.0f + off.y, 17.5f); camLook = shipPos + V3(off.x, .2f + off.y, 0); camFov = 46; camFwd = (camLook - camPos).norm(); return; }
+  // boss camera moments (camCue in bossvfx.inc): the view turns toward the boss and back. Only the look moves (plus a gentle pull back for the
+  // boss-down and finale shots); the plane stays on screen and the player keeps full control.
+  float cueW = 0, cueMix = 0, cueMaxA = 0, cuePull = 0, cueLift = 0, cueFov = 0;
+  if (gCamCue != CC_NONE) {
+    if (S.state != 1 && S.state != 2) gCamCue = CC_NONE;
+    else {
+      if (!(S.state == 1 && S.pause)) gCamCueT += dt;
+      if (bs.on) gCamCueAt = bs.p;   // follow the boss live (also while it falls)
+      if (gCamCueT >= gCamCueDur) gCamCue = CC_NONE;
+      else {
+        const bool intro = gCamCue == CC_BOSS_INTRO, fin = gCamCue == CC_FINALE;
+        float tin = clampf(gCamCueT / (intro ? .35f : .55f), 0.f, 1.f), tout = clampf((gCamCueDur - gCamCueT) / (intro ? .55f : .9f), 0.f, 1.f), e = std::min(tin, tout);
+        cueW = e * e * (3.f - 2.f * e);
+        cueMix = intro ? .6f : fin ? .85f : .75f; cueMaxA = (intro ? 26.f : fin ? 55.f : 40.f) * PI_ / 180.f;
+        cuePull = intro ? 0.f : fin ? .5f : .25f; cueLift = intro ? 0.f : fin ? 8.f : 4.f; cueFov = fin ? 6.f : intro ? 0.f : 3.f;
+      }
+    }
+  }
   if (ms.on && S.state == 1) {   // missile cam: rigid chase behind the warhead
     V3 want = ms.p - ms.d * 13.f + V3(0, 3.2f, 0); static V3 mcp; if (S.snap || (mcp - want).len() > 60) { mcp = want; S.snap = false; }
     mcp = mcp * (1 - (1 - std::exp(-dt * 16.f))) + want * (1 - std::exp(-dt * 16.f)); camPos = mcp; { float gc = gH(camPos.x, camPos.z) + 2.5f; if (camPos.y < gc) camPos.y = gc; } camLook = ms.p + ms.d * 30.f;
@@ -613,14 +632,23 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   if (S.snap) { cp = tmp; cl = p + lf * look; S.snap = false; }
   float k = cm == 2 ? 1.f : 1 - std::exp(-dt * (cm == 4 ? 7.f : 5.5f)); cp = cp * (1 - k) + tmp * k;
   V3 t2 = p + lf * look; float k2 = cm == 2 ? 1.f : 1 - std::exp(-dt * 9.f); cl = cl * (1 - k2) + t2 * k2;
-  camPos = cp; camLook = cl; { float gc = gH(camPos.x, camPos.z) + 2.5f; if (camPos.y < gc) camPos.y = gc; }
+  camPos = cp; camLook = cl;
+  if (cueW > 0 && cuePull > 0 && cm != 2) { camPos = p + (camPos - p) * (1.f + cuePull * cueW); camPos.y += cueLift * cueW; }
+  { float gc = gH(camPos.x, camPos.z) + 2.5f; if (camPos.y < gc) camPos.y = gc; }
   if (S.state == 1 || S.state == 2) { float lift = 0; for (int k = 1; k <= 3; k++) { float f = k * .25f; V3 q = camPos + (p - camPos) * f; float def = gH(q.x, q.z) + 3.f - q.y; if (def > 0) lift = std::max(lift, def / (1 - f)); } camPos.y += lift; }   // a ridge between camera and plane: rise above it
   if (S.state == 1) for (int it = 0; it < 6; it++) {   // keep the camera out of buildings: slide it back toward the ship
     bool in = false; for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (camPos.x > b.x0 - .6f && camPos.x < b.x1 + .6f && camPos.y > b.y0 - .6f && camPos.y < b.y1 + .6f && camPos.z > b.z0 - .6f && camPos.z < b.z1 + .6f) { in = true; break; } if (in) break; }
     if (!in) break; camPos = p + (camPos - p) * .6f; }
+  if (cueW > 0) {   // turn the look toward the boss, but never so far that the plane leaves the screen
+    V3 dN = camLook - camPos; float L = std::max(1.f, dN.len()); dN = dN * (1.f / L); V3 dB = (gCamCueAt - camPos).norm();
+    V3 d = dN * (1.f - cueW * cueMix) + dB * (cueW * cueMix); d = d.len2() > 1e-4f ? d.norm() : dN;
+    V3 ref = cm == 2 ? dN : (p - camPos).norm(); float c = d.dot(ref), cmx = std::cos(cueMaxA);
+    if (c < cmx) { V3 perp = d - ref * c; perp = perp.len2() > 1e-6f ? perp.norm() : V3(0, 1, 0); d = ref * cmx + perp * std::sin(cueMaxA); }
+    camLook = camPos + d * L;
+  }
   if (S.shake > .001f) { float sh = S.shake * .7f; camPos.x += (frand() - .5f) * sh; camPos.y += (frand() - .5f) * sh; camPos.z += (frand() - .5f) * sh; }
   camFwd = (camLook - camPos).norm();
-  float fov = std::min(105.f, fovBase + std::max(0.f, vel.len() - 50) * .3f); if (std::fabs(fov - camFov) > .05f) camFov = lerpf(camFov, fov, std::min(1.f, dt * 4));
+  float fov = std::min(105.f, fovBase + std::max(0.f, vel.len() - 50) * .3f + cueFov * cueW); if (std::fabs(fov - camFov) > .05f) camFov = lerpf(camFov, fov, std::min(1.f, dt * 4));
 }
 
 // ---------- adaptive quality / culling
@@ -777,8 +805,26 @@ static void shadowPass() {
   for (int i = 0; i < U_N; i++) wU[i] = saved[i];
   gVP = keep; gShadowOn = true;
 }
+// Hangar pen lines: the world pass keeps a log distance in alpha, which is nearly flat over the few metres of a plane seen close up, so the post pass
+// found only the outer silhouette. In the hangar / workshop the plane is drawn again into alpha only (a blend that keeps the colour), with a close-range scale (1 - k / depth: linear
+// in screen space, so flat panels give no false lines, and about four times the relief at the plane's distance): the ink pass then draws the pen
+// lines between wings, tail, canopy and body as well. The sky and the far ground below stay near 1, so the silhouette line is kept.
+static const char* INK_VS = "attribute vec3 a_pos;uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_cam;uniform vec3 u_camF;varying float v_dep;\n"
+  "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_dep=dot(w.xyz-u_cam,u_camF);gl_Position=u_vp*w;}\n";
+static const char* INK_FS = "precision mediump float;uniform float u_k;varying float v_dep;void main(){gl_FragColor=vec4(0.0,0.0,0.0,clamp(1.0-u_k/max(v_dep,.5),0.0,.996));}\n";
+static void hangarInkPass(const M4& sb) {
+  if (!gInkProg) { gInkProg = makeProg(INK_VS, INK_FS); glBindAttribLocation(gInkProg, 0, "a_pos"); glLinkProgram(gInkProg); }
+  const float d = std::max(4.f, (shipPos - camPos).dot(camFwd));
+  glUseProgram(gInkProg); glUniformMatrix4fv(uLoc(gInkProg, "u_vp"), 1, GL_FALSE, gVP.m); glUniform3f(uLoc(gInkProg, "u_cam"), camPos.x, camPos.y, camPos.z);
+  glUniform3f(uLoc(gInkProg, "u_camF"), camFwd.x, camFwd.y, camFwd.z); glUniform1f(uLoc(gInkProg, "u_k"), d * .5f);
+  const GLint keep = wU[U_MODEL]; wU[U_MODEL] = uLoc(gInkProg, "u_model");
+  glEnable(GL_BLEND); glBlendFuncSeparate(GL_ZERO, GL_ONE, GL_ONE, GL_ZERO); glDepthMask(GL_FALSE); glDepthFunc(GL_LEQUAL); glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1.f, -2.f);
+  M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))); drawMesh(shipA, pm); drawMesh(shipR, pm);
+  for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]); M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k))); drawMesh(msA, m); drawMesh(msR, m); }
+  glDisable(GL_POLYGON_OFFSET_FILL); glDisable(GL_BLEND); glDepthMask(GL_TRUE); wU[U_MODEL] = keep; glUseProgram(progW);
+}
 static void renderScene() {
-  resizeFbo();
+  resizeFbo(); const V3 fog0 = env.fogC; env.fogC = vfxArenaFog(env.fogC);   // boss fight: fog leans toward the boss colour for this frame
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
   terrainUpdate(camPos); shadowPass();
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
@@ -793,7 +839,7 @@ static void renderScene() {
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
-    glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); }
+    glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); vfxSkyWash(); }
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
@@ -830,6 +876,7 @@ static void renderScene() {
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k)));
         Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
     }
+    if (S.state == 3) hangarInkPass(sb);
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
@@ -894,8 +941,8 @@ static void renderScene() {
     glUniform3f(uLoc(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(uLoc(progP, "u_fogD"), env.fogD);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]);
-    pCam = camPos; pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+    pCam = camPos; pSmoke.draw(right, up); drawShots(right, up); drawBossVfx(right, up); pFire.draw(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
   discardDepth();   // perf: keep only the colour (+ distance in alpha) of the scene buffer
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
-  blitFbo();
+  blitFbo(); env.fogC = fog0;
 }

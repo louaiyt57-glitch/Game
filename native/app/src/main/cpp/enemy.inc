@@ -440,9 +440,13 @@ static void buildEnemyMeshes() {
   emitCol(vt, V3(-1.9f, -.03f, -.18f), V3(1.9f, .03f, .18f), 0x20242a); emitCol(vt, V3(-.18f, -.03f, -1.9f), V3(.18f, .03f, 1.9f), 0x20242a);
   enDroneBody = makeMesh(vb); enDroneGlow = makeMesh(vg); enRotor = makeMesh(vt);
 }
-static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
+static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; gInkProg = 0; vfxForgetGl(); bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
 
 // ---------- drawing
+// calm per-chapter paint on the enemy jets, by the map being flown (so free flight matches the chapter that uses the map): grey over the green
+// frontier, sand camo in the storm wastes, warm soot in the fire ring, dusk blue at night. A tint on the body colours only; accents and flames keep theirs.
+static V3 jetPaint() { static const int MAP_CH[9] = {0, 1, 1, 3, 2, 0, 3, 2, 0}; static const V3 TINT[CH_N] = {V3(1, 1, 1), V3(1.2f, 1.06f, .84f), V3(.84f, .76f, .72f), V3(.8f, .84f, 1.04f)};
+  return TINT[MAP_CH[std::max(0, std::min(8, curMapIdx))]]; }
 static void drawEnemies() {
   drawBoss(); if (S.state == 1) drawPowerUps();
   if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
@@ -451,7 +455,7 @@ static void drawEnemies() {
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
-      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
+      Mat a; a.vc = true; a.metal = true; a.tint = jetPaint(); a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
       Mat r; r.vc = true; r.metal = true; r.emis = rgbV(JET_ACC[e.var]) * (.3f + e.flashT * 3.f); setMat(r); drawMesh(enJet[e.var].r, m);
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);
       for (const EngPt& en : enJet[e.var].eng) {

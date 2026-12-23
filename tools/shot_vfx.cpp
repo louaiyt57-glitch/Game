@@ -1,6 +1,8 @@
 // Desktop check of the visual effects: explosions over time, cannon hits, missile + engine trails, boss laser and boss death.
 //   shot_vfx <outdir> [map]      contact-sheet frames (use VW/VH env for size)
 //   shot_vfx stress              many simultaneous blasts: particle caps, finite values, frame cost
+//   shot_vfx boss <outdir> [map] [scene]  boss ability effects (bossvfx.inc) called directly, one scene each (or only the named one): telegraph,
+//                                tornado, shock, bolt, bubble, gust, ghost, burst, arena, cue, heavy (all at once: particle / draw call / vertex budget)
 #define BR_DBG 1
 #include "../native/app/src/main/cpp/game.cpp"
 #include <EGL/egl.h>
@@ -15,10 +17,53 @@ static void save(const char* name) {
   for (int y = VH - 1; y >= 0; y--) for (int x = 0; x < VW; x++) fwrite(&px[(y * VW + x) * 4], 1, 3, f);
   fclose(f);
 }
+static void aim(V3 pos, V3 dir, float spd);
+// boss ability effects in isolation: each scene calls the vfx* functions itself every frame (like the boss abilities do), then saves frames and prints the
+// cost of that frame: particles in the shared pools, our own motes, vertices and draw calls of the effects pass, and the CPU time of the frame.
+template <class H, class SV> static int bossScenes(const char* out, std::string only, V3 p, H hold, SV save) {
+  char nm[256]; int fails = 0; const V3 F = V3(0, -.08f, -1).norm();
+  auto clearFx = [&]() { pFire.p.clear(); pSmoke.p.clear(); pGlow.p.clear(); pRing.p.clear(); gMotes.clear(); enemies.clear(); shots.clear(); flares.clear(); gVfxPeakMotes = 0; };
+  auto ground = [&](float fwd, float side) { V3 q = p + F * fwd + V3(1, 0, 0) * side; q.y = gH(q.x, q.z); return q; };
+  auto stats = [&](const char* name, double ms) {
+    int parts = (int)(pFire.p.size() + pSmoke.p.size() + pGlow.p.size() + pRing.p.size());
+    printf("[state %d pause %d] ", S.state, (int)S.pause); printf("%-9s particles %3d (smoke %3d glow %3d ring %2d) motes %3d (peak %3d)  fx verts %5d  draw calls %3d  frame %.1f ms\n", name, parts, (int)pSmoke.p.size(), (int)pGlow.p.size(), (int)pRing.p.size(), (int)gMotes.size(), gVfxPeakMotes, gVfxVerts, drawCalls, ms);
+    for (auto& m : gMotes) if (!std::isfinite(m.p.x + m.p.y + m.p.z)) fails++;
+  };
+  auto run = [&](const char* name, int nf, int shotEvery, auto body) {
+    if (!only.empty() && only != name) return; clearFx(); hold(4); int k = 0; double ms = 0;
+    for (int f = 0; f < nf; f++) { float t = f / 30.f; enemies.clear(); body(t);
+      pSmoke.p.erase(std::remove_if(pSmoke.p.begin(), pSmoke.p.end(), [&](const Particle& q) { return q.pos.dist(shipPos) < 45.f; }), pSmoke.p.end());   // the held plane's own exhaust piles up in front of the camera auto t0 = std::chrono::steady_clock::now(); hold(1); ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+      if (shotEvery > 0 && (f + 1) % shotEvery == 0) { snprintf(nm, 256, "%s/vfx_%s_%d.ppm", out, name, k++); save(nm); } }
+    stats(name, ms);
+  };
+  run("telegraph", 30, 15, [&](float t) { for (int i = 0; i < 3; i++) vfxTelegraph(ground(170.f + i * 40.f, (i - 1) * 55.f), 26.f, 0xffd27a, std::fmod(t * .7f + i * .33f, 1.f)); vfxTelegraph(p + F * 140.f + V3(0, 30, 0), 18.f, 0x7a6aff, .5f); });
+  run("tornado", 60, 20, [&](float t) { vfxTornado(ground(230.f, -40.f), 26.f, 160.f, 0xffd27a, t * 1.5f, std::min(1.f, t * 2.f)); vfxTornado(ground(300.f, 70.f), 26.f, 160.f, 0xffd27a, t * 1.5f, std::min(1.f, t * 2.f)); });
+  run("shock", 45, 15, [&](float t) { vfxShockRing(ground(260.f, 0), 40.f + 90.f * t, 0xffe8a0, 1.f - t * .5f); });
+  run("bolt", 24, 12, [&](float t) { (void)t; V3 P[4]; for (int i = 0; i < 4; i++) P[i] = p + F * 120.f + V3((i - 1.5f) * 40.f, -10.f + (i & 1) * 8.f, 0); for (int i = 0; i < 3; i++) vfxBolt(P[i], P[i + 1], 0xfff23a, 1.3f, 1.f); });
+  run("bubble", 20, 20, [&](float t) { vfxBubble(p + F * 90.f + V3(0, 6, 0), 26.f, 0x40f0e0, std::min(1.f, t * 3.f)); });
+  run("gust", 60, 20, [&](float t) { V3 a = p + F * 380.f + V3(-60, -10, 0); vfxGust(a, (p - a) * 1.15f, 120.f, 0xd8e0ff, std::min(1.f, t * 2.f)); });
+  run("ghost", 30, 0, [&](float t) { for (int i = 0; i < 3; i++) vfxGhost(p + F * 110.f + V3((i - 1) * 45.f, 8, 0), 14.f, 0x40f0e0, std::min(1.f, t * 3.f)); });
+  if (only.empty() || only == "ghost") { snprintf(nm, 256, "%s/vfx_ghost_0.ppm", out); save(nm); vfxGhost(p + F * 110.f + V3(-45, 8, 0), 14.f, 0x40f0e0, -1.f); for (int f = 0; f < 6; f++) { vfxGhost(p + F * 110.f + V3(0, 8, 0), 14.f, 0x40f0e0, 1.f); hold(1); } snprintf(nm, 256, "%s/vfx_ghost_1.ppm", out); save(nm); }
+  if (only.empty() || only == "burst") { clearFx(); hold(2); vfxBurst(p + F * 100.f, 14.f, 0xff3cd0); hold(4); snprintf(nm, 256, "%s/vfx_burst_0.ppm", out); save(nm); stats("burst", 0); }
+  if (only.empty() || only == "arena") { clearFx(); gArenaK = 0; hold(2); snprintf(nm, 256, "%s/vfx_arena_0.ppm", out); save(nm); for (int f = 0; f < 90; f++) { vfxBossArena(1.f, 0xff3cd0); hold(1); }
+    snprintf(nm, 256, "%s/vfx_arena_1.ppm", out); save(nm); printf("arena lean %.2f (want 1)\n", gArenaK); if (gArenaK < .9f) fails++; hold(90); printf("arena after the boss %.2f (want 0)\n", gArenaK); if (gArenaK > .1f) fails++; }
+  if (only.empty() || only == "cue") {   // intro glance toward a point off to the right: the look turns and comes back, the plane stays on screen
+    clearFx(); hold(4); V3 at = p + V3(400, 60, -200); float worst = 1; camCue(CC_BOSS_INTRO, at, 1.6f);
+    for (int f = 0; f < 54; f++) { hold(1); bool behind; V3 sp = projectPt(shipPos, behind); worst = std::min(worst, 1.f - std::max(std::fabs(sp.x), std::fabs(sp.y))); V3 d = (at - camPos).norm();
+      if (f % 12 == 5) { snprintf(nm, 256, "%s/vfx_cue_%d.ppm", out, f / 12); save(nm); printf("cue t %.2f  view-to-target %.0f deg  plane on screen %s\n", gCamCueT, std::acos(clampf(d.dot(camFwd), -1.f, 1.f)) * 57.3f, behind ? "no" : "yes"); } }
+    printf("cue: plane margin to the screen edge %.2f (ndc), cue over %s\n", worst, gCamCue == CC_NONE ? "yes" : "no"); if (worst < .05f || gCamCue != CC_NONE) fails++; }
+  run("heavy", 75, 75, [&](float t) {   // the heaviest moment: two tornados, a shock ring, a gust, telegraphs, a bubble, three decoys and a chain
+    vfxTornado(ground(230.f, -40.f), 26.f, 160.f, 0xffffff, t, 1.f); vfxTornado(ground(300.f, 70.f), 26.f, 160.f, 0xffffff, t, 1.f); vfxShockRing(ground(260.f, 0), 40.f + 90.f * std::fmod(t, 2.f), 0xffe8a0, 1.f);
+    V3 a = p + F * 380.f; vfxGust(a, (p - a), 120.f, 0xd8e0ff, 1.f); for (int i = 0; i < 4; i++) vfxTelegraph(ground(150.f + i * 30.f, 0), 22.f, 0xffffff, .6f);
+    vfxBubble(p + F * 160.f + V3(0, 20, 0), 26.f, 0xffffff, 1.f); for (int i = 0; i < 3; i++) vfxGhost(p + F * 140.f + V3((i - 1) * 50.f, 20, 0), 14.f, 0xffffff, 1.f);
+    for (int i = 0; i < 4; i++) vfxBolt(p + F * 120.f + V3((i - 2) * 30.f, 0, 0), p + F * 120.f + V3((i - 1) * 30.f, 0, 0), 0xfff23a, 1.2f, 1.f); vfxBossArena(1.f, 0xffffff); });
+  printf("FAILS %d\n", fails); return fails ? 1 : 0;
+}
 static void aim(V3 pos, V3 dir, float spd) { shipPos = pos; fwdV = dir.norm(); rgtV = fwdV.cross(V3(0, 1, 0)).norm(); upV = rgtV.cross(fwdV).norm(); vel = fwdV * spd; S.snap = true; }
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0);
-  std::string cmd = argc > 1 ? argv[1] : "/tmp"; bool stress = cmd == "stress"; const char* out = stress ? "/tmp" : cmd.c_str();
+  std::string cmd = argc > 1 ? argv[1] : "/tmp"; bool stress = cmd == "stress", boss = cmd == "boss"; const char* out = stress ? "/tmp" : boss ? (argc > 2 ? argv[2] : "/tmp") : cmd.c_str();
+  if (boss) { argc--; argv++; }   // shot_vfx boss <outdir> [map] [scene]: same argument places as the default run
   if (stress) { VW = 160; VH = 90; }
   EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
   EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};
@@ -32,6 +77,7 @@ int main(int argc, char** argv) {
   char nm[256]; int fails = 0;
   V3 p(0, std::max(170.f, gH(0, 300) + 100.f), 300);
   auto hold = [&](int k) { for (int i = 0; i < k; i++) { aim(p, V3(0, -.08f, -1), 40); gameFrame(1 / 30.f); } };
+  if (boss) return bossScenes(out, argc > 3 ? argv[3] : "", p, hold, save);
   if (stress) {
     hold(10); int worstP = 0; double worstMs = 0, sumMs = 0; int N = 240;
     for (int f = 0; f < N; f++) {
