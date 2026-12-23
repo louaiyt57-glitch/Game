@@ -1,4 +1,6 @@
-// Generates C++ data (.inc) from the web version's embedded city buildings + trees.
+// Generates native/app/src/main/cpp/data.inc from the web version's embedded city buildings + trees.
+// Source: www/index.html of the legacy web version (branch legacy-web of the game repository): TREE_DATA, CITY_B.
+// Usage: node tools/gen_data.js index.html native/app/src/main/cpp/data.inc   (assets and licences: CREDITS.md)
 const fs=require('fs');
 const src=fs.readFileSync(process.argv[2],'utf8');
 function grab(name){const i=src.indexOf('const '+name+'=');let j=src.indexOf('\n',i);return src.slice(i+('const '+name+'=').length,j).replace(/;$/,'')}

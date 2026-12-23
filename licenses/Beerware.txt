@@ -1,0 +1,12 @@
+"THE BEER-WARE LICENSE" (Revision 42), as published by Poul-Henning Kamp:
+
+<phk@FreeBSD.ORG> wrote this file. As long as you retain this notice you
+can do whatever you want with this stuff. If we meet some day, and you think
+this stuff is worth it, you can buy me a beer in return. Poul-Henning Kamp
+
+----
+Used in Breaker Run for: the "LowPoly Pack" trees by Jean Charpentier (tree
+meshes arbre01, arbre02, arbre03, arbre05 in native/app/src/main/cpp/data.inc),
+which the project's earlier credits list under this licence with Jean Charpentier
+as the author. The pack's own copy of the notice is not in the repository
+history; see CREDITS.md.

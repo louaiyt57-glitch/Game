@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-# Bakes Poppins SemiBold/Bold (SIL OFL) into an anti-aliased glyph atlas for the HUD: 16 x 6 cells of 48 px, ASCII 32..126.
-# Usage: python3 tools/make_font.py <font.ttf> native/app/src/main/cpp/font.inc
+# Bakes Poppins Bold (SIL OFL, licenses/OFL-Poppins.txt) into an anti-aliased glyph atlas for the HUD: 16 x 6 cells of 48 px, ASCII 32..126.
+# Font file: Poppins-Bold.ttf from github.com/google/fonts (ofl/poppins/); with it this script reproduces font.inc byte for byte.
+# Usage: python3 tools/make_font.py Poppins-Bold.ttf native/app/src/main/cpp/font.inc
 import sys, base64
 from PIL import Image, ImageDraw, ImageFont
 C = 48; COLS = 16; ROWS = 6
