@@ -16,7 +16,7 @@ static void save(const char* name) {
   fclose(f);
 }
 static void startBoss(int id, int tier = 0, int level = -1) {
-  S.mode = MD_CAMPAIGN; S.level = level > 0 ? level : 5 * (id + 1 + tier * ORB_N); S.clearT = 0; S.hull = cur().hull; buildLevel(); resetShip(); resetCombat(); missionInit(); S.state = 1; S.invuln = 1e9f;
+  S.mode = MD_CAMPAIGN; S.level = level > 0 ? level : STAGES_PER_BOSS * (id + 1) + CAMP_STAGES * tier; S.clearT = 0; S.hull = cur().hull; buildLevel(); resetShip(); resetCombat(); missionInit(); S.state = 1; S.invuln = 1e9f;   // level: the boss stage of that boss's block (chapters.inc)
   for (Target* t : targets) t->alive = false;
   bossReset(); if (!bossBegin()) { printf("bossBegin failed\n"); exit(2); }
   bs.id = id; bs.tier = tier; buildBossMesh(id); bossPose(0.f); bs.t = 5.f; bs.gap = 1e9f;   // (the stage picks the boss; the harness can force any boss at any stage)
@@ -36,7 +36,7 @@ int main(int argc, char** argv) {
   int fails = 0;
   if (cmd == "shots") {
     char nm[256];
-    for (int id = 0; id < ORB_N; id++) {
+    for (int id = 0; id < BOSS_N; id++) {
       startBoss(id); bs.p = V3(0, 220, 0); bs.v = V3(); bs.fwd = V3(0, 0, 1); bsBasis(0, 0);
       const char* pose[4] = {"idle", "charge", "open", "spin"};
       for (int ps = 0; ps < 4; ps++) {
@@ -57,7 +57,7 @@ int main(int argc, char** argv) {
   }
   if (cmd == "fire") {   // the shared laser and two other abilities of every boss, captured mid-attack
     char nm[256];
-    for (int id = 0; id < ORB_N; id++) {
+    for (int id = 0; id < BOSS_N; id++) {
       if (getenv("BOSS") && atoi(getenv("BOSS")) != id) continue;
       for (int k : {6, 5, 3}) {
         startBoss(id, 0); bs.p = V3(0, 230, 0); bs.v = V3(); bs.nAb = 6; bs.phase = 1; bs.act = k; bs.actT = 0; bs.last = k; for (int i = 0; i < 5; i++) bs.st[i] = 0; bs.cnt[0] = bs.cnt[1] = bs.cnt[2] = 0; bs.aux = V3(); bs.gap = 1e9f; bs.modeT = 1e9f;
@@ -71,7 +71,7 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
-  for (int id = 0; id < ORB_N; id++) {
+  for (int id = 0; id < BOSS_N; id++) {
     if (only >= 0 && id != only) continue;
     if (cmd == "abil") {
       for (int tier = 0; tier < 2; tier++) for (int k = 0; k <= 6; k++) {

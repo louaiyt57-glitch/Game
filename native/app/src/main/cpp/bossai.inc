@@ -56,6 +56,7 @@ static const char* bsAbName(int id, int k) {
     {"ORB SPIRAL", "CRYSTAL RAIN", "PRISM BEAMS", "VOID SHIELD", "SUMMON", "BLACK HOLE", "LASER"}};
   return N[id % ORB_N][k < 0 ? 6 : k > 6 ? 6 : k];
 }
+static const char* bossAbNameOf(int id, int k) { return bsAbName(id, k); }
 static float gPc = 0, gPo = 0, gPs = 0; static bool gHold = false;   // what the running ability asks of the pose (charge, open, spin) and of the movement (hold = it steers the boss itself)
 
 // ---------- the abilities: returns true once the ability is over. t = bs.actT (seconds since it started)
@@ -77,7 +78,7 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
     } else return t > wind + burn + .25f;
     return false;
   }
-  switch (bs.id * 6 + k) {
+  switch ((bs.id % ORB_N) * 6 + k) {   // contract: chapter 2-4 bosses borrow the chapter-1 abilities until bosses lands
     // ================= AEGIS (blue): the patient guardian
     case 0: {   // pulse ring
       gPc = t < .8f ? 1.f : .3f; V3 ax = rotAxis(Y, side, .4f); int rings = 2 + (ex >= 2);
@@ -217,7 +218,7 @@ static void bsMove(float dt, V3 dir, float dist) {
   const float sp = bs.spd, R = bs.range; const V3 P = shipPos, Y(0, 1, 0); V3 hd(dir.x, 0, dir.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1); V3 away = hd * -1.f, side = hd.cross(Y).norm();   // away: from you toward the boss
   V3 tg = bs.p; float maxSp = 50.f, k = .8f; float py = P.y; bool seek = true;
   const float lx = 300.f * WK, lz = 330.f * WK;
-  switch (bs.id * 3 + bs.mode) {
+  switch ((bs.id % ORB_N) * 3 + bs.mode) {
     case 0: bs.mvA += dt * .22f * sp; tg = P + V3(std::cos(bs.mvA), 0, std::sin(bs.mvA)) * (240.f * R); tg.y = py + 55.f + 25.f * std::sin(bs.t * .5f); maxSp = 56.f * sp; break;                       // AEGIS: slow circle around you
     case 1: { bs.mvA += dt * .45f * sp; float sw = std::sin(bs.mvA); tg = P + away * (270.f * R) + side * (sw * 190.f * R); tg.y = py + 70.f + 15.f * std::sin(bs.t * .7f); maxSp = 80.f * sp; break; }  // AEGIS: lateral slides at a fixed range
     case 2: { bs.mvA += dt * sp; tg = V3(std::sin(bs.mvA * .13f) * lx * .8f * R, 200.f + 30.f * std::sin(bs.t * .4f), std::cos(bs.mvA * .1f) * lz * .8f * R); maxSp = 48.f * sp; break; }   // AEGIS: wide, high sweep over the arena

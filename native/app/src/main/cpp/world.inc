@@ -33,7 +33,7 @@ static const ModeDef MODES[] = {{"campaign", "Campaign", "Strike, defend, escort
   {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}};
 static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
-enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE };   // campaign mission kinds (mission.inc)
+enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE, MS_BOSS };   // MS_BOSS: short intercept, then the boss (chapters.inc / mission.inc)   // campaign mission kinds (mission.inc)
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1; };
 struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int cp = 1, stage = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;

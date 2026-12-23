@@ -37,7 +37,7 @@ static const float PB_SPD = 360.f, EB_SPD = 215.f, SHELL_SPD = 140.f;
 
 static float dK() { return SAVE.diff == 0 ? .75f : SAVE.diff == 2 ? 1.3f : 1.f; }   // difficulty: 0.75 easy / 1 normal / 1.3 hard, scales enemy numbers, fire rate and damage
 static int stageN() { return S.mode == MD_CAMPAIGN ? std::max(1, S.level) : 1; }   // campaign stage (1 outside the campaign)
-static bool bossStage(int lv) { return lv > 0 && lv % 5 == 0; }   // a boss waits at the end of every fifth stage
+static bool bossStage(int lv) { return campIsBoss(lv); }   // a boss waits at the end of every third stage (chapters.inc)
 static float stageHp() { return std::min(3.6f, 1.f + .07f * (stageN() - 1)); }       // enemy hull grows every stage
 static float stagePace() { return std::min(1.8f, 1.f + .03f * (stageN() - 1)); }     // enemy fire rate grows every stage
 static float stageDmg() { return std::min(1.5f, 1.f + .012f * (stageN() - 1)); }     // and so does the damage they deal
@@ -391,7 +391,9 @@ static void updateEMsls(float dt) {
 }
 
 #include "boss.inc"
+#include "bossvfx.inc"   // graphics: ability effects, fight atmosphere, camera cues
 #include "bossai.inc"
+#include "bossnew.inc"   // bosses-B: the nine new ability kinds
 #include "powerup.inc"
 #include "zap.inc"
 static void updateCombat(float dt) {

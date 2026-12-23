@@ -13,12 +13,18 @@
 
 namespace {
 #include "base.inc"
+#include "iface.inc"      // contract between the workers (frozen)
+#include "credits.inc"
 #include "data.inc"
 #include "font.inc"
 #include "gfx.inc"
 #include "audio.inc"
+#include "sfx.inc"
 #include "world.inc"
+#include "chapters.inc"
 #include "play.inc"
 #include "ui.inc"
+#include "chlook.inc"
+#include "snddir.inc"
 }
 #include "api.inc"

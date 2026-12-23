@@ -3,9 +3,11 @@
 // Each orb is a real 3D model cut into rigid pieces ("bones": rings spin, spikes and arms extend and swing, the core stays) by tools/make_orbs.py.
 // Local boss frame: x right, y up, nose toward -z, so world = p + rgt*x + up*y - fwd*z.
 #include "orbdata.inc"
+#include "bossmodels.inc"   // assets: generated models of the chapter 2-4 bosses
+#include "bosstab.inc"      // bosses: the 20 boss definitions
 struct BsSph { V3 c; float r, mul; int sub; };                 // world-space hit sphere: damage multiplier, sub-part index (-1 = the hull itself)
 struct BsBeam { V3 a, b; float w, al; uint32_t col; };         // laser, drawn in the particle pass
-enum { OB_MAX = 40, ORB_N = 5 };
+enum { OB_MAX = 40 };
 struct Boss {
   bool on = false, dead = false, stun = false;
   int id = 0, tier = 0, phase = 0, nsub = 0, cnt[3] = {0, 0, 0};
@@ -18,9 +20,6 @@ struct Boss {
   float ang[OB_MAX] = {0}; M4 bm[OB_MAX];                       // per-bone spin angle and pose matrix (model units)
 };
 static Boss bs; static std::vector<BsBeam> beams;
-struct BossDef { const char* name; float hp, R; int pts; uint32_t col; };
-static const BossDef BOSSD[ORB_N] = {
-  {"AEGIS", 320, 30, 4000, 0x4aa8ff}, {"THORN", 360, 31, 5000, 0x8aff40}, {"FORGE", 400, 31, 6000, 0xffa02a}, {"TYRANT", 440, 34, 7500, 0xff3050}, {"ORACLE", 500, 33, 9000, 0xc060ff}};
 static bool bossActive() { return bs.on; }
 static std::string bossName() { std::string n = BOSSD[bs.id].name; if (bs.tier > 0) n += " MK" + std::to_string(bs.tier + 1); return n; }
 static void bossReset() { bs = Boss(); beams.clear(); }
@@ -29,10 +28,9 @@ static float bsS() { return BOSSD[bs.id].R * 2.f; }                // model unit
 static V3 bsXf(const M4& m, V3 q) { return V3(m.m[0] * q.x + m.m[4] * q.y + m.m[8] * q.z + m.m[12], m.m[1] * q.x + m.m[5] * q.y + m.m[9] * q.z + m.m[13], m.m[2] * q.x + m.m[6] * q.y + m.m[10] * q.z + m.m[14]); }
 
 // ---------- model data (base64 blobs from orbdata.inc) and the bone rig
-enum { OK_CORE = 0, OK_RING = 1, OK_AXLE = 2, OK_ARM = 3 };
 struct OrbBone { int kind = 0; V3 pivot, axis, ctr, rad, tan; float size = 0; Mesh body, glow; float h = 0; };
 struct OrbModel { bool ok = false; std::vector<OrbBone> b; int pod[2] = {-1, -1}; };
-static OrbModel OM[ORB_N];
+static OrbModel OM[BOSS_N];   // one per boss id (model id == boss id)
 static std::vector<uint8_t> orbDecode(const char* const* parts) {
   static int8_t T[256]; static bool init = false; if (!init) { init = true; for (int i = 0; i < 256; i++) T[i] = -1; const char* A = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; for (int i = 0; i < 64; i++) T[(unsigned char)A[i]] = (int8_t)i; }
   std::vector<uint8_t> o; uint32_t acc = 0; int bits = 0;
@@ -44,7 +42,8 @@ static float bsHash(int i) { uint32_t x = (uint32_t)i * 2654435761u; x ^= x >> 1
 static void buildBossMesh(int id) {
   OrbModel& m = OM[id]; if (m.ok) return; m.ok = true;
   static const char* const* SRC[ORB_N] = {ORB_B64_0, ORB_B64_1, ORB_B64_2, ORB_B64_3, ORB_B64_4};
-  std::vector<uint8_t> d = orbDecode(SRC[id]); if (d.size() < 9) return;
+  const int mid = BOSSD[bossClampId(id)].model; const char* const* src = mid < ORB_MODELS ? SRC[mid] : BOSSM_B64[mid - ORB_MODELS]; if (!src) src = SRC[mid % ORB_N];   // not generated yet: borrow an orb
+  std::vector<uint8_t> d = orbDecode(src); if (d.size() < 9) return;
   const uint8_t* p = d.data(); p += 4; int nV = rdv<uint16_t>(p), nT = rdv<uint16_t>(p), nB = rdv<uint8_t>(p); if (nB > OB_MAX) nB = OB_MAX;
   std::vector<int> nbody(nB), nglow(nB);
   for (int b = 0; b < nB; b++) {
@@ -66,7 +65,7 @@ static void buildBossMesh(int id) {
   (void)nT;
   for (int s = 0; s < 2; s++) { float bs_ = 0; int bi = -1; for (int b = 0; b < nB; b++) { const OrbBone& B = m.b[b]; if (B.kind != OK_ARM || B.ctr.len() < .22f || B.size < .1f || (s == 1 && b == m.pod[0])) continue; if (B.size > bs_) { bs_ = B.size; bi = b; } } m.pod[s] = bi; }
 }
-static void bossForgetGl() { for (int i = 0; i < ORB_N; i++) OM[i] = OrbModel(); }
+static void bossForgetGl() { for (int i = 0; i < BOSS_N; i++) OM[i] = OrbModel(); }
 
 // rotation by angle a about a unit axis ax, around the point p
 static M4 mPivotRot(V3 ax, float a, V3 p) {
@@ -129,7 +128,7 @@ static void bossBlast(V3 p, float r, float dmg) {   // explosions hurt the neare
 // ---------- spawning and defeat
 static bool bossBegin() {   // the last target fell on a boss stage: the boss arrives
   if (S.mode != MD_CAMPAIGN || bs.on || !bossStage(S.level)) return false;
-  int n = S.level / 5, id = (n - 1) % ORB_N, tier = (n - 1) / ORB_N, L = S.level;   // boss number n: blue, green, orange, red, purple, then the MK2 round
+  int id = campBoss(S.level), tier = (S.level - 1) / CAMP_STAGES, L = (int)std::lround(campEff(S.level));   // the block's boss (chapters.inc); MK2 only past stage 60
   float dm = SAVE.diff == 0 ? .85f : SAVE.diff == 2 ? 1.2f : 1.f;
   bossReset(); bs.on = true; bs.id = id; bs.tier = tier; bs.lvl = L;
   bs.rate = std::min(2.2f, 1.1f + .02f * L + .1f * tier);                       // how fast abilities follow each other
@@ -188,4 +187,10 @@ static void bossShadow(float kx, float kz, Mat& sh) {
   if (!bs.on || !clipVisible(bs.p, BOSSD[bs.id].R * 1.7f)) return; OrbModel& m = OM[bs.id]; if (m.b.empty()) return;
   sh.alpha = .4f * clampf(1.f - (bs.p.y - 6.f) / 300.f, 0.f, 1.f) * clampf(bs.fade, 0.f, 1.f); setMat(sh); M4 SM; SM.m[4] = -kx; SM.m[5] = 0; SM.m[6] = -kz; SM.m[13] = .05f;
   float S_ = bsS(); M4 B = mul(SM, mul(mTrans(bs.p.x, bs.p.y, bs.p.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mScale(S_, S_, S_)))); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].body, mul(B, bs.bm[b]));
+}
+// contract stand-in (bosses will pose it properly): the model at rest, body then glow, for portraits and title cards
+static void bossDrawPreview(int id, const M4& world, float t) {
+  (void)t; id = bossClampId(id); buildBossMesh(id); OrbModel& m = OM[id];
+  Mat a; a.vc = true; a.metal = true; setMat(a); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].body, world);
+  Mat g; g.vc = true; g.metal = true; g.emis = rgbV(bossColOf(id)) * .45f; setMat(g); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].glow, world);
 }

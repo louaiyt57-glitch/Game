@@ -1,4 +1,7 @@
 // ---- public API (game.h)
+#ifdef BR_DBG
+static bool gDbgNoDraw = false;   // harnesses: simulate without rendering (much faster on the CPU renderer)
+#endif
 static void forgetGl() {   // the EGL context is gone: drop every GL id without deleting
   for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.vbo = 0; for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.vbo = 0; }
   clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
@@ -6,7 +9,7 @@ static void forgetGl() {   // the EGL context is gone: drop every GL id without 
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
   tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); shipA = Mesh(); shipR = Mesh(); flameMesh = Mesh(); cubeMesh = Mesh(); shipLookIdx = -1;
   for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
-  curMapIdx = -1; enemyForgetGl();
+  curMapIdx = -1; enemyForgetGl(); chlookForgetGl();
 }
 void gameSetSavePath(const char* path) { savePath = path ? path : ""; loadGame(); initRows(); }
 void gameGlInit(int w, int h) {
@@ -20,6 +23,7 @@ void gameGlInit(int w, int h) {
 void gameGlLost() { glReady = false; gfxLost(); forgetGl(); }
 void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
 bool gameBack() {
+  if (campBack()) return true;   // chapters.inc (campaign screens)
   if (settingsOpen) { toggleSettings(false); return true; }
   if (S.state == 3) { if (wsOpen) wsCloseNow(); else closeHangar(); return true; }
   if (S.state == 1) { toggleSettings(true); return true; }
@@ -42,10 +46,13 @@ void gameFrame(float rawDt) {
     S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14); ambient(dt);
     flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
   }
-  bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aMusic = (SAVE.set.music && SAVE.set.sound) ? (S.state == 1 ? (S.pause ? .25f : 1.f) : .7f) : 0.f; aMusicBpm = bossActive() ? 142.f : S.state == 1 ? 120.f : 96.f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f; aBurn = on && S.boostOn ? .9f : 0.f;
+  soundDirector(dt);   // snddir.inc (sound)
   if (S.state == 0 || S.state == 4) updateCamera(dt, 0); else if (S.state == 3) updateCamera(dt, 1); else if (!paused || S.state == 1) updateCamera(dt, 2);
   static float cullT = 0; cullT += dt; if (cullT > .25f) { cullT = 0; distCull(); }
   static int fpsN = 0; static float fpsT = 0; fpsN++; fpsT += dt; if (fpsT >= .5f) { S.fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
+#ifdef BR_DBG
+  if (gDbgNoDraw) return;
+#endif
   renderScene();
   drawUI();
 }
