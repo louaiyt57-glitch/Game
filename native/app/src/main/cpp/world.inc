@@ -17,7 +17,7 @@ enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
-  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x203f6a, 0xd89468, 0xf2b27a, 0xc07a50, 0x6a4a3a}, 0xb98a68, .0042f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
+  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x2c5c9a, 0x9cb8d4, 0xf2d2a6, 0xcaa888, 0x7a6858}, 0xcdb49c, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
   {"Midnight Peaks", "Night ridges · glowing lakes", MK_LAND, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0034f, 0x7a78c8, 0x2a2a46, .9f, 0xc4d0ff, .85f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
@@ -131,7 +131,7 @@ struct Target {
   AABB b{}, b0{}; V3 center; std::string nm;   // nm: 'Ship' / 'Plane' / 'Car' for toasts
   // tank
   bool axisX = false; float lane = 0, a = 0, b2 = 0, u = 0, sp = 10, ph = 0, puff = 0; int dir = 1; float turAng = 0;
-  float gunCd = 2.5f, armor = 1.f, aimA = 0; bool aimInit = false;   // tank gun (enemy.inc)
+  float gunCd = 2.5f, armor = 1.f, aimA = 0; bool aimInit = false; float chg = 0; V3 chgP;   // tank gun (enemy.inc); chg: wind-up before a shot, chgP: the point it fires at
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };

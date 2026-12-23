@@ -50,8 +50,9 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_DEPTH_COMPONENT16 0x81A5
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_DEPTH_ATTACHMENT 0x8D00
+#define GL_EXTENSIONS 0x1F03
 void glActiveTexture(GLenum); void glAttachShader(GLuint, GLuint); void glBindAttribLocation(GLuint, GLuint, const GLchar*); void glBindBuffer(GLenum, GLuint); void glBindFramebuffer(GLenum, GLuint);
-void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield);
+void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield); const GLubyte* glGetString(GLenum);
 void glClearColor(GLfloat, GLfloat, GLfloat, GLfloat); void glCompileShader(GLuint); GLuint glCreateProgram(void); GLuint glCreateShader(GLenum); void glDeleteBuffers(GLsizei, const GLuint*);
 void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GLsizei, const GLuint*); void glDeleteTextures(GLsizei, const GLuint*); void glDepthFunc(GLenum); void glPolygonOffset(GLfloat, GLfloat); void glDepthMask(GLboolean);
 void glDisable(GLenum); void glDisableVertexAttribArray(GLuint); void glDrawArrays(GLenum, GLint, GLsizei); void glDrawElements(GLenum, GLsizei, GLenum, const void*); void glEnable(GLenum); void glEnableVertexAttribArray(GLuint);

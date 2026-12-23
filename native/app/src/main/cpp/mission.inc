@@ -10,7 +10,7 @@ static bool racing() { return S.mode == MD_RACE || (S.mode == MD_CAMPAIGN && gMi
 static int raceCount() { return S.mode == MD_RACE ? RACE_N : (int)raceRings.size(); }
 
 static void allyDamage(float d) {
-  if (!ally.on || !ally.alive || ally.done) return; ally.hp -= d; ally.flash = .18f;
+  if (!ally.on || !ally.alive || ally.done) return; ally.hp -= d * (.6f + .4f * earlyK()); ally.flash = .18f;   // gentler on the first stages
   if (ally.hp <= 0) { ally.alive = false; explode(ally.p, ally.kind == 0 ? 6.f : 4.5f); spawnDebris(ally.p, 18, 40); flash(0xff3a1a, .5f); endRun(ally.kind == 0 ? "Base destroyed" : "Transport lost", "Mission Failed"); sFail(); }
 }
 static void buildAllyMeshes() {
@@ -34,10 +34,10 @@ static void missionInit() {
   ally = Ally(); mTime = 0; gMission = S.mode == MD_CAMPAIGN ? missionOf(S.level) : MS_STRIKE; S.ringI = 0; S.hasPrev = false; if (S.mode != MD_CAMPAIGN) return;
   float dk = SAVE.diff == 0 ? 1.f : SAVE.diff == 2 ? -1.f : 0.f;   // +1 easy, -1 hard, 0 normal
   if (gMission == MS_DEFEND) {
-    ally.on = ally.alive = true; ally.kind = 0; ally.R = 27; ally.maxHp = ally.hp = 12 + 3 * dk; ally.p = V3(0, gH(0, 440) + 2.f, 440); ally.fwd = V3(0, 0, 1); mTotal = 65 + 12 * dk;
+    ally.on = ally.alive = true; ally.kind = 0; ally.R = 27; ally.maxHp = ally.hp = (12 + 3 * dk) * (1.3f + .03f * (std::min(S.level, 30) - 1)); ally.p = V3(0, gH(0, 440) + 2.f, 440); ally.fwd = V3(0, 0, 1); mTotal = 65 + 12 * dk;
     toast("Stage " + std::to_string(S.level) + " - Defend the base" + (bossStage(S.level) ? " + BOSS" : ""), "Hold for " + std::to_string((int)mTotal) + " s - shoot the drones before they hit it", 3.2f);
   } else if (gMission == MS_ESCORT) {
-    ally.on = ally.alive = true; ally.kind = 1; ally.R = 15; ally.maxHp = ally.hp = 12 + 3 * dk; ally.a = V3(-330, 0, 400); ally.b = V3(330, 0, -430);
+    ally.on = ally.alive = true; ally.kind = 1; ally.R = 15; ally.maxHp = ally.hp = (12 + 3 * dk) * (1.3f + .03f * (std::min(S.level, 30) - 1)); ally.a = V3(-330, 0, 400); ally.b = V3(330, 0, -430);
     float top = 0; for (int i = 0; i <= 12; i++) { float t = i / 12.f; V3 q = ally.a + (ally.b - ally.a) * t; top = std::max(top, gH(q.x, q.z)); } ally.a.y = ally.b.y = std::max(95.f, top + 60.f);
     V3 d = ally.b - ally.a; ally.len = d.len(); ally.fwd = d.norm(); ally.speed = 26.f; ally.p = ally.a; ally.v = ally.fwd * ally.speed; mTotal = ally.len / ally.speed;
     toast("Stage " + std::to_string(S.level) + " - Escort the transport" + (bossStage(S.level) ? " + BOSS" : ""), "Keep the cargo plane alive to the far side", 3.2f);

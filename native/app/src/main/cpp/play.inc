@@ -488,7 +488,7 @@ static void updatePlay(float dt) {
     float T = wantB ? Tb * std::max(thr, .7f) : 28.f * thr; S.thrustNow = T;
     if (warping) vel = fwdV * 230.f;
     else {   // energy flight: thrust - drag - climb/dive; the velocity follows the nose with a short lag, so hard turns bleed speed
-      float sp = S.speed, gl = sp * gTurnW; sp += (T - c * sp * sp - 11.f * fwdV.y - .0006f * gl * gl) * dt; sp = std::max(sp, 0.f);   // last term: induced drag, hard pulls bleed speed
+      float sp = S.speed, gl = sp * gTurnW; sp += (T - c * sp * sp - 15.f * fwdV.y - .0006f * gl * gl) * dt; sp = std::max(sp, 0.f);   // last term: induced drag, hard pulls bleed speed
       float kv = 1 - std::exp(-dt * 5.5f); V3 vd = vel.len2() > 1 ? vel.norm() : fwdV; vd = (vd * (1 - kv) + fwdV * kv).norm(); vel = vd * sp;
     }
     S.speed = vel.len();
@@ -573,9 +573,16 @@ static void updateTargets(float dt) {
 
 // ---------- camera
 static float menuT = 0;
+static float menuCloudLift(V3 p, V3 dir);   // ui.inc: lowest height that keeps the menu camera clear above nearby clouds
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
   camUp = V3(0, 1, 0);
-  if (mode == 0) { float a = S.t * .12f; camPos = V3(std::sin(a) * 520, 200, std::cos(a) * 520); camLook = V3(0, 40, 0); camFov = 62; camFwd = (camLook - camPos).norm(); return; }
+  if (mode == 0) {   // menu: a slow, high glide round the edge of the play area, looking in across the clouds and hills to the far mountains (never into a slope or a cloud)
+    static float mh = -1e9f; float a = S.t * .03f; V3 out(std::sin(a), 0, std::cos(a)), tg(-std::cos(a), 0, std::sin(a)), pos = out * 1080.f, dir = (tg * .8f - out * .6f).norm();
+    float g = std::max(gH(pos.x, pos.z), gTP.wl) + 30.f, lift = -1e9f;
+    for (int r = -1; r <= 1; r++) { float ca = std::cos(r * .7f), sa = std::sin(r * .7f); V3 rd(dir.x * ca - dir.z * sa, 0, dir.x * sa + dir.z * ca);   // the middle and both sides of the wide view
+      for (int i = 1; i <= 10; i++) { float d = i * 90.f; V3 q = pos + rd * d; g = std::max(g, std::max(gH(q.x, q.z), gTP.wl) + d * .09f); } lift = std::max(lift, menuCloudLift(pos, rd)); }   // the view line dips ~5 deg: clear every hill along it
+    float want = std::max(g + 110.f, lift); if (mh < -1e8f || std::fabs(want - mh) > 500.f) mh = want; else mh += (want - mh) * std::min(1.f, dt * (want > mh ? 2.5f : .5f));
+    pos.y = std::max(mh, gH(pos.x, pos.z) + 70.f); camPos = pos; camLook = pos + dir * 900.f + V3(0, -80.f, 0); camFov = 60; camFwd = (camLook - camPos).norm(); return; }
   if (mode == 1) {   // hangar / workshop: the plane turns against open sky. The hangar keeps it in the free middle between its text panels.
     V3 off = wsOpen ? V3(0, 0, 0) : V3(-3.0f, -1.7f, 0);
     camPos = shipPos + V3(off.x, 3.0f + off.y, 17.5f); camLook = shipPos + V3(off.x, .2f + off.y, 0); camFov = 46; camFwd = (camLook - camPos).norm(); return; }
@@ -587,7 +594,11 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
   const bool pilot = SAVE.set.ctrl == 4 && S.state == 1; static V3 cF(0, 0, -1), cU(0, 1, 0);   // pilot flight: the camera follows the plane's attitude, its up-vector lags a little so rolls and loops read well
-  if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm(); cU = cU * (1 - kU) + upV * kU; cU = (cU - cF * cU.dot(cF)).norm(); }
+  if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm();
+    V3 uT = upV; { V3 yP = V3(0, 1, 0) - cF * cF.y; float yl = yP.len();   // readable turns: in a normal bank the camera rolls only part of the way (about half at 45 deg), so the horizon stays easy to read;
+      float w = .45f * clampf(upV.y / .7f, 0.f, 1.f) * clampf((.95f - std::fabs(cF.y)) / .25f, 0.f, 1.f);   // past ~75 deg of bank, inverted, in loops and steep climbs it follows the plane fully
+      if (yl > .05f && w > 0) uT = (upV * (1 - w) + yP * (w / yl)).norm(); }
+    cU = cU * (1 - kU) + uT * kU; cU = (cU - cF * cU.dot(cF)).norm(); }
   camUp = V3(0, 1, 0);
   V3 camDir = fwdV; if (vel.len2() > 4 && !pilot) camDir = (fwdV * (1 - CT.cb) + vel.norm() * CT.cb).norm();
   V3 lf = fwdV; if (pilot) { camDir = cF; lf = cF; if (cm <= 1) camUp = cU; }
@@ -624,23 +635,37 @@ static void distCull() {
     if (lastCull == 2) { for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = true; for (Target* t : targets) if (t->alive || (t->cT >= 0 && t->cT < 1)) t->visible = true; }
     lastCull = lvl; return;
   }
-  lastCull = 2; float far = std::min(2.6f / env.fogD, perf.lvl >= 2 ? 450.f : 2600.f);
+  lastCull = 2; float far = std::min(2.6f / env.fogD, perf.lvl >= 3 ? 450.f : 2600.f);
   for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = cp.dist(m.m.c) - m.m.r < far;
   for (Target* t : targets) { if (!t->alive && !(t->cT >= 0 && t->cT < 1)) continue; t->visible = cp.dist(t->center) < far; }
 }
 static void resizeFbo();
-static void applyPerf() { if (perf.lvl >= 3) resizeFbo(); distCull(); toast("Smoothing performance", "Level " + std::to_string(perf.lvl) + " of 3", 1.1f); }
+// Adaptive quality: when frames stay slower than ~45 fps for about two seconds, step down one level (at most 3, reset every run). Resolution is the
+// main lever on a fill-bound phone GPU, so every level renders fewer pixels; the far mountains and trees are only trimmed at the last level.
+//   1: 86% render scale (74% of the pixels), shadow map at most Normal, view-distance culling
+//   2: 75% scale (56%), no sun shadows, lighter effects
+//   3: 67% scale (44%), trees and props culled at 450 m, the two far mountain rings dropped
+static const float PERF_SLOW_MS = 22.f;
+#ifdef BR_DBG
+static bool perfAdaptive = false;   // desktop harnesses feed made-up frame times (1/30, 1/20 s): keep full quality there unless a test switches this on
+#else
+static bool perfAdaptive = true;
+#endif
+static void applyPerf() { distCull(); toast("Smoothing performance", "Level " + std::to_string(perf.lvl) + " of 3", 1.1f); }   // renderScene's resizeFbo picks up the new scale
 static void perfTick(float raw) {
-  if (raw > .25f || perf.lvl >= 3) return;
+  if (!perfAdaptive || raw > .25f || perf.lvl >= 3) return;
   if (perf.warm > 0) { perf.warm -= raw; return; }
   perf.ema += (raw * 1000 - perf.ema) * .06f;
-  if (perf.ema > 36) { perf.slow += raw; if (perf.slow > 2.2f) { perf.lvl++; perf.slow = 0; perf.ema = 22; applyPerf(); } } else perf.slow = std::max(0.f, perf.slow - raw);
+  if (perf.ema > PERF_SLOW_MS) { perf.slow += raw; if (perf.slow > 2.f) { perf.lvl++; perf.slow = 0; perf.ema = 16; perf.warm = 1.2f; applyPerf(); } }
+  else perf.slow = std::max(0.f, perf.slow - raw * .5f);
 }
-static int blockSize() {
-  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));   // Auto: ~720 lines, smoothed + edge anti-aliasing
-  return b + (perf.lvl >= 3 ? 1 : 0);
+static float renderScale() { static const float k[4] = {1.f, .86f, .75f, .67f}; return k[std::max(0, std::min(3, perf.lvl))]; }
+static int blockSize() {   // Auto: SH / 720 rounded, i.e. 540 lines on a 1080p phone, 720 on a 1440p one; smoothed + edge anti-aliasing
+  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));
+  bool smooth = SAVE.set.px == 0 || b <= 2; return b + (perf.lvl >= 3 && !smooth ? 1 : 0);   // chunky pixel sizes keep whole-pixel steps
 }
-static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
+static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; const float k = fbLinear ? renderScale() / b : 1.f / b;
+  setupFbo(std::max(2, (int)std::ceil(SW * k - .01f)), std::max(2, (int)std::ceil(SH * k - .01f))); }
 
 // ---------- game flow
 static void applyLookNow(int ri) { if (shipLookIdx != lookKey(ri)) buildShip(ri); shipLook = ri; }
@@ -745,10 +770,10 @@ static void shadowPass() {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, shFbo); glViewport(0, 0, N, N); glClearColor(1, 1, 1, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_CULL_FACE);
-  M4 keep = gVP; gVP = gShVP; GLint saved[U_N]; for (int i = 0; i < U_N; i++) { saved[i] = wU[i]; wU[i] = glGetUniformLocation(progSh, wNames[i]); }
+  M4 keep = gVP; gVP = gShVP; GLint saved[U_N]; for (int i = 0; i < U_N; i++) { saved[i] = wU[i]; wU[i] = uLoc(progSh, wNames[i]); }
   glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gShVP.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
-  drawShadowCasters();
+  drawShadowCasters(); discardDepth();   // perf: the shadow depth buffer is not needed after the pass
   for (int i = 0; i < U_N; i++) wU[i] = saved[i];
   gVP = keep; gShadowOn = true;
 }
@@ -764,7 +789,7 @@ static void renderScene() {
     post.sunI = 0; if (w > 1) { float sx = x / w * .5f + .5f, sy = y / w * .5f + .5f; if (sx > .02f && sx < .98f && sy > .02f && sy < .98f) { post.sunX = sx; post.sunY = sy; post.sunI = .85f * clampf(MAPS[curMapIdx].sunI, .4f, 1.2f); } } }
   // sky (rotation-only view)
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
-    glUseProgram(progS); glUniformMatrix4fv(glGetUniformLocation(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(glGetUniformLocation(progS, "u_tex"), 0);
+    glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
@@ -774,7 +799,7 @@ static void renderScene() {
   setSceneUniforms(gVP);
   if (gShadowOn) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, shTex); glActiveTexture(GL_TEXTURE0); }
   // ground
-  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos, perf.lvl >= 2 ? 3 : T_LV - 1); glUniform1f(wU[U_MACRO], 0); }
+  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos, perf.lvl >= 3 ? 3 : T_LV - 1); glUniform1f(wU[U_MACRO], 0); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
@@ -864,12 +889,13 @@ static void renderScene() {
     glDisable(GL_POLYGON_OFFSET_FILL);
   }
   // particles
-  { glUseProgram(progP); glUniformMatrix4fv(glGetUniformLocation(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(glGetUniformLocation(progP, "u_tex"), 0);
-    glUniform3f(glGetUniformLocation(progP, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(glGetUniformLocation(progP, "u_camF"), camFwd.x, camFwd.y, camFwd.z);
-    glUniform3f(glGetUniformLocation(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(glGetUniformLocation(progP, "u_fogD"), env.fogD);
+  { glUseProgram(progP); glUniformMatrix4fv(uLoc(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progP, "u_tex"), 0);
+    glUniform3f(uLoc(progP, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(progP, "u_camF"), camFwd.x, camFwd.y, camFwd.z);
+    glUniform3f(uLoc(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(uLoc(progP, "u_fogD"), env.fogD);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]);
     pCam = camPos; pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+  discardDepth();   // perf: keep only the colour (+ distance in alpha) of the scene buffer
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
   blitFbo();
 }

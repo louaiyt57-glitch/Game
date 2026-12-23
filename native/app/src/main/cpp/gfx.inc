@@ -56,7 +56,8 @@ static const char* WFS =
   "  vec2 gp=v_pos.xz;float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"
   "  vec4 dA=texture2D(u_det,gp*.11),dB=texture2D(u_det,gp*.031+vec2(.37,.11));float gr=mix(dB.r,dA.r,cdf),rk=mix(dB.g,dA.g,cdf);\n"   // painted detail: grass strokes on flats, cracked rock on slopes, pebbles up close
   "  alb*=1.0+((gr-.5)*.6*fl+(rk-.5)*.7*(1.0-fl))*(cdf*.8+.2)+(dA.b-.5)*.14*cdf;\n"
-  "  {float sv=vn(vec2(v_pos.y*.18,(v_pos.x+v_pos.z)*.012));float st=smoothstep(.78,.93,fract(v_pos.y*.085+sv*.7));alb*=1.0-st*.24*(1.0-fl);}\n"
+  "  {float cl=smoothstep(.6,.35,normalize(v_nrm).y);if(cl>0.0){float sv=vn(vec2((v_pos.x+v_pos.z)*.011,(v_pos.x-v_pos.z)*.009+v_pos.y*.02));float yy=v_pos.y*.058+sv*2.2;\n"   // rock strata: only on real cliffs, wavy and uneven, soft on both edges, each layer its own strength
+  "   float bd=1.0-abs(fract(yy)-.5)*2.0;float st=smoothstep(.5,.92,bd)*(.35+.65*hsh(vec2(floor(yy),7.0)))*cl*(.35+.65*cdf);alb*=1.0-st*.12;}}\n"
   "  }\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
@@ -79,6 +80,7 @@ static const char* WFS =
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);float gl=step(.8,vn(v_pos.xz*.55+vec2(u_time*.5,u_time*.35)))*step(.7,vn(v_pos.xz*.13-vec2(u_time*.15,0.0)));col+=vec3(.8,.9,1.0)*gl*.5*(1.0-lava)*(1.0-fm);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
+  " if(gnd>.5){float pk=max(col.r,max(col.g,col.b));if(pk>.55)col*=(.55+(pk-.55)*.5)/pk;col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,.84);}\n"   // sunlit ground keeps its colour instead of bleaching to white
   " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*.96),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
@@ -162,6 +164,14 @@ struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con =
 static PostFx post; static bool fbLinear = true;
 
 static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0;
+// perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
+// Keys are (program, name pointer): pass string literals or other static names only. Cleared in initGfx and gfxLost.
+struct ULocE { GLuint p; const char* n; GLint l; };
+static ULocE uLocT[128]; static int uLocN = 0;
+static GLint uLoc(GLuint p, const char* n) {
+  for (int i = 0; i < uLocN; i++) if (uLocT[i].p == p && uLocT[i].n == n) return uLocT[i].l;
+  GLint l = glGetUniformLocation(p, n); if (uLocN < 128) uLocT[uLocN++] = {p, n, l}; return l;
+}
 static GLint wU[40];
 enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_N };
 static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend"};
@@ -501,7 +511,7 @@ struct Pool {
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
     glBindTexture(GL_TEXTURE_2D, tex);
-    sceneBlend(add); glUniform1f(glGetUniformLocation(progP, "u_cel"), atlas ? 1.f : 0.f);
+    sceneBlend(add); glUniform1f(uLoc(progP, "u_cel"), atlas ? 1.f : 0.f);
     glDrawArrays(GL_TRIANGLES, 0, (int)buf.size()); drawCalls++;
   }
   void lost() { vbo = 0; tex = 0; }
@@ -542,6 +552,31 @@ static void setupShadowFbo(int n) {
   glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shDepth);
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
+
+// ---------- perf: post target. The post pass (ink lines, bloom, FXAA, grade) runs at the scene buffer's own resolution and a plain blit scales the result
+// to the screen. All post sampling is in scene-texel units, so the picture is the same; on a phone the screen has ~4x the pixels of the scene buffer,
+// which makes the most expensive pass (about 20 texture reads per pixel) about four times cheaper.
+static GLuint pfbo = 0, pfTex = 0; static int pfW = 0, pfH = 0; static bool postFullRes = false;   // true: old path, post straight at screen resolution (desktop comparisons)
+static void setupPostFbo(int w, int h) {
+  if (pfbo && w == pfW && h == pfH) return;
+  if (pfbo) { glDeleteFramebuffers(1, &pfbo); glDeleteTextures(1, &pfTex); }
+  pfW = w; pfH = h;
+  glGenTextures(1, &pfTex); glBindTexture(GL_TEXTURE_2D, pfTex);
+  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+  glGenFramebuffers(1, &pfbo); glBindFramebuffer(GL_FRAMEBUFFER, pfbo);
+  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, pfTex, 0);
+  glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+
+// ---------- perf: tile GPUs (Mali) write every attachment of a pass back to memory unless told it is not needed. The depth buffers of the scene and
+// shadow passes are never read again, so they are discarded at the end of each pass (GL_EXT_discard_framebuffer; a no-op where the driver lacks it).
+extern "C" { typedef void (*BrGlProc)(void); BrGlProc eglGetProcAddress(const char*); }
+typedef void (*BrDiscardFn)(GLenum, GLsizei, const GLenum*);
+static BrDiscardFn pDiscardFb = nullptr;
+static void initDiscard() { const char* e = (const char*)glGetString(GL_EXTENSIONS); pDiscardFb = (e && std::strstr(e, "GL_EXT_discard_framebuffer")) ? (BrDiscardFn)eglGetProcAddress("glDiscardFramebufferEXT") : nullptr; }
+static void discardDepth() { if (pDiscardFb) { const GLenum a = GL_DEPTH_ATTACHMENT; pDiscardFb(GL_FRAMEBUFFER, 1, &a); } }
 
 // ---------- 2D drawing (pixel coordinates, origin top-left)
 struct UVert { float x, y, u, v; uint8_t r, g, b, a; };
@@ -589,7 +624,7 @@ static void flushBatch(std::vector<UVert>& b, GLuint tex) {
 // UI layers: rects and text are drawn in separate passes; ui code calls uiLayer() to push the current rects+text.
 static void uiLayer() {
   glUseProgram(progU);
-  GLint su = glGetUniformLocation(progU, "u_scr"), sm = glGetUniformLocation(progU, "u_mode"), st = glGetUniformLocation(progU, "u_tex");
+  GLint su = uLoc(progU, "u_scr"), sm = uLoc(progU, "u_mode"), st = uLoc(progU, "u_tex");
   glUniform2f(su, (float)SW, (float)SH); glUniform1i(st, 0); glActiveTexture(GL_TEXTURE0);
   glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glUniform1f(sm, 0);
@@ -597,19 +632,29 @@ static void uiLayer() {
   flushBatch(uvRect, tWhite); flushBatch(uvText, tFont);
 }
 static void blitFbo() {
+  const bool lowPost = !postFullRes && (long)fbW * fbH * 3 < (long)SW * SH * 2;   // perf: scene buffer clearly smaller than the screen -> post at its resolution, then upscale
+  const int PW = lowPost ? fbW : SW, PH = lowPost ? fbH : SH;
+  if (lowPost) { setupPostFbo(fbW, fbH); glBindFramebuffer(GL_FRAMEBUFFER, pfbo); glViewport(0, 0, fbW, fbH); }
   glUseProgram(progF);
-  glUniform2f(glGetUniformLocation(progF, "u_scr"), (float)SW, (float)SH); glUniform1i(glGetUniformLocation(progF, "u_tex"), 0);
-  glUniform2f(glGetUniformLocation(progF, "u_texel"), 1.f / std::max(1, fbW), 1.f / std::max(1, fbH));
-  glUniform3f(glGetUniformLocation(progF, "u_shT"), post.shT.x, post.shT.y, post.shT.z); glUniform3f(glGetUniformLocation(progF, "u_hiT"), post.hiT.x, post.hiT.y, post.hiT.z);
-  glUniform4f(glGetUniformLocation(progF, "u_g"), post.con, post.vib, post.bloom, post.expo);
-  glUniform4f(glGetUniformLocation(progF, "u_sun"), post.sunX, post.sunY, post.thr, post.sunI);
-  glUniform3f(glGetUniformLocation(progF, "u_sunCol"), post.sunCol.x, post.sunCol.y, post.sunCol.z);
-  glUniform3f(glGetUniformLocation(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), std::max(.6f, fbH / 300.f));
+  glUniform2f(uLoc(progF, "u_scr"), (float)PW, (float)PH); glUniform1i(uLoc(progF, "u_tex"), 0);
+  glUniform2f(uLoc(progF, "u_texel"), 1.f / std::max(1, fbW), 1.f / std::max(1, fbH));
+  glUniform3f(uLoc(progF, "u_shT"), post.shT.x, post.shT.y, post.shT.z); glUniform3f(uLoc(progF, "u_hiT"), post.hiT.x, post.hiT.y, post.hiT.z);
+  glUniform4f(uLoc(progF, "u_g"), post.con, post.vib, post.bloom, post.expo);
+  glUniform4f(uLoc(progF, "u_sun"), post.sunX, post.sunY, post.thr, post.sunI);
+  glUniform3f(uLoc(progF, "u_sunCol"), post.sunCol.x, post.sunCol.y, post.sunCol.z);
+  glUniform3f(uLoc(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), std::max(.6f, fbH / 300.f));
   glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
-  std::vector<UVert> q; pushQ(q, 0, 0, (float)SW, (float)SH, 0, 1, 1, 0, 0xffffffff);
+  static std::vector<UVert> q; q.clear(); pushQ(q, 0, 0, (float)PW, (float)PH, 0, 1, 1, 0, 0xffffffff);
   flushBatch(q, fbTex);
+  if (lowPost) {   // plain upscale to the screen (same filter the scene buffer used to be stretched with)
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH);
+    glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);   // a cleared target never has to be loaded back into tile memory (Mali)
+    glUseProgram(progU); glUniform2f(uLoc(progU, "u_scr"), (float)SW, (float)SH); glUniform1f(uLoc(progU, "u_mode"), 1.f); glUniform1i(uLoc(progU, "u_tex"), 0);
+    glBindTexture(GL_TEXTURE_2D, pfTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST);
+    q.clear(); pushQ(q, 0, 0, (float)SW, (float)SH, 0, 1, 1, 0, 0xffffffff); flushBatch(q, pfTex);
+  }
 }
 
 static void initGfx() {
@@ -626,7 +671,7 @@ static void initGfx() {
     glLinkProgram(p);
   }
   glBindAttribLocation(progSh, 0, "a_pos"); glBindAttribLocation(progSh, 1, "a_nrm"); glBindAttribLocation(progSh, 2, "a_uv"); glBindAttribLocation(progSh, 3, "a_col"); glLinkProgram(progSh);
-  for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]);
+  uLocN = 0; for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]); initDiscard();
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffS = texPuff(true); tPuffF = texPuff(false); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail();
   pFire.tex = tPuffF; pSmoke.tex = tPuffS; pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
@@ -646,6 +691,6 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = tDet = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0;
+  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = tDet = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progW = progP = progS = progU = progF = progSh = 0;
 }
