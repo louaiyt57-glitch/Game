@@ -56,7 +56,8 @@ static const char* WFS =
   "  vec2 gp=v_pos.xz;float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"
   "  vec4 dA=texture2D(u_det,gp*.11),dB=texture2D(u_det,gp*.031+vec2(.37,.11));float gr=mix(dB.r,dA.r,cdf),rk=mix(dB.g,dA.g,cdf);\n"   // painted detail: grass strokes on flats, cracked rock on slopes, pebbles up close
   "  alb*=1.0+((gr-.5)*.6*fl+(rk-.5)*.7*(1.0-fl))*(cdf*.8+.2)+(dA.b-.5)*.14*cdf;\n"
-  "  {float sv=vn(vec2(v_pos.y*.18,(v_pos.x+v_pos.z)*.012));float st=smoothstep(.78,.93,fract(v_pos.y*.085+sv*.7));alb*=1.0-st*.24*(1.0-fl);}\n"
+  "  {float cl=smoothstep(.6,.35,normalize(v_nrm).y);if(cl>0.0){float sv=vn(vec2((v_pos.x+v_pos.z)*.011,(v_pos.x-v_pos.z)*.009+v_pos.y*.02));float yy=v_pos.y*.058+sv*2.2;\n"   // rock strata: only on real cliffs, wavy and uneven, soft on both edges, each layer its own strength
+  "   float bd=1.0-abs(fract(yy)-.5)*2.0;float st=smoothstep(.5,.92,bd)*(.35+.65*hsh(vec2(floor(yy),7.0)))*cl*(.35+.65*cdf);alb*=1.0-st*.12;}}\n"
   "  }\n"
   " vec3 col;\n"
   " if(u_unlit>.5){col=alb+u_emis;}else{\n"
@@ -79,6 +80,7 @@ static const char* WFS =
   "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
   "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);float gl=step(.8,vn(v_pos.xz*.55+vec2(u_time*.5,u_time*.35)))*step(.7,vn(v_pos.xz*.13-vec2(u_time*.15,0.0)));col+=vec3(.8,.9,1.0)*gl*.5*(1.0-lava)*(1.0-fm);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
   " }\n"
+  " if(gnd>.5){float pk=max(col.r,max(col.g,col.b));if(pk>.55)col*=(.55+(pk-.55)*.5)/pk;col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,.84);}\n"   // sunlit ground keeps its colour instead of bleaching to white
   " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*.96),0.0);\n"
   " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high

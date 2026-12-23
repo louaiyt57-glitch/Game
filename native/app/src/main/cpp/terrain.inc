@@ -36,7 +36,7 @@ static const TP TERR[9] = {
   {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
 };
 static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
-  {0xd8c88a, 0x569a3a, 0x6c8040, 0x8a8480, 0xf2f6fa, 0x62744a, 0x1a4a6a, 0x2f86c8, false},
+  {0xd8c88a, 0x4c9444, 0x6a8244, 0x7a7878, 0xf2f6fa, 0x62744a, 0x1a4a6a, 0x2f86c8, false},
   {0xe8d49a, 0xd8a860, 0xc47a3c, 0x9a5a38, 0xe8c890, 0xb89a6a, 0x2a7a7a, 0x2ab8b0, false},
   {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8896, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
   {0x8a7ac8, 0x2f6a58, 0x428068, 0x5c5a7c, 0xe0dcff, 0x2a3a58, 0x181860, 0x28e0ff, false},
@@ -44,7 +44,7 @@ static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
   {0xe8c690, 0x6aa83a, 0x9a9a44, 0x8a7a70, 0xfff0e0, 0x7a8a4a, 0x28506a, 0x3a8cc8, false},
   {0x7aa89c, 0x3a5c3e, 0x587448, 0x4e545c, 0xcfe8e0, 0x2a4838, 0x103840, 0x2ad8c8, false},
   {0xc08a60, 0x7a4430, 0x9c5a3c, 0x4e3c3c, 0xf0b098, 0x5a2a30, 0x401434, 0xff3a78, false},
-  {0xf0e0a8, 0x58b040, 0x7aa04a, 0x8a8a84, 0xf4f8f8, 0xd8c890, 0x0a4a8a, 0x1f9ad8, false},
+  {0xe8d8a4, 0x56a04a, 0x7e9e4e, 0x8a8a84, 0xf4f8f8, 0xd8c890, 0x0a4a8a, 0x1f9ad8, false},
 };
 static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
 static float terrTime = 0;   // seconds, copied from the game clock each frame (State is declared after this file)
@@ -96,9 +96,9 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
     float hh = h + nz * 16.f;
     c = rgbV(C.low);
     c = tmixv(c, rgbV(C.mid), tsm(P.snowH * .22f > 70.f ? 70.f : P.snowH * .22f, P.snowH * .6f > 150.f ? 150.f : P.snowH * .6f, hh) * (P.snowH > 5000 ? .75f : 1.f));
-    c = tmixv(c, rgbV(C.shore), 1.f - tsm(P.wl + .6f, P.wl + 6.f + nz * 4.f, hh));
+    c = tmixv(c, rgbV(C.shore), 1.f - tsm(P.wl + .5f, P.wl + 4.f + nz * 2.5f, h + nz * 3.f));   // beaches hug the water line instead of blotching low meadows
     c = tmixv(c, rgbV(C.rock), tsm(.20f, .46f, slope + nz * .22f + nz2 * .1f));
-    { float rk = tsm(.2f, .5f, slope); c = c * (1.f + rk * (.11f * std::sin(h * .45f + nz * 9.f) + .07f * std::sin(h * 1.7f + nz2 * 5.f))); }   // rock strata
+    { float rk = tsm(.3f, .6f, slope); c = c * (1.f + rk * .05f * std::sin(h * .23f + nz * 7.f)); }   // gentle colour layers on steep rock (the shader paints the strata)
     float sn = tsm(P.snowH, P.snowH + 28.f, hh + nz2 * 10.f) * (1.f - tsm(.32f, .6f, slope));
     c = tmixv(c, rgbV(C.high), sn);
   }
