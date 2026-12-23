@@ -40,7 +40,7 @@ static void drawRadar() {
   radarDisc(cx, cy, R + .5f * U, rgba(C_INK, .72f));
   // terrain backdrop: a coarse grid in the radar's own (rotating) frame, shaded by slope against the sun
   { const int G = 21; static float hs[(G + 2) * (G + 2)]; const float step = 2 * RNG / G;
-    for (int j = 0; j < G + 2; j++) for (int i = 0; i < G + 2; i++) { V3 w = P + rH * ((i - 1 - G / 2) * step) + fH * ((G / 2 - (j - 1)) * step); hs[j * (G + 2) + i] = terrainH(w.x, w.z); }
+    for (int j = 0; j < G + 2; j++) for (int i = 0; i < G + 2; i++) { V3 w = P + rH * ((i - 1 - G / 2) * step) + fH * ((G / 2 - (j - 1)) * step); hs[j * (G + 2) + i] = terrainHFast(w.x, w.z); }   // perf: cached clipmap heights
     V3 sd = env.sunD; float sa = sd.dot(rH), sb = sd.dot(fH), cell = 2 * R / G; const uint32_t lo = gTPal.low, mi = gTPal.mid, rk = gTPal.rock, hi = gTPal.high;
     for (int j = 0; j < G; j++) for (int i = 0; i < G; i++) {
       float x = cx + (i - G / 2) * cell, y = cy + (j - G / 2) * cell; float dx = x - cx, dy = y - cy; if (std::sqrt(dx * dx + dy * dy) > R - cell * .25f) continue;

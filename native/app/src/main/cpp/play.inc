@@ -624,23 +624,37 @@ static void distCull() {
     if (lastCull == 2) { for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = true; for (Target* t : targets) if (t->alive || (t->cT >= 0 && t->cT < 1)) t->visible = true; }
     lastCull = lvl; return;
   }
-  lastCull = 2; float far = std::min(2.6f / env.fogD, perf.lvl >= 2 ? 450.f : 2600.f);
+  lastCull = 2; float far = std::min(2.6f / env.fogD, perf.lvl >= 3 ? 450.f : 2600.f);
   for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = cp.dist(m.m.c) - m.m.r < far;
   for (Target* t : targets) { if (!t->alive && !(t->cT >= 0 && t->cT < 1)) continue; t->visible = cp.dist(t->center) < far; }
 }
 static void resizeFbo();
-static void applyPerf() { if (perf.lvl >= 3) resizeFbo(); distCull(); toast("Smoothing performance", "Level " + std::to_string(perf.lvl) + " of 3", 1.1f); }
+// Adaptive quality: when frames stay slower than ~45 fps for about two seconds, step down one level (at most 3, reset every run). Resolution is the
+// main lever on a fill-bound phone GPU, so every level renders fewer pixels; the far mountains and trees are only trimmed at the last level.
+//   1: 86% render scale (74% of the pixels), shadow map at most Normal, view-distance culling
+//   2: 75% scale (56%), no sun shadows, lighter effects
+//   3: 67% scale (44%), trees and props culled at 450 m, the two far mountain rings dropped
+static const float PERF_SLOW_MS = 22.f;
+#ifdef BR_DBG
+static bool perfAdaptive = false;   // desktop harnesses feed made-up frame times (1/30, 1/20 s): keep full quality there unless a test switches this on
+#else
+static bool perfAdaptive = true;
+#endif
+static void applyPerf() { distCull(); toast("Smoothing performance", "Level " + std::to_string(perf.lvl) + " of 3", 1.1f); }   // renderScene's resizeFbo picks up the new scale
 static void perfTick(float raw) {
-  if (raw > .25f || perf.lvl >= 3) return;
+  if (!perfAdaptive || raw > .25f || perf.lvl >= 3) return;
   if (perf.warm > 0) { perf.warm -= raw; return; }
   perf.ema += (raw * 1000 - perf.ema) * .06f;
-  if (perf.ema > 36) { perf.slow += raw; if (perf.slow > 2.2f) { perf.lvl++; perf.slow = 0; perf.ema = 22; applyPerf(); } } else perf.slow = std::max(0.f, perf.slow - raw);
+  if (perf.ema > PERF_SLOW_MS) { perf.slow += raw; if (perf.slow > 2.f) { perf.lvl++; perf.slow = 0; perf.ema = 16; perf.warm = 1.2f; applyPerf(); } }
+  else perf.slow = std::max(0.f, perf.slow - raw * .5f);
 }
-static int blockSize() {
-  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));   // Auto: ~720 lines, smoothed + edge anti-aliasing
-  return b + (perf.lvl >= 3 ? 1 : 0);
+static float renderScale() { static const float k[4] = {1.f, .86f, .75f, .67f}; return k[std::max(0, std::min(3, perf.lvl))]; }
+static int blockSize() {   // Auto: SH / 720 rounded, i.e. 540 lines on a 1080p phone, 720 on a 1440p one; smoothed + edge anti-aliasing
+  int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));
+  bool smooth = SAVE.set.px == 0 || b <= 2; return b + (perf.lvl >= 3 && !smooth ? 1 : 0);   // chunky pixel sizes keep whole-pixel steps
 }
-static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; setupFbo(std::max(2, (SW + b - 1) / b), std::max(2, (SH + b - 1) / b)); }
+static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; const float k = fbLinear ? renderScale() / b : 1.f / b;
+  setupFbo(std::max(2, (int)std::ceil(SW * k - .01f)), std::max(2, (int)std::ceil(SH * k - .01f))); }
 
 // ---------- game flow
 static void applyLookNow(int ri) { if (shipLookIdx != lookKey(ri)) buildShip(ri); shipLook = ri; }
@@ -745,10 +759,10 @@ static void shadowPass() {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, shFbo); glViewport(0, 0, N, N); glClearColor(1, 1, 1, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_CULL_FACE);
-  M4 keep = gVP; gVP = gShVP; GLint saved[U_N]; for (int i = 0; i < U_N; i++) { saved[i] = wU[i]; wU[i] = glGetUniformLocation(progSh, wNames[i]); }
+  M4 keep = gVP; gVP = gShVP; GLint saved[U_N]; for (int i = 0; i < U_N; i++) { saved[i] = wU[i]; wU[i] = uLoc(progSh, wNames[i]); }
   glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gShVP.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
-  drawShadowCasters();
+  drawShadowCasters(); discardDepth();   // perf: the shadow depth buffer is not needed after the pass
   for (int i = 0; i < U_N; i++) wU[i] = saved[i];
   gVP = keep; gShadowOn = true;
 }
@@ -764,7 +778,7 @@ static void renderScene() {
     post.sunI = 0; if (w > 1) { float sx = x / w * .5f + .5f, sy = y / w * .5f + .5f; if (sx > .02f && sx < .98f && sy > .02f && sy < .98f) { post.sunX = sx; post.sunY = sy; post.sunI = .85f * clampf(MAPS[curMapIdx].sunI, .4f, 1.2f); } } }
   // sky (rotation-only view)
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
-    glUseProgram(progS); glUniformMatrix4fv(glGetUniformLocation(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(glGetUniformLocation(progS, "u_tex"), 0);
+    glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
@@ -774,7 +788,7 @@ static void renderScene() {
   setSceneUniforms(gVP);
   if (gShadowOn) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, shTex); glActiveTexture(GL_TEXTURE0); }
   // ground
-  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos, perf.lvl >= 2 ? 3 : T_LV - 1); glUniform1f(wU[U_MACRO], 0); }
+  { Mat tm; tm.vc = true; setMat(tm); glUniform1f(wU[U_MACRO], 1.f); drawTerrain(camPos, perf.lvl >= 3 ? 3 : T_LV - 1); glUniform1f(wU[U_MACRO], 0); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
@@ -864,12 +878,13 @@ static void renderScene() {
     glDisable(GL_POLYGON_OFFSET_FILL);
   }
   // particles
-  { glUseProgram(progP); glUniformMatrix4fv(glGetUniformLocation(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(glGetUniformLocation(progP, "u_tex"), 0);
-    glUniform3f(glGetUniformLocation(progP, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(glGetUniformLocation(progP, "u_camF"), camFwd.x, camFwd.y, camFwd.z);
-    glUniform3f(glGetUniformLocation(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(glGetUniformLocation(progP, "u_fogD"), env.fogD);
+  { glUseProgram(progP); glUniformMatrix4fv(uLoc(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progP, "u_tex"), 0);
+    glUniform3f(uLoc(progP, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(progP, "u_camF"), camFwd.x, camFwd.y, camFwd.z);
+    glUniform3f(uLoc(progP, "u_fogC"), env.fogC.x, env.fogC.y, env.fogC.z); glUniform1f(uLoc(progP, "u_fogD"), env.fogD);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]);
     pCam = camPos; pSmoke.draw(right, up); drawShots(right, up); pFire.draw(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+  discardDepth();   // perf: keep only the colour (+ distance in alpha) of the scene buffer
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
   blitFbo();
 }
