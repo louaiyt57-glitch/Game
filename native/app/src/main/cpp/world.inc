@@ -29,14 +29,16 @@ static const MapDef MAPS[] = {
 static const int MAPS_N = 9;
 #include "terrain.inc"
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
-static const ModeDef MODES[] = {{"campaign", "Campaign", "Strike, defend, escort, race · boss every 5 stages", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
+static const ModeDef MODES[] = {{"campaign", "Campaign", "4 chapters · 20 bosses · strike, defend, escort, race", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
   {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}};
 static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE, MS_BOSS };   // MS_BOSS: short intercept, then the boss (chapters.inc / mission.inc)   // campaign mission kinds (mission.inc)
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1; };
-struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int cp = 1, stage = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
+struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
+  int top = 1, sel = 1, cardsSeen = 0, ending = 0; uint8_t cstars[CAMP_STAGES] = {}; float ctime[CAMP_STAGES] = {};   // campaign: highest playable stage, the stage LAUNCH starts, chapter cards seen, OMEGA beaten, best stars / clear time per stage
+  int cp = 1, stage = 1;   // legacy mirrors of top / sel for code that still reads them; the old "stage <cp> <stage>" save line is only read to migrate old saves
   int up[4] = {0, 0, 0, 0}; int elec = 0;   // shared upgrades: engine speed, boost, cannon damage, fire rate (0..5); electric cannon owned
   int equip[CT_N]; std::vector<uint8_t> own; Save() { for (int i = 0; i < CT_N; i++) equip[i] = -1; } };
 static bool lkDirty = true;
@@ -51,21 +53,35 @@ static float upSpeedK() { return 1.f + .05f * SAVE.up[0]; }   // cruise speed
 static float upBoostK() { return 1.f + .06f * SAVE.up[1]; }   // afterburner speed (and it burns less fuel)
 static float upDmgK() { return 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
 static float upRateK() { return 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
-static void saveGame() {
-  lkDirty = true;
+// The free-flight map stays the player's choice while a campaign stage borrows SAVE.map for its own map (every map reader keeps working unchanged).
+static int gFreeMap = -1, gBorrowMap = -1;
+static int freeMapChoice() { return gFreeMap >= 0 && SAVE.map == gBorrowMap ? gFreeMap : SAVE.map; }
+static void useMap(int mi) { gFreeMap = freeMapChoice(); gBorrowMap = mi; SAVE.map = mi; }
+static void freeMapBack() { SAVE.map = freeMapChoice(); gFreeMap = gBorrowMap = -1; }
+static void campSyncLegacy() {   // older code (the boss defeat) still raises the checkpoint through SAVE.cp: fold that into top, then mirror top / sel back
+  SAVE.top = std::max(1, std::min<int>(CAMP_STAGES, std::max(SAVE.top, SAVE.cp))); SAVE.sel = std::max(1, std::min(SAVE.top, SAVE.sel)); SAVE.cp = SAVE.top; SAVE.stage = SAVE.sel;
+}
+static void saveGame() {   // atomic: the whole file goes to <path>.tmp, then replaces the save in one rename (an app kill mid-write keeps the old save)
+  lkDirty = true; campSyncLegacy();
   if (savePath.empty()) return;
-  FILE* f = std::fopen(savePath.c_str(), "w"); if (!f) return;
-  std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
-  std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
+  const std::string tmp = savePath + ".tmp";
+  FILE* f = std::fopen(tmp.c_str(), "w"); if (!f) return;
+  std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, freeMapChoice(), SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
+  std::fprintf(f, "camp %d %d %d %d\ncstars ", SAVE.top, SAVE.sel, SAVE.cardsSeen, SAVE.ending);
+  for (int i = 0; i < CAMP_STAGES; i++) std::fputc('0' + std::max(0, std::min(3, (int)SAVE.cstars[i])), f);
+  std::fprintf(f, "\nctime"); for (int i = 0; i < CAMP_STAGES; i++) std::fprintf(f, " %d", (int)SAVE.ctime[i]);
+  std::fprintf(f, "\nsize %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\n", s.shadow, s.radar, s.music);
   std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
-  ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
-  std::fclose(f);
+  ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\nend\n"); }
+  bool ok = std::fflush(f) == 0 && !std::ferror(f); ok = std::fclose(f) == 0 && ok;
+  if (!ok || std::rename(tmp.c_str(), savePath.c_str()) != 0) std::remove(tmp.c_str());
 }
 static void loadGame() {
-  FILE* f = std::fopen(savePath.c_str(), "r"); if (!f) return;
-  char k[16];
+  FILE* f = std::fopen(savePath.c_str(), "r");
+  if (!f) { const std::string tmp = savePath + ".tmp"; f = std::fopen(tmp.c_str(), "r"); if (!f) return; }   // killed between the write and the rename: the finished temp file is the newest save
+  char k[16]; bool haveCamp = false; int oldCp = 0, oldStage = 0;
   while (std::fscanf(f, "%15s", k) == 1) {
     if (!std::strcmp(k, "coins")) std::fscanf(f, "%d", &SAVE.coins);
     else if (!std::strcmp(k, "owned")) std::fscanf(f, "%u", &SAVE.owned);
@@ -74,7 +90,10 @@ static void loadGame() {
     else if (!std::strcmp(k, "mode")) std::fscanf(f, "%d", &SAVE.mode);
     else if (!std::strcmp(k, "diff")) std::fscanf(f, "%d", &SAVE.diff);
     else if (!std::strcmp(k, "best")) std::fscanf(f, "%d %d %d", &SAVE.best[0], &SAVE.best[1], &SAVE.best[2]);
-    else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &SAVE.cp, &SAVE.stage);
+    else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &oldCp, &oldStage);   // old save (25-stage campaign): migrated below
+    else if (!std::strcmp(k, "camp")) { if (std::fscanf(f, "%d %d %d %d", &SAVE.top, &SAVE.sel, &SAVE.cardsSeen, &SAVE.ending) >= 2) haveCamp = true; }
+    else if (!std::strcmp(k, "cstars")) { char b[CAMP_STAGES + 2] = {}; if (std::fscanf(f, "%61s", b) == 1) for (int i = 0; i < CAMP_STAGES && b[i]; i++) SAVE.cstars[i] = (uint8_t)std::max(0, std::min(3, b[i] - '0')); }
+    else if (!std::strcmp(k, "ctime")) { for (int i = 0; i < CAMP_STAGES; i++) { int t; if (std::fscanf(f, "%d", &t) != 1) break; SAVE.ctime[i] = (float)std::max(0, std::min(99999, t)); } }
     else if (!std::strcmp(k, "upg")) { std::fscanf(f, "%d %d %d %d %d", &SAVE.up[0], &SAVE.up[1], &SAVE.up[2], &SAVE.up[3], &SAVE.elec); for (int& u : SAVE.up) u = std::max(0, std::min(5, u)); }
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
@@ -85,7 +104,12 @@ static void loadGame() {
   }
   std::fclose(f);
   SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
-  SAVE.cp = std::max(1, std::min(496, SAVE.cp - (SAVE.cp - 1) % 5)); SAVE.stage = std::max(1, std::min(SAVE.cp, SAVE.stage - (SAVE.stage - 1) % 5));   // start stages are 1, 6, 11 ... up to the last boss beaten
+  if (!haveCamp && oldCp > 0) {   // old save: boss b fell at stage 5b; the first five bosses (old MK2 rounds were the same five) carry over, so beating all five opens chapter 2
+    int nb = std::min<int>(BOSSES_PER_CH, std::max(0, (oldCp - 1) / 5)); SAVE.top = SAVE.sel = STAGES_PER_BOSS * nb + 1;
+    for (int b = 0; b < nb; b++) for (int s = 0; s < STAGES_PER_BOSS; s++) SAVE.cstars[b * STAGES_PER_BOSS + s] = 1;   // the stages of a beaten boss count as cleared
+  }
+  SAVE.top = std::max(1, std::min<int>(CAMP_STAGES, SAVE.top)); SAVE.sel = std::max(1, std::min(SAVE.top, SAVE.sel)); SAVE.cardsSeen &= (1 << CH_N) - 1; SAVE.ending = SAVE.ending ? 1 : 0;
+  SAVE.cp = SAVE.top; SAVE.stage = SAVE.sel; campSyncLegacy();
   ensureOwn(); for (int c = 0; c < CT_N; c++) { int e = SAVE.equip[c]; if (e < -1 || e >= (int)PARTS.size() || (e >= 0 && (PARTS[e].cat != c || !SAVE.own[e]))) SAVE.equip[c] = -1; }
   lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
 }
@@ -754,7 +778,7 @@ static void buildLevel() {
   std::vector<std::pair<int, int>> lanes;
   for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) { if (i == OFFC && j >= 5) continue; lanes.push_back({i, j}); }
   for (int i = (int)lanes.size() - 1; i > 0; i--) { int j = (int)(rnd() * (i + 1)); std::swap(lanes[i], lanes[j]); }
-  if (M.kind == MK_LAND) { buildLandCampaign(G, rnd, S.level); Chunk* lc = newChunk("campaign", 0, 0); G.flush(*lc); rebuildTargets(); return; }
+  if (M.kind == MK_LAND) { buildLandCampaign(G, rnd, S.level, S.mode == MD_CAMPAIGN); Chunk* lc = newChunk("campaign", 0, 0); G.flush(*lc); rebuildTargets(); return; }
   if (M.kind == MK_ISLAND) { buildIslandCampaign(G, rnd, S.level); Chunk* ic = newChunk("campaign", 0, 0); G.flush(*ic); rebuildTargets(); return; }
   int nT = std::min(7, 3 + S.level), nK = std::min(5, 1 + (S.level + 1) / 2);
   std::vector<int> tset; for (int i = 0; i < nT; i++) tset.push_back(lanes[i].first * 100 + lanes[i].second);

@@ -219,7 +219,7 @@ static void destroyTarget(Target* t, bool viaAoe = false) {
   else if (S.mode == MD_CAMPAIGN) {
     int left = 0; for (Target* x : targets) if (x->alive && !x->deco) left++;
     if (left > 0) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : "Target down", "+" + std::to_string(pts) + cmb + " - " + std::to_string(left) + " left", 1.4f);
-    else if (!bossBegin()) { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Stage " + std::to_string(S.level) + " clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
+    else if (!bossBegin()) { int bonus = S.hull * 250; S.score += bonus; award(bonus); S.clearT = 3; toast("Stage " + campLabel(S.level) + " clear", "Hull bonus +" + std::to_string(bonus), 2.8f); }
   } else if (!freeM) toast(!nmDown.empty() ? nmDown : t->tank ? "Tank down" : t->house ? "Camp down" : "Target down", "+" + std::to_string(pts) + cmb, 1.f);
 }
 static void damageTarget(Target* t, int amt, V3 pos) {
@@ -671,32 +671,58 @@ static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b 
 static void applyLookNow(int ri) { if (shipLookIdx != lookKey(ri)) buildShip(ri); shipLook = ri; }
 static const char* modeToastA[5] = {nullptr, "Endless", "Free flight", "House strike", "Race"};
 static const char* modeToastB[5] = {nullptr, "Infinite map - blast targets - survive", "No goal - no damage - just fly", "90 s - every house adds 2 s", "Fly through all 10 rings - beat the clock"};
-static void startRun() {
-  const Rocket& R = cur(); applyLookNow(SAVE.rocket);
-  S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, SAVE.stage) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
-  S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
-  perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear();
-  applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
-  S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0; resultsOpen = false; stageStatsReset();
-  if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
-  else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.8f); }
+// the map a stage is flown on: a campaign stage borrows its chapter's map and look (chapters.inc); free modes use the player's map
+static int gLookCh = -1;   // chapter look applied on top of the current map (-1: the map's own look)
+static void campApplyMap(int g, bool force) {   // g: campaign stage, 0 = the free-flight map
+  if (g > 0) { int mi = campMap(g), c = campCh(g); bool ch = force || curMapIdx != mi || gLookCh != c; useMap(mi); if (ch) { applyMap(mi); chapterLook(c); gLookCh = c; } }
+  else { freeMapBack(); if (force || curMapIdx != SAVE.map || gLookCh >= 0) { applyMap(SAVE.map); gLookCh = -1; } }
 }
-// ---------- results after each campaign stage: 1 star for clearing, +1 for 30% accuracy, +1 for losing at most one hull point
+static void stageToast() {   // the calm line that opens a campaign stage
+  std::string st = "Stage " + campLabel(S.level);
+  if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast(st + " - Strike", "Destroy " + std::to_string(n) + " targets" + (k ? " - " + std::to_string(k) + (k == 1 ? " is a tank" : " are tanks") : std::string()), 3.f); }
+  else if (gMission == MS_DEFEND) toast(st + " - Defend the base", "Hold for " + std::to_string((int)mTotal) + " s - shoot the drones before they reach it", 3.2f);
+  else if (gMission == MS_ESCORT) toast(st + " - Escort the transport", "Keep the cargo plane safe to the far side", 3.2f);
+  else if (gMission == MS_RACE) toast(st + " - Ring run", "Fly all " + std::to_string(raceRings.size()) + " rings in " + std::to_string((int)mTotal) + " s", 3.2f);
+  else if (gMission == MS_BOSS) toast(st + " - Intercept", std::string(bossNameOf(campBoss(S.level))) + " is coming - clear its escort", 3.2f);
+}
+static void startRun() {
+  const bool retry = S.state == 2;   // RETRY after a crash: same stage, full hull, no chapter card
+  const Rocket& R = cur(); applyLookNow(SAVE.rocket);
+  S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, std::min(SAVE.top, SAVE.sel)) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
+  S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
+  perf = Perf(); perf.warm = 3; resizeFbo(); delayed.clear(); gCampScreen = CS_NONE;
+  campApplyMap(S.mode == MD_CAMPAIGN ? S.level : 0, true); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
+  S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0; resultsOpen = false; stageStatsReset();
+  if (S.mode != MD_CAMPAIGN) { toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f); return; }
+  SAVE.sel = S.level; saveGame(); stageToast();
+  if (campStageInCh(S.level) == 1 && !retry) { S.pause = true; campOpen(CS_CARD); }   // a run that starts on a chapter's first stage opens with its card
+}
+// ---------- results after each campaign stage: 1 star for clearing, +1 for 30% accuracy, +1 for losing at most one hull point. Every cleared stage is a checkpoint.
+static bool gFirstClear = false;
 static int stAccuracy() { return stShots > 0 ? (int)std::lround(100.f * std::min(1.f, stHits / (float)stShots)) : 100; }
 static void openResults() {
   int lost = std::max(0, stHull0 - S.hull); stStars = 1 + (stAccuracy() >= 30 ? 1 : 0) + (lost <= 1 ? 1 : 0);
-  stBonus = stStars * (40 + 12 * S.level); SAVE.coins += stBonus; S.runCoins += stBonus; saveGame();
+  stBonus = stStars * (40 + (int)std::lround(12 * campEff(S.level))); SAVE.coins += stBonus; S.runCoins += stBonus;
+  gFirstClear = campRecordClear(S.level, stStars, stTime); saveGame();
   resultsOpen = true; S.pause = true; btnGun = false; btnBoost = false; btnZap = false; if (stStars == 3) sWin(); else sPing();
 }
 static void nextLevel();
-static void resultsNext() { resultsOpen = false; S.pause = false; nextLevel(); }
+static void resultsNext() { resultsOpen = false; if (S.mode == MD_CAMPAIGN && campAfterResults(S.level, gFirstClear)) return; S.pause = false; nextLevel(); }   // chapter clear / ending take over after a chapter's last boss
 static void stageStatsReset() { stShots = stHits = 0; stTime = 0; stHull0 = S.hull; stCoins0 = S.runCoins; }
 static void nextLevel() {
-  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f); missionInit();
-  stageStatsReset();
-  if (gMission == MS_STRIKE) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - hull +1", 2.8f); }
+  const int prevCh = campCh(S.level), camp = S.mode == MD_CAMPAIGN;
+  S.level++; S.hull = std::min(cur().hull, S.hull + 1); S.clearT = 0; delayed.clear(); if (camp) campApplyMap(S.level, false);
+  buildLevel(); resetShip(); resetCombat(); flash(0xffffff, .5f); missionInit(); stageStatsReset();
+  if (!camp) { int n = 0; for (Target* t : targets) if (!t->deco) n++; toast("Stage " + std::to_string(S.level), "Destroy " + std::to_string(n) + " targets - hull +1", 2.8f); return; }
+  SAVE.sel = S.level; saveGame(); stageToast();
+  if (campCh(S.level) != prevCh) { S.pause = true; campOpen(CS_CARD); }   // the run crossed into a new chapter
 }
-static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); resetCombat(); buildLevel(); ally = Ally(); gMission = MS_STRIKE; }
+static void previewLevel();
+static void leaveToMenu() { gCampScreen = CS_NONE; resultsOpen = false; S.pause = false; if (S.state != 0) { S.state = 0; shipVisible = false; } previewLevel(); }
+static void previewLevel() {   // the menu backdrop: in Campaign the selected stage's map with its chapter look, else the free-flight map
+  int g = SAVE.mode == MD_CAMPAIGN ? std::max(1, std::min(SAVE.top, SAVE.sel)) : 0; campApplyMap(g, true);
+  S.level = std::max(1, g); delayed.clear(); resetCombat(); buildLevel(); ally = Ally(); gMission = MS_STRIKE;
+}
 static void ensurePreview() { if (infActive) previewLevel(); }
 
 #include "clouds.inc"

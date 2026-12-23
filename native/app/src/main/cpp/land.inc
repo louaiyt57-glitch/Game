@@ -148,10 +148,13 @@ static bool landTank(Gen& G, Rng& rnd, float x, float z) {
   float a = axisX ? x : z, lane = axisX ? z : x; G.tank(lane / WK, (a - lo) / WK, (a + hi) / WK, axisX); return true;
 }
 
-static void buildLandCampaign(Gen& G, Rng& rnd, int level) {
+static int campTanks(int g);   // chapters.inc: extra tanks of the chapter
+static void buildLandCampaign(Gen& G, Rng& rnd, int level, bool camp) {
   int mi = SAVE.map; terrainSetMap(mi);
   const float X = 300 * WK, Z = 330 * WK; LandSpots sp; float x, z;
-  int nT = std::min(7, 3 + level), nK = std::min(5, 1 + (level + 1) / 2);
+  const bool boss = camp && campMission(level) == MS_BOSS;   // the boss stage has no targets to hunt: the boss is the stage
+  const float ef = camp ? campEff(level) : (float)level;
+  int nT = boss ? 0 : std::min(7, 3 + (int)ef), nK = boss ? 0 : std::min(5, 1 + (int)(ef + 1) / 2) + (camp ? campTanks(level) : 0);
   for (int i = 0; i < nT; i++) if (landSpot(rnd, sp, -X * .92f, X * .92f, -Z * .92f, Z * .5f, 150, x, z, false)) outpost(G, rnd, x, z, (int)(rnd() * 4), true);
   for (int i = 0; i < 5; i++) if (landSpot(rnd, sp, -X, X, -Z, Z, 120, x, z, false)) outpost(G, rnd, x, z, (int)(rnd() * 4), false);   // decorative outposts: no objective
   for (int i = 0; i < nK; i++) { for (int tr = 0; tr < 14; tr++) { LandSpots one; if (landSpot(rnd, one, -X * .9f, X * .9f, -Z * .9f, Z * .5f, 0, x, z, false) && sp.far(x, z, 70) && landTank(G, rnd, x, z)) { sp.v.push_back(V3(x, 0, z)); break; } } }
