@@ -15,6 +15,20 @@ static void rRect(float x, float y, float w, float h, float rad, uint32_t c) {  
     V3 C(cx[k], cy[k], 0), P0(cx[k] + std::cos(u0) * rad, cy[k] + std::sin(u0) * rad, 0), P1(cx[k] + std::cos(u1) * rad, cy[k] + std::sin(u1) * rad, 0); fillQuad(C, P0, P1, P1, c); } }
 }
 static uint32_t mixC(uint32_t a, uint32_t b, float t) { auto ch = [&](int s) { return (uint32_t)((((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t)) << s; }; return ch(16) | ch(8) | ch(0); }
+// HUD text that stays readable over bright snow, sky or sand: a soft dark halo, then the text drawn twice a hair apart (reads bolder)
+static void hudText(const char* s, float x, float y, float px, uint32_t col, int align = 0, float a = 1.f) {
+  float o = std::max(1.f, px * .055f); uint32_t h = rgba(0x050a16, .34f * a);
+  for (int k = 0; k < 4; k++) drawText(s, x + ((k & 1) ? o : -o), y + ((k & 2) ? o : -o), px, h, align, false);
+  drawText(s, x, y, px, rgba(col, a), align, false); drawText(s, x + std::max(.6f, px * .03f), y, px, rgba(col, a), align, false);
+}
+// soft dark glass card behind HUD groups: a faint shadow, the navy body, a hairline light rim on top
+static void hudCard(float x, float y, float w, float h, float a = 1.f) {
+  float rad = std::min(h * .5f, 2.4f * U);
+  rRect(x, y + U * .35f, w, h, rad, rgba(0x000000, .14f * a));
+  rRect(x, y, w, h, rad, rgba(0x0b1426, .46f * a));
+  rRect(x + rad * .5f, y + std::max(1.f, U * .12f), w - rad, std::max(1.f, U * .14f), U * .07f, rgba(0xffffff, .10f * a));
+}
+static const uint32_t C_HUDDIM = 0xa9b6cc;   // labels inside HUD cards: cool light grey-blue
 // cartoon panel: soft drop shadow, thick ink outline, rounded body with a glossy top and a darker belly
 // calm glass panel: soft shadow, rounded body, a hairline rim and a faint sheen on top
 static void chunkBox(Rect r, uint32_t fill, float fa, uint32_t border, float ba, bool shadow = true) {
@@ -154,20 +168,39 @@ static void roundBtn(Rect r, const char* lbl, float fill, uint32_t col, bool dow
 }
 static void drawHud() {
   drawFunHud(); uiLayer();
-  const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel(S.mode, big, sl, tl, lb);
-  drawText(big.c_str(), 4 * U, 3 * U, 5 * U, rgba(C_HUD, 1)); drawText(sl.c_str(), 4 * U, 9 * U, 2.2f * U, rgba(C_AMBER, 1));
-  // hull pips
-  float pw = 3.2f * U, px0 = SW / 2 - (R.hull * (pw + U)) / 2; for (int i = 0; i < R.hull; i++) { Rect r{px0 + i * (pw + U), 3 * U, pw, pw}; chunkBox(r, i < S.hull ? C_ROCKET : C_CONC, i < S.hull ? 1.f : .5f, 0x000000, 1, false); }
-  if (S.dmgAcc > .02f && S.hull > 0 && S.hull <= R.hull) { float b = std::max(2.f, U * .4f); Rect r{px0 + (S.hull - 1) * (pw + U), 3 * U, pw, pw}; fillRect(r.x + b, r.y + b, r.w - 2 * b, (r.h - 2 * b) * clampf(S.dmgAcc, 0, 1), rgba(C_CONC, .9f)); }
-  drawText(tl.c_str(), SW - 4 * U, 3 * U, 4.5f * U, rgba(C_HUD, 1), 2); drawText(lb.c_str(), SW - 4 * U, 8.5f * U, 2.2f * U, rgba(C_AMBER, 1), 2);
-  if (S.comboT > 0 && S.combo > 1) drawText(("COMBO x" + std::to_string(S.combo)).c_str(), SW / 2, 9.5f * U, 3 * U, rgba(C_AMBER, 1), 1);
-  char ro[96]; std::snprintf(ro, 96, "ALT %03d  SPD %03d", (int)std::lround(focusPos().y), (int)std::lround(ms.on ? ms.speed : vel.len())); drawText(ro, 4 * U, 13 * U, 2 * U, rgba(C_HAZE, 1));
+  const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel0(S.mode, big, sl, tl, lb);
+  // top-left card: score (big), its label with the stage chip, then the flight data row
+  { const float x0 = 2.6f * U, y0 = 1.8f * U, pad = 1.7f * U, xs = x0 + pad; char ro[96];
+    std::string stg = S.mode == MD_CAMPAIGN ? "STAGE " + std::to_string(S.level) : std::string(); bool boss = S.mode == MD_CAMPAIGN && bossStage(S.level);
+    int alt = (int)std::lround(focusPos().y), spd = (int)std::lround(ms.on ? ms.speed : vel.len()), vs = (int)std::lround(vel.y); bool showVs = SAVE.set.ctrl == 4;
+    char va[16], vb[16], vc[16]; std::snprintf(va, 16, "%d", alt); std::snprintf(vb, 16, "%d", spd); std::snprintf(vc, 16, "%+d", vs);
+    const float pB = 4.6f * U, pL = 1.75f * U, pV = 2.45f * U, gap = .7f * U, gap2 = 2.f * U;
+    float wRow2 = textW(sl.c_str(), pL) + (stg.empty() ? 0 : gap2 + textW(stg.c_str(), 2.1f * U) + (boss ? gap + textW("BOSS", 2.1f * U) : 0));
+    float wRow3 = textW("ALT", pL) + gap + std::max(textW("0000", pV), textW(va, pV)) + gap2 + textW("SPD", pL) + gap + std::max(textW("000", pV), textW(vb, pV)) + (showVs ? gap2 + textW("VS", pL) + gap + std::max(textW("+00", pV), textW(vc, pV)) : 0);
+    float w = std::max(std::max(textW(big.c_str(), pB), wRow2), wRow3) + 2 * pad;
+    hudCard(x0, y0, w, 15.6f * U);
+    hudText(big.c_str(), xs, y0 + 1.5f * U, pB, 0xffffff);
+    hudText(sl.c_str(), xs, y0 + 7.4f * U, pL, C_HUDDIM);
+    if (!stg.empty()) { float sx = xs + textW(sl.c_str(), pL) + gap2; hudText(stg.c_str(), sx, y0 + 7.2f * U, 2.1f * U, 0xffb85c); if (boss) hudText("BOSS", sx + textW(stg.c_str(), 2.1f * U) + gap, y0 + 7.2f * U, 2.1f * U, 0xff6a50); }
+    fillRect(xs, y0 + 10.5f * U, w - 2 * pad, std::max(1.f, .12f * U), rgba(0xffffff, .10f));   // hairline divider
+    float x = xs, yr = y0 + 11.9f * U; auto item = [&](const char* l, const char* v, const char* wide, uint32_t c) {
+      hudText(l, x, yr + .35f * U, pL, C_HUDDIM); x += textW(l, pL) + gap; hudText(v, x, yr, pV, c); x += std::max(textW(wide, pV), textW(v, pV)) + gap2; };
+    item("ALT", va, "0000", 0xffffff); item("SPD", vb, "000", 0xffffff); if (showVs) item("VS", vc, "+00", vs < -18 ? 0xff7a5a : 0xffffff);
+    if (SAVE.set.fps) { std::snprintf(ro, 96, "%d FPS  %d DC", (int)S.fps, drawCalls); hudText(ro, x0 + .4f * U, y0 + 16.6f * U, 1.6f * U, C_HUDDIM); } }
+  // hull pips on a small glass pill
+  float pw = 3.2f * U, px0 = SW / 2 - (R.hull * (pw + U)) / 2; hudCard(px0 - 1.2f * U, 1.9f * U, R.hull * (pw + U) - U + 2.4f * U, pw + 2.2f * U, .9f);
+  for (int i = 0; i < R.hull; i++) { bool on = i < S.hull; rRect(px0 + i * (pw + U), 3 * U, pw, pw, pw * .3f, on ? rgba(0xff7a4a, 1) : rgba(0x55607a, .55f)); if (on) rRect(px0 + i * (pw + U) + pw * .18f, 3 * U + pw * .12f, pw * .64f, pw * .3f, pw * .15f, rgba(0xffffff, .22f)); }
+  if (S.dmgAcc > .02f && S.hull > 0 && S.hull <= R.hull) { float b = std::max(2.f, U * .4f); Rect r{px0 + (S.hull - 1) * (pw + U), 3 * U, pw, pw}; fillRect(r.x + b, r.y + b, r.w - 2 * b, (r.h - 2 * b) * clampf(S.dmgAcc, 0, 1), rgba(0x2a3450, .9f)); }
+  // top-right card: mission progress (left of the pause button row)
+  { float pT = 4.2f * U, pL = 1.75f * U, w = std::max(textW(tl.c_str(), pT), textW(lb.c_str(), pL)) + 3.4f * U, xr = SW - 2.6f * U;
+    hudCard(xr - w, 1.8f * U, w, 8.2f * U); hudText(tl.c_str(), xr - 1.7f * U, 2.9f * U, pT, 0xffffff, 2); hudText(lb.c_str(), xr - 1.7f * U, 7.4f * U, pL, C_HUDDIM, 2); }
+  if (S.comboT > 0 && S.combo > 1) hudText(("COMBO x" + std::to_string(S.combo)).c_str(), SW / 2, 9.5f * U, 2.6f * U, 0xffb85c, 1);
+  char ro[96];
   if (ms.on) {   // missile view: crosshair + fuel bar
     float cx = SW / 2.f, cy = SH / 2.f, a = 2 * U; fillRect(cx - a, cy - .15f * U, a * .8f, .3f * U, rgba(C_AMBER, 1)); fillRect(cx + a * .2f, cy - .15f * U, a * .8f, .3f * U, rgba(C_AMBER, 1)); fillRect(cx - .15f * U, cy - a, .3f * U, a * .8f, rgba(C_AMBER, 1)); fillRect(cx - .15f * U, cy + a * .2f, .3f * U, a * .8f, rgba(C_AMBER, 1));
     drawText("MISSILE", SW / 2.f, 15 * U, 2.4f * U, rgba(C_ROCKET, 1), 1); Rect fb{SW / 2.f - 12 * U, 19 * U, 24 * U, 1.6f * U}; chunkBox(fb, C_INK, .6f, C_HUD, .6f, false); fillRect(fb.x + .4f * U, fb.y + .4f * U, (fb.w - .8f * U) * clampf(ms.life / MSL_LIFE, 0, 1), fb.h - .8f * U, rgba(C_AMBER, 1)); }
-  if (SAVE.set.fps) { std::snprintf(ro, 96, "%d FPS  %d DC", (int)S.fps, drawCalls); drawText(ro, 4 * U, 16.5f * U, 2 * U, rgba(C_HAZE, 1)); }
   { Rect g = rGear(); chunkBox(g, C_INK, .5f, C_HAZE, .6f); drawText("II", g.x + g.w / 2, g.y + g.h / 2 - U * 1.2f, 2.4f * U, rgba(C_HUD, 1), 1); }
-  if (S.warn) drawText("LEAVING AREA - TURN BACK", SW / 2, 22 * U, 3 * U, rgba(C_ROCKET, 1), 1);
+  if (S.warn) hudText("LEAVING AREA - TURN BACK", SW / 2, 22 * U, 3 * U, 0xff7a5a, 1);
   // toast
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1); float w = std::max(textW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.2f * U)) + 6 * U; Rect r{SW / 2 - w / 2, 15 * U + 6 * U, w, 10 * U};
     chunkBox(r, C_INK, .75f * a, C_AMBER, .9f * a); drawText(toastS.a.c_str(), SW / 2, r.y + 1.8f * U, 3.4f * U, rgba(C_HUD, a), 1); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, r.y + 6.2f * U, 2.2f * U, rgba(C_AMBER, a), 1); }
@@ -184,8 +217,7 @@ static void drawHud() {
     fillRect(l.x + .8f * U, l.y + l.h - .8f * U - hh, l.w - 1.6f * U, hh, rgba(S.boostOn ? 0x2a7bff : C_ROCKET, .7f));
     float hy = l.y + l.h - .8f * U - inner * .5f; fillRect(l.x - U, hy - .15f * U, l.w + 2 * U, .3f * U, rgba(C_AMBER, .9f));   // hover mark
     float ky = l.y + l.h - .8f * U - hh; chunkBox({l.x - 1.2f * U, ky - 1.3f * U, l.w + 2.4f * U, 2.6f * U}, C_HUD, .95f, 0x000000, 1, false);
-    drawText("THR", l.x + l.w / 2, l.y - 3.6f * U, 1.8f * U, rgba(C_HUD, 1), 1); char tb[16]; std::snprintf(tb, 16, "%d%%", (int)std::lround(S.throttle * 100)); drawText(tb, l.x + l.w / 2, l.y + l.h + 1.2f * U, 1.8f * U, rgba(C_AMBER, 1), 1);
-    char vs[32]; std::snprintf(vs, 32, "VS %+d", (int)std::lround(vel.y)); drawText(vs, 4 * U, 19.5f * U, 2 * U, rgba(vel.y < -18 ? C_ROCKET : C_HAZE, 1));
+    hudText("THR", l.x + l.w / 2, l.y - 3.6f * U, 1.8f * U, C_HUD, 1); char tb[16]; std::snprintf(tb, 16, "%d%%", (int)std::lround(S.throttle * 100)); hudText(tb, l.x + l.w / 2, l.y + l.h + 1.2f * U, 1.8f * U, C_AMBER, 1);
   }
   // stick
   { float R2 = 9 * U, cx = stickCX(), cy = stickCY(), on = stick.id >= 0 ? 1.f : .55f;   // fixed stick: always in the same place
@@ -207,7 +239,7 @@ static void drawHud() {
     if (!off) { for (int k = 0; k < 4; k++) { float dx = (k % 2 ? 1 : -1), dy = (k / 2 ? 1 : -1); fillRect(px + dx * s - (dx > 0 ? .5f * U : 0) - (dx < 0 ? 0 : 0), py + dy * s - .25f * U, .5f * U + 1, .5f * U, rgba(C_AMBER, 1)); } 
       fillRect(px - s, py - s, 1.6f * U, .4f * U, rgba(C_AMBER, 1)); fillRect(px + s - 1.6f * U, py - s, 1.6f * U, .4f * U, rgba(C_AMBER, 1)); fillRect(px - s, py + s - .4f * U, 1.6f * U, .4f * U, rgba(C_AMBER, 1)); fillRect(px + s - 1.6f * U, py + s - .4f * U, 1.6f * U, .4f * U, rgba(C_AMBER, 1)); }
     else { float c = std::cos(ang), sn = std::sin(ang); auto P = [&](float a, float b) { return V3(px + a * c - b * sn, py + a * sn + b * c, 0); }; fillQuad(P(2 * U, 0), P(-1.2f * U, -1.8f * U), P(-.2f * U, 0), P(-1.2f * U, 1.8f * U), rgba(C_AMBER, 1)); }
-    char d[24]; std::snprintf(d, 24, "%d M", (int)std::lround(bd)); drawText(d, px, py + (off ? 3 * U : 3.4f * U), 2 * U, rgba(C_AMBER, 1), 1);
+    char d[24]; std::snprintf(d, 24, "%d M", (int)std::lround(bd)); hudText(d, px, py + (off ? 3 * U : 3.4f * U), 2 * U, C_AMBER, 1);
   }
   drawCombatHud();
 }
@@ -273,28 +305,34 @@ static void drawCombatHud() {
     float px, py, ang; if (hudPoint(lockPos, px, py, ang)) {
       float s = clampf(hudRadius(lockPos, 6.f) * 1.5f, 2.6f * U, 8.f * U); uint32_t c = rgba(RED, 1); hudBracket(px, py, s, t, c);
       float lx, ly, la; if (hudPoint(lockPos + lockVel * (lockDist / PB_SPD), lx, ly, la)) { float d = .8f * U; fillQuad(V3(lx, ly - d, 0), V3(lx + d, ly, 0), V3(lx, ly + d, 0), V3(lx - d, ly, 0), rgba(0xffe08a, 1)); }
-      char d[24]; std::snprintf(d, 24, "%d M", (int)std::lround(lockDist)); drawText(d, px, py + s + .8f * U, 1.9f * U, c, 1);
+      char d[24]; std::snprintf(d, 24, "%d M", (int)std::lround(lockDist)); hudText(d, px, py + s + .8f * U, 1.9f * U, RED, 1);
     }
   }
   if (mslWarn) {
-    float a = (((int)std::floor(S.t * 5.f)) & 1) == 0 ? 1.f : .45f; drawText("! MISSILE INBOUND !", SW / 2.f, 33.f * U, 3.2f * U, rgba(RED, a), 1);
+    float a = (((int)std::floor(S.t * 5.f)) & 1) == 0 ? 1.f : .45f; hudText("! MISSILE INBOUND !", SW / 2.f, 33.f * U, 3.2f * U, 0xff5a48, 1, a);
     float e = 1.2f * U; fillRect(0, 0, e, (float)SH, rgba(RED, .35f * a)); fillRect(SW - e, 0, e, (float)SH, rgba(RED, .35f * a));
   }
   if (bs.on) {   // boss: name, health bar with phase notches, sub-part pips, bracket or edge arrow
     uint32_t bc = BOSSD[bs.id].col; float bw = 40.f * U, bx = SW / 2.f - bw / 2, by = 15.2f * U, bh = 1.8f * U, f = clampf(bs.hp / bs.maxHp, 0.f, 1.f);
-    drawText(bossName().c_str(), SW / 2.f, 12.4f * U, 2.4f * U, rgba(bc, 1), 1);
+    hudText(bossName().c_str(), SW / 2.f, 12.4f * U, 2.4f * U, bc, 1);
     fillRect(bx - t, by - t, bw + 2 * t, bh + 2 * t, rgba(0x000000, .7f)); fillRect(bx, by, bw * f, bh, rgba(f < .34f ? RED : bc, .95f));
     fillRect(bx + bw * .33f, by - t, t * .7f, bh + 2 * t, rgba(0xffffff, .7f)); fillRect(bx + bw * .66f, by - t, t * .7f, bh + 2 * t, rgba(0xffffff, .7f));
     for (int k = 0; k < bs.nsub; k++) { float sf = bs.subMax > 0 ? clampf(bs.sub[k] / bs.subMax, 0.f, 1.f) : 0.f; fillRect(SW / 2.f - bs.nsub * 1.3f * U + k * 2.6f * U, by + bh + 1.f * U, 2.f * U, .8f * U, rgba(sf > 0 ? 0xffffff : 0x555555, sf > 0 ? .9f : .6f)); }
     float px, py, ang; V3 bp = bs.p; if (hudPoint(bp, px, py, ang)) hudBracket(px, py, clampf(hudRadius(bp, BOSSD[bs.id].R) * 1.2f, 3.f * U, 12.f * U), t, rgba(bc, .9f)); else hudArrow(px, py, ang, rgba(bc, .95f));
     char b[24]; std::snprintf(b, 24, "%dm", (int)(bs.p - shipPos).len()); drawText(b, SW / 2.f, 18.6f * U, 1.6f * U, rgba(0xffffff, .8f), 1);
     if (!bs.dead) { char ab[40]; std::snprintf(ab, 40, "ABILITIES %d/6", std::min(6, bs.nAb + bs.phase)); drawText(ab, SW / 2.f, 21.f * U, 1.4f * U, rgba(0xffffff, .6f), 1); if (bs.act >= 0) drawText(bsAbName(bs.id, bs.act), SW / 2.f, 23.4f * U, 2.f * U, rgba(bc, 1), 1); }
-  } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); drawText(b, SW / 2.f, 13.4f * U, 1.9f * U, rgba(RED, 1), 1); } }
+  } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES %d", n); { float w = textW(b, 1.9f * U) + 2.6f * U; hudCard(SW / 2.f - w / 2, 12.7f * U, w, 3.6f * U, .85f); hudText(b, SW / 2.f, 13.6f * U, 1.9f * U, 0xff7a68, 1); } } }
 }
 static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
 static std::string noDot(const char* s) { std::string o; for (const char* p = s; *p; p++) { if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB7) { o += "-"; p++; } else o += *p; } return o; }   // the pixel font has no middle dot
+static float menuCloudLift(V3 p, V3 dir) {   // clouds within ~300 m ahead of the menu camera: stay above their tops so none fills the view
+  float h = -1e9f; for (const CloudBlob& b : cloudBlobs) { V3 d = b.c - p; d.y = 0; float t = clampf(d.dot(dir), 0.f, 320.f); V3 q = d - dir * t; if (q.x * q.x + q.z * q.z < (b.r + 60.f) * (b.r + 60.f)) h = std::max(h, b.c.y + b.r + 55.f); }
+  return h;
+}
 static void drawMenu() {
-  for (int k = 0; k < 8; k++) fillRect(0, 0, (56.f - 4.f * k) * U, (float)SH, rgba(0x0b1222, .07f + .015f * k));   // the world shows through; a soft shade behind the left column
+  { const uint32_t N = 0x0b1222; float w = 64.f * U;   // the world shows through; a smooth shade behind the left column, a light wash over everything
+    radarTriC(0, 0, rgba(N, .5f), w, 0, rgba(N, 0), w, (float)SH, rgba(N, 0)); radarTriC(0, 0, rgba(N, .5f), w, (float)SH, rgba(N, 0), 0, (float)SH, rgba(N, .5f));
+    fillRect(0, 0, (float)SW, (float)SH, rgba(N, .08f)); }
   float bob = std::sin(S.t * 2.2f) * .6f * U;
   inkText("BREAKER", 27 * U, 11 * U + bob, 8.f * U, 0xffffff); inkText("RUN", 27 * U, 21.5f * U - bob, 8.f * U, 0xff8a4a);
   inkText("SKY ACES", 27 * U, 5.5f * U, 2.f * U, 0xb8c4dc);
@@ -326,7 +364,11 @@ static void drawPlaneIconAF(float cx, float cy, float px, int af) {   // top-vie
   for (int r = 0; r < IC_H; r++) for (int c = 0; c < IC_W; c++) if (ICON[af][r][c]) fillRect(cx + (c - IC_W / 2.f) * px, cy + (r - IC_H / 2.f) * px, px + .6f, px + .6f, rgba(ICON[af][r][c] & 0xffffff, 1));
 }
 static void drawHangar() {   // dark panels on the sides, the real 3D plane turns in the middle
-  fillRect(0, 0, SW * .4f, (float)SH, rgba(0x000000, .88f)); fillRect(SW - 48 * U, 0, 48 * U, (float)SH, rgba(0x000000, .88f)); fillRect(SW * .4f, SH - 26 * U, SW * .6f - 48 * U, 26 * U, rgba(0x000000, .8f)); const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
+  { const uint32_t N = 0x0b1222; const float a = .84f, e = 3.f * U, xl = SW * .4f, xr = SW - 48 * U, yb = SH - 26 * U;   // calm navy side panels with soft inner edges (were hard black slabs)
+    fillRect(0, 0, xl, (float)SH, rgba(N, a)); fillRect(xr, 0, 48 * U, (float)SH, rgba(N, a)); fillRect(xl, yb, xr - xl, 26 * U, rgba(N, a * .9f));
+    radarTriC(xl, 0, rgba(N, a), xl + e, 0, rgba(N, 0), xl + e, yb, rgba(N, 0)); radarTriC(xl, 0, rgba(N, a), xl + e, yb, rgba(N, 0), xl, yb, rgba(N, a));
+    radarTriC(xr - e, 0, rgba(N, 0), xr, 0, rgba(N, a), xr, yb, rgba(N, a)); radarTriC(xr - e, 0, rgba(N, 0), xr, yb, rgba(N, a), xr - e, yb, rgba(N, 0));
+    radarTriC(xl, yb - e, rgba(N, 0), xr, yb - e, rgba(N, 0), xr, yb, rgba(N, a * .9f)); radarTriC(xl, yb - e, rgba(N, 0), xr, yb, rgba(N, a * .9f), xl, yb, rgba(N, a * .9f)); } const Rocket& R = RK[S.hSel]; bool owned = SAVE.owned & (1u << S.hSel);
   drawText("HANGAR", 4 * U, 4 * U, 4.2f * U, rgba(C_HUD, 1)); drawText((std::to_string(SAVE.coins) + " C").c_str(), 4 * U, 11 * U, 2.8f * U, rgba(C_AMBER, 1));
   drawText(R.name, 4 * U, 19 * U, 4 * U, rgba(C_AMBER, 1));
   float y = 25.5f * U; for (auto& l : wrapText(R.perk, SW * .38f - 4 * U, 1.9f * U)) { drawText(l.c_str(), 4 * U, y, 1.9f * U, rgba(0xd3d7db, 1)); y += 2.8f * U; }

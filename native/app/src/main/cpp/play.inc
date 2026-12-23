@@ -573,9 +573,16 @@ static void updateTargets(float dt) {
 
 // ---------- camera
 static float menuT = 0;
+static float menuCloudLift(V3 p, V3 dir);   // ui.inc: lowest height that keeps the menu camera clear above nearby clouds
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
   camUp = V3(0, 1, 0);
-  if (mode == 0) { float a = S.t * .12f; camPos = V3(std::sin(a) * 520, 200, std::cos(a) * 520); camLook = V3(0, 40, 0); camFov = 62; camFwd = (camLook - camPos).norm(); return; }
+  if (mode == 0) {   // menu: a slow, high glide round the edge of the play area, looking in across the clouds and hills to the far mountains (never into a slope or a cloud)
+    static float mh = -1e9f; float a = S.t * .03f; V3 out(std::sin(a), 0, std::cos(a)), tg(-std::cos(a), 0, std::sin(a)), pos = out * 1080.f, dir = (tg * .8f - out * .6f).norm();
+    float g = std::max(gH(pos.x, pos.z), gTP.wl) + 30.f, lift = -1e9f;
+    for (int r = -1; r <= 1; r++) { float ca = std::cos(r * .7f), sa = std::sin(r * .7f); V3 rd(dir.x * ca - dir.z * sa, 0, dir.x * sa + dir.z * ca);   // the middle and both sides of the wide view
+      for (int i = 1; i <= 10; i++) { float d = i * 90.f; V3 q = pos + rd * d; g = std::max(g, std::max(gH(q.x, q.z), gTP.wl) + d * .09f); } lift = std::max(lift, menuCloudLift(pos, rd)); }   // the view line dips ~5 deg: clear every hill along it
+    float want = std::max(g + 110.f, lift); if (mh < -1e8f || std::fabs(want - mh) > 500.f) mh = want; else mh += (want - mh) * std::min(1.f, dt * (want > mh ? 2.5f : .5f));
+    pos.y = std::max(mh, gH(pos.x, pos.z) + 70.f); camPos = pos; camLook = pos + dir * 900.f + V3(0, -80.f, 0); camFov = 60; camFwd = (camLook - camPos).norm(); return; }
   if (mode == 1) {   // hangar / workshop: the plane turns against open sky. The hangar keeps it in the free middle between its text panels.
     V3 off = wsOpen ? V3(0, 0, 0) : V3(-3.0f, -1.7f, 0);
     camPos = shipPos + V3(off.x, 3.0f + off.y, 17.5f); camLook = shipPos + V3(off.x, .2f + off.y, 0); camFov = 46; camFwd = (camLook - camPos).norm(); return; }
