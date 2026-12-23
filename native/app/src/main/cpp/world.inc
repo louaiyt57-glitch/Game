@@ -300,14 +300,8 @@ static uint32_t satColor(uint32_t c, float k) {
 }
 #include "fx.inc"
 static void applyMap(int mi) {
-  const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared(); terrainSetMap(mi);
-  static const float MSAT[MAPS_N] = {1.34f, 1.1f, 1.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f};   // vivid but balanced: the palettes carry the colour, the grade adds vibrance
-  const float SATK = MSAT[mi];
-  env.sat = SATK;
-  freeTex(tSky); tSky = texSkyDome(M, FX, SATK);
-  env.fogC = rgbV(satColor(M.fog, SATK)); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
-  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = FX.sun.norm();
-  post.shT = rgbV(FX.shT); post.hiT = rgbV(FX.hiT); post.con = FX.con; post.vib = FX.vib; post.bloom = FX.bloom; post.expo = FX.expo; post.vig = FX.vig; post.thr = FX.thr; post.sunCol = rgbV(FX.disc) * .95f; post.sunI = 0;
+  const MapDef& M = MAPS[mi]; buildShared(); terrainSetMap(mi);
+  envFromMap(mi, LookMod(), -1);   // fx.inc: light, fog, grade and (lazily) the sky dome of the plain map
   for (int i = 0; i < 4; i++) freeTex(texWallT[i]); freeTex(texConcT); freeTex(texDarkT); freeTex(texRustT); freeTex(texGroundT); freeTex(texHazT);
   texHazT = texHazard();
   for (int i = 0; i < K_N; i++) matK[i] = Mat();

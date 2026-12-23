@@ -106,3 +106,61 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
   return t;
 }
+
+// ---- chapter look (numbers in chlook.inc): a light grade laid over a map's own palette, so the maps of one chapter read as one place.
+// applyMap starts from the plain map (free flight never sees a grade); chapterLook re-grades the environment of the map in place.
+// Only colours and a few post numbers change, so the cost is the sky dome bake (once) and nothing per frame.
+struct LookMod {
+  bool on = false;
+  float sat = 1;                                // saturation of the palette colours (sky, fog, light, clouds, ridges, ground)
+  uint32_t tint = 0xffffff; float tintK = 0;    // colour wash, keeps each colour's brightness
+  uint32_t lift = 0; float liftK = 0;           // lifted blacks: dark colours are pulled toward this one (nights stay readable, never pure black)
+  float skyGain = 1, hazeK = 1, fogDK = 1;      // sky gradient brightness, horizon haze, fog density
+  float sunIK = 1, hemiIK = 1, sunUp = 0;       // sun strength, sky-light strength, extra sun / moon elevation
+  uint32_t sunTo = 0xffffff; float sunK = 0;    // sun colour lean
+  float wsat = 1;                               // world shader saturation (objects, trees)
+  float con = 0, vib = 1, expo = 1, bloom = 1, vig = 1, thr = 0;   // post: contrast add, vibrance mult, exposure mult, bloom mult, vignette mult, bloom threshold add
+  uint32_t shT = 0x808080, hiT = 0x808080; float shK = 0, hiK = 0;   // post split toning leans
+  float stars = -1, cloud = -1;                 // overrides when >= 0
+  float tSat = 1; uint32_t tTint = 0xffffff; float tTintK = 0, tLiftK = 0, tGain = 1;   // ground palette (terrain, water)
+  uint32_t waterTo = 0; float waterK = 0;       // water colour lean (after the ground grade)
+};
+static uint32_t lookC(uint32_t c, float sat, uint32_t tint, float tintK, uint32_t lift, float liftK, float gain = 1) {
+  float v[3], t[3], l[3]; unpackRGB(c, v); unpackRGB(tint, t); unpackRGB(lift, l);
+  float y = .299f * v[0] + .587f * v[1] + .114f * v[2], ty = std::max(.05f, .299f * t[0] + .587f * t[1] + .114f * t[2]);
+  for (int q = 0; q < 3; q++) { float s = y + (v[q] - y) * sat; s = lerpf(s, y * t[q] / ty, tintK); v[q] = s * gain; }
+  y = clampf(.299f * v[0] + .587f * v[1] + .114f * v[2], 0, 1); float dk = (1 - y) * (1 - y) * liftK;
+  uint32_t o = 0; for (int q = 0; q < 3; q++) o = (o << 8) | (uint32_t)(clampf(lerpf(v[q], l[q], dk), 0, 1) * 255.f + .5f); return o;
+}
+static uint32_t leanC(uint32_t a, uint32_t b, float k) { float x[3], y[3]; unpackRGB(a, x); unpackRGB(b, y); uint32_t o = 0; for (int q = 0; q < 3; q++) o = (o << 8) | (uint32_t)(clampf(lerpf(x[q], y[q], k), 0, 1) * 255.f + .5f); return o; }
+static MapDef gSkyM = MAPS[0]; static MapFx gSkyF = MAPFX[0]; static float gSkySat = 1; static bool gSkyDirty = false, gSkyHave = false; static int gLookKey = -1, gSkyKey = -1;
+static const float MSAT[MAPS_N] = {1.34f, 1.1f, 1.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f};   // vivid but balanced: the palettes carry the colour, the grade adds vibrance
+// environment of map mi with a look on top (key: who asked, -1 = the plain map); the sky dome is baked lazily by skyEnsure (first frame drawn)
+static void envFromMap(int mi, const LookMod& L, int key) {
+  MapDef M = MAPS[mi]; MapFx F = MAPFX[mi]; TPal P = TPAL[mi]; float satK = MSAT[mi];
+  if (L.on) {
+    auto g = [&](uint32_t& c, float gain) { c = lookC(c, L.sat, L.tint, L.tintK, L.lift, L.liftK, gain); };
+    for (int i = 0; i < 5; i++) g(M.sky[i], L.skyGain); g(M.fog, 1); g(M.hemiS, 1); g(M.hemiG, 1); g(F.cloudLit, 1); g(F.cloudDark, 1); g(F.mountC, 1);
+    M.sunC = leanC(M.sunC, L.sunTo, L.sunK); F.disc = leanC(F.disc, L.sunTo, L.sunK * .7f);
+    M.fd *= L.fogDK; F.haze = clampf(F.haze * L.hazeK, 0, 1); M.sunI *= L.sunIK; M.hemiI *= L.hemiIK;
+    if (L.sunUp != 0) { V3 s = F.sun.norm(); float el = std::asin(clampf(s.y, -1, 1)) + L.sunUp; V3 h = V3(s.x, 0, s.z).norm(); F.sun = h * std::cos(el) + V3(0, std::sin(el), 0); }
+    F.shT = leanC(F.shT, L.shT, L.shK); F.hiT = leanC(F.hiT, L.hiT, L.hiK);
+    F.con += L.con; F.vib *= L.vib; F.expo *= L.expo; F.bloom *= L.bloom; F.vig *= L.vig; F.thr += L.thr;
+    if (L.stars >= 0) F.stars = L.stars; if (L.cloud >= 0) F.cloud = L.cloud;
+    auto gt = [&](uint32_t& c) { c = lookC(c, L.tSat, L.tTint, L.tTintK, L.lift, L.tLiftK, L.tGain); };
+    gt(P.shore); gt(P.low); gt(P.mid); gt(P.rock); gt(P.high); gt(P.bed); gt(P.deep); if (!P.lava) { gt(P.water); P.water = leanC(P.water, L.waterTo, L.waterK); P.deep = leanC(P.deep, L.waterTo, L.waterK * .6f); }
+    satK *= L.wsat;
+  }
+  env.sat = satK;
+  env.fogC = rgbV(satColor(M.fog, satK)); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
+  env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = F.sun.norm();
+  post.shT = rgbV(F.shT); post.hiT = rgbV(F.hiT); post.con = F.con; post.vib = F.vib; post.bloom = F.bloom; post.expo = F.expo; post.vig = F.vig; post.thr = F.thr; post.sunCol = rgbV(F.disc) * .95f; post.sunI = 0;
+  if (std::memcmp(&P, &gTPal, sizeof(TPal)) != 0) { gTPal = P; terrMapDirty = true; }
+  gLookKey = L.on ? key : -1; const int sk = mi * 4096 + gLookKey + 1;
+  if (sk != gSkyKey || !tSky) { gSkyM = M; gSkyF = F; gSkySat = satK; gSkyDirty = true; gSkyKey = sk; }   // perf: the same map with the same look keeps its baked sky (menu preview -> launch)
+  gSkyHave = true;
+}
+static void skyEnsure() {   // called first thing each drawn frame (terrainUpdate): bakes the sky dome once per map / look, never in a frame that is not drawn
+  if (!gSkyHave || (!gSkyDirty && tSky)) return;
+  freeTex(tSky); tSky = texSkyDome(gSkyM, gSkyF, gSkySat); gSkyDirty = false;
+}

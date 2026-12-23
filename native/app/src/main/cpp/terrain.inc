@@ -220,7 +220,9 @@ static void terrainBuildIdx(int L) {
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); glBufferData(GL_ELEMENT_ARRAY_BUFFER, IW.size() * sizeof(unsigned short), IW.data(), GL_STREAM_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); T.nIdxW = (int)IW.size();
 }
 // call every frame with the camera position; `all` rebuilds every level at once (map change, restart)
+static void skyEnsure();   // fx.inc
 static void terrainUpdate(V3 cam) {
+  skyEnsure();
   if (tEpoch != glEpoch) { terrainGlLost(); tEpoch = glEpoch; }
   bool all = terrMapDirty; terrMapDirty = false; if (all) for (int L = 0; L < T_LV; L++) { tlv[L].cx = tlv[L].cz = 1e9f; tHCok[L] = false; }
   bool did = false;

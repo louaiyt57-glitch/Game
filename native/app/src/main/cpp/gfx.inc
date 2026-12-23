@@ -117,7 +117,7 @@ static const char* SFS = "precision mediump float;uniform sampler2D u_tex;varyin
 static const char* UVS = "attribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform vec2 u_scr;varying vec2 v_uv;varying vec4 v_col;\n"
   "void main(){v_uv=a_uv;v_col=a_col;gl_Position=vec4(a_pos.x/u_scr.x*2.0-1.0,1.0-a_pos.y/u_scr.y*2.0,0.0,1.0);}\n";
 static const char* UFS = "precision mediump float;uniform sampler2D u_tex;uniform float u_mode;varying vec2 v_uv;varying vec4 v_col;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*vec4(1.0,1.0,1.0,t.a);else gl_FragColor=vec4(t.rgb,1.0);}\n";
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*vec4(1.0,1.0,1.0,t.a);else if(u_mode<1.5)gl_FragColor=vec4(t.rgb,1.0);else gl_FragColor=v_col*t;}\n";   // mode 2: tinted picture with its own alpha (boss portraits)
 
 // ---------- post-process: bloom, chromatic fringe, colour grade (split toning), sun glare, vignette
 static const char* FFS =
@@ -630,6 +630,11 @@ static void uiLayer() {
   glUniform1f(sm, 0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
   flushBatch(uvRect, tWhite); flushBatch(uvText, tFont);
+}
+// a picture (RGBA texture, e.g. bossPortrait) on the UI, tinted by col: pushes what is batched so far first, so it lands above it and under what comes after
+static void drawTexRect(GLuint tex, float x, float y, float w, float h, uint32_t col = 0xffffffff) {
+  if (!tex) return; uiLayer(); GLint sm = uLoc(progU, "u_mode"); glUniform1f(sm, 2.f);
+  static std::vector<UVert> q; q.clear(); pushQ(q, x, y, x + w, y + h, 0, 0, 1, 1, col); flushBatch(q, tex); glUniform1f(sm, 0.f);
 }
 static void blitFbo() {
   const bool lowPost = !postFullRes && (long)fbW * fbH * 3 < (long)SW * SH * 2;   // perf: scene buffer clearly smaller than the screen -> post at its resolution, then upscale

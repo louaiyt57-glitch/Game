@@ -45,6 +45,6 @@ static void updateClouds(float dt) {
   cloudIn += (in - cloudIn) * std::min(1.f, dt * 8.f);
 }
 static void drawClouds() {
-  if (cloudMap != SAVE.map || cloudEpoch != glEpoch || !cloudMesh.vbo) buildClouds(SAVE.map);
+  if (curMapIdx >= 0 && (cloudMap != curMapIdx || cloudEpoch != glEpoch || !cloudMesh.vbo)) buildClouds(curMapIdx);   // the map really flown (campaign stages pick theirs)
   Mat m; m.vc = true; m.tint = V3(1, 1, 1); m.emis = env.hemiS * .3f + env.fogC * .1f; setMat(m); drawMesh(cloudMesh, M4());
 }
