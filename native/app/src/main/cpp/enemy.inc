@@ -7,10 +7,14 @@ struct Enemy {
   V3 p, fwd = V3(0, 0, -1), rgt = V3(1, 0, 0), up = V3(0, 1, 0), v, brkDir;
   float sp = 60, hp = 8, R = 6, t = 0, fireCd = 2, gunT = 0, missCd = 6, brkT = 0, bank = 0, spin = 0, ph = 0, flashT = 0, smk = 0;
   float eyeK = 0, eyeP = 0, eyeV = 0, blink = 1; bool shocked = false;   // cartoon eyes (fun.inc)
-  int burstN = 0, state = 0, side = 0; bool tgtAlly = false; float flank = 1, evCd = 0;   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
+  int burstN = 0, state = 0, side = 0; bool tgtAlly = false; float flank = 1, evCd = 0, atkT = 0, orbR = 170;   // drones: state 0 swarm, 1 wind-up (telegraph), 2 dive, 3 pull out   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
 };
-struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0; };   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell, 3 = boss plasma orb / mine
-struct EMsl { V3 p, d; float life = 0, speed = 90; };           // hostile homing missile
+struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0;
+#ifdef BR_DBG
+  float md = 1e9f;   // closest pass to any enemy (harness)
+#endif
+};   // kind 0 = player cannon, 1 = enemy cannon, 2 = tank shell, 3 = boss plasma orb / mine
+struct EMsl { V3 p, d; float life = 0, speed = 90; bool lost = false; };   // hostile homing missile (lost: you broke its lock, it flies on straight)
 struct Flare { V3 p, v; float life = .08f, max = .08f, size = 2; uint32_t col = 0xffffff; };   // muzzle flash / hit flash, drawn as a star
 static std::vector<Enemy> enemies; static std::vector<Shot> shots; static std::vector<EMsl> emsls; static std::vector<Flare> flares;
 static void addFlare(V3 p, float size, uint32_t col, float life, V3 v) { if (flares.size() < 80) { Flare f; f.p = p; f.v = v; f.life = f.max = life; f.size = size; f.col = col; flares.push_back(f); } }
@@ -18,6 +22,12 @@ static bool bossHitSeg(V3 p0, V3 p1, float r, float dmg); static void bossBlast(
 static float waveT = 6, alarmT = 0, gunHeat = 0, gunCd = 0, lockDist = 0; static int waveN = 0, gunSide = 0, gunSnd = 0;
 static bool btnGun = false, gunHot = false, lockOn = false, mslWarn = false; static int gunId = -1; static V3 lockPos, lockVel;
 static bool prevLockOn = false; static V3 prevLock;
+#ifdef BR_DBG   // desktop harness counters (tools/sim_*.cpp): damage taken by source, enemy crashes
+struct DbgStat { float dmg[8] = {}, ally[4] = {}; int crash[2] = {}, rams[2] = {}, miss[6] = {}, why[3] = {}; }; static DbgStat gDbg; static int gDbgSrc = 0;   // src 0 jet gun, 1 tank shell, 2 boss orb, 3 jet ram, 4 drone ram, 5 homing missile, 6 boss beam/body
+#define DBG_DO(x) do { x; } while (0)
+#else
+#define DBG_DO(x) do {} while (0)
+#endif
 
 struct JetDef { const char* name; float hp, speed, turn, R; int pts; };
 static const JetDef JET[3] = {{"Raider", 7, 66, 1.75f, 6.5f, 500}, {"Phantom", 10, 60, 1.5f, 6.5f, 750}, {"Gunship", 22, 48, 1.05f, 8.5f, 1300}};
@@ -31,6 +41,7 @@ static bool bossStage(int lv) { return lv > 0 && lv % 5 == 0; }   // a boss wait
 static float stageHp() { return std::min(3.6f, 1.f + .07f * (stageN() - 1)); }       // enemy hull grows every stage
 static float stagePace() { return std::min(1.8f, 1.f + .03f * (stageN() - 1)); }     // enemy fire rate grows every stage
 static float stageDmg() { return std::min(1.5f, 1.f + .012f * (stageN() - 1)); }     // and so does the damage they deal
+static float earlyK() { return clampf((stageN() - 1) / 6.f, 0.f, 1.f); }   // 0 on stage 1, 1 from stage 7: the first stages are gentle
 static bool hostileMode() { return S.mode == MD_CAMPAIGN || S.mode == MD_ENDLESS; }
 static float plHitR() { return 3.4f * shipK(); }   // how big the plane feels to enemy fire
 static M4 basisM(V3 r, V3 u, V3 f) { M4 m; m.m[0] = r.x; m.m[1] = r.y; m.m[2] = r.z; m.m[4] = u.x; m.m[5] = u.y; m.m[6] = u.z; m.m[8] = -f.x; m.m[9] = -f.y; m.m[10] = -f.z; return m; }
@@ -52,6 +63,8 @@ static int liveEnemies() { int n = 0; for (const Enemy& e : enemies) if (e.alive
 static void damagePlayer(float dmg, bool heavy) {
   if (S.state != 1 || planeSafe()) return;
   if (shieldT > 0) { sparkBurst(shipPos, 0, 1, 0, 4); return; }
+  dmg *= .6f + .4f * earlyK();   // the first stages hit softer (60% on stage 1, full from stage 7)
+  DBG_DO(gDbg.dmg[gDbgSrc] += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f));
   S.dmgAcc += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f); flash(0xe23b2e, heavy ? .35f : .12f); hurtT = heavy ? .8f : .45f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + (heavy ? .9f : .3f)); sThud();
   while (S.dmgAcc >= .999f) { S.dmgAcc -= 1.f; S.hull--; S.invuln = 1.1f; if (S.hull <= 0) { S.dmgAcc = 0; die(); return; } }
 }
@@ -111,16 +124,16 @@ static float terrClear(V3 p, V3 f, float s) { V3 q = p + f * s; return q.y - gH(
 static Enemy& addEnemy(int type, int var, V3 p, V3 face) {
   Enemy e; e.type = type; e.var = var; e.p = p; e.fwd = face.len() > .01f ? face.norm() : V3(0, 0, -1); e.ph = frand() * 6.28f; e.t = frand() * 4;
   if (type == EN_JET) { const JetDef& J = JET[var]; e.hp = J.hp * (SAVE.diff == 0 ? .8f : SAVE.diff == 2 ? 1.2f : 1.f) * stageHp(); e.R = J.R; e.sp = J.speed * (1.f + .01f * std::min(stageN() - 1, 30)); e.fireCd = (1.5f + frand() * 2) / dK() / stagePace(); e.missCd = (5 + frand() * 5) / dK() / stagePace(); }
-  else { e.hp = 2 + (stageN() >= 8) + (stageN() >= 20); e.R = 3.4f; e.sp = 70 + std::min(stageN() - 1, 30); }
+  else { e.hp = 2 + (stageN() >= 8) + (stageN() >= 20); e.R = 3.4f; e.sp = 70 + std::min(stageN() - 1, 30); e.orbR = 135.f + frand() * 75.f; e.evCd = 1.5f + frand() * 3.f; }
   V3 r = e.fwd.cross(V3(0, 1, 0)); if (r.len() < .05f) r = V3(1, 0, 0); e.rgt = r.norm(); e.up = e.rgt.cross(e.fwd).norm();
   e.flank = frand() < .5f ? -1.f : 1.f;
-  e.tgtAlly = ally.on && ally.alive && !ally.done && frand() < (type == EN_DRONE ? .8f : .55f);
+  e.tgtAlly = ally.on && ally.alive && !ally.done && frand() < (type == EN_DRONE ? .65f : .4f);   // the rest come for you
   enemies.push_back(e); return enemies.back();
 }
 static void spawnWave() {
   int lv = S.mode == MD_ENDLESS ? 1 + S.kills / 8 : S.level;
   int room = 10 + std::min(3, stageN() / 8) - liveEnemies(); if (room <= 0) return;
-  int sx = std::min(2, stageN() / 10); int nJ = (int)clampf(1.f + (lv + waveN) / 3, 1, 4 + sx), nD = (int)clampf(2.f + lv + (waveN & 1) * 2, 2, 8 + sx);
+  int sx = std::min(2, stageN() / 10); int nJ = (int)clampf(1.f + (lv + waveN) / 3, 1, 4 + sx), nD = (int)clampf(std::round(1.f + .6f * lv + (waveN & 1)), 2, 8 + sx);   // small waves early, full swarms later
   nJ = std::max(1, (int)std::lround(nJ * dK())); nD = std::max(1, (int)std::lround(nD * dK())); nJ = std::min(nJ, room); nD = std::min(nD, room - nJ); if (nD < 0) nD = 0;
   V3 hd(fwdV.x, 0, fwdV.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1);
   bool al = ally.on && ally.alive && !ally.done; V3 ref = al ? ally.p : shipPos;
@@ -133,21 +146,22 @@ static void spawnWave() {
     }
     return c; };
   int maxVar = lv >= 4 ? 2 : lv >= 2 ? 1 : 0;
-  V3 ac = anchor(1.1f, 520, 780);
+  V3 ac = anchor(1.1f, 440, 650);
   for (int i = 0; i < nJ; i++) {
     int var = (int)(frand() * (maxVar + 1)); if (var == 2 && frand() < .4f) var = 1;
     V3 p = ac + V3((frand() - .5f) * 90, (frand() - .5f) * 30, (frand() - .5f) * 90); addEnemy(EN_JET, var, p, ref - p);
   }
-  V3 ad = anchor(1.3f, 520, 760);
+  V3 ad = anchor(1.3f, 420, 620);
   for (int i = 0; i < nD; i++) { V3 p = ad + V3((frand() - .5f) * 60, (frand() - .5f) * 24, (frand() - .5f) * 60); addEnemy(EN_DRONE, 0, p, ref - p); }
   toast(nJ > 0 ? "Hostile aircraft" : "Drones inbound", std::to_string(nJ) + (nJ == 1 ? " jet" : " jets") + " - " + std::to_string(nD) + (nD == 1 ? " drone" : " drones"), 2.1f); sWhoosh(); waveN++;
 }
 static void updateWaves(float dt) {
   if (S.clearT > 0 || bossActive() || ally.done) return;   // sector cleared or boss fight: no extra waves
   if (S.mode == MD_CAMPAIGN && gMission == MS_RACE) return;   // the ring run is a pure race
-  waveT -= dt; if (waveT > 0) return;
   bool pr = ally.on && ally.alive;   // defend / escort: waves come more often
-  if (liveEnemies() <= (pr ? 3 : 1)) { spawnWave(); waveT = (pr ? 8.f : 13.f) + (waveN % 3) * 3.f; } else waveT = 2.f;
+  int live = liveEnemies(); waveT -= dt; if (live == 0 && waveT > 3.5f) waveT = 3.5f;   // the sky is clear: the next wave follows after a short breather, not a long wait
+  if (waveT > 0) return;
+  if (live <= (pr ? 3 : 1)) { spawnWave(); waveT = (pr ? 8.f + 4.f * (1.f - earlyK()) : 13.f) + (waveN % 3) * 3.f; } else waveT = 2.f;
 }
 static void resetCombat() {
   clearPowerUps();
@@ -176,8 +190,8 @@ static void updateJet(Enemy& e, float dt) {
     e.state = 1; e.brkT = .9f + frand() * .5f; e.evCd = 4.f; V3 sd = ms.d.cross(V3(0, 1, 0)).norm() * (frand() < .5f ? -1.f : 1.f); e.brkDir = (sd + V3(0, frand() < .5f ? .8f : -.5f, 0)).norm();
     if (e.var >= 1) addFlare(e.p - e.fwd * 5.f, 6.f, 0xffe8a0, .7f, e.v * .4f);   // decoy flash
   }
-  if (e.state == 0) {
-    if (d < 85.f || (d < 150.f && dir.dot(e.fwd) < -.1f)) { e.state = 1; e.brkT = 1.3f + frand() * 1.3f; V3 sd = e.fwd.cross(V3(0, 1, 0)).norm() * (frand() < .5f ? -1.f : 1.f); e.brkDir = (sd + V3(0, .3f + frand() * .5f, 0) + e.fwd * .7f).norm(); }
+  if (e.state == 0) {   // break away when close (a strafing run on the base / transport pulls up early instead of ramming it)
+    if (d < (atk ? 160.f : 85.f) || (d < 150.f && dir.dot(e.fwd) < -.1f)) { e.state = 1; e.brkT = 1.3f + frand() * 1.3f; V3 sd = e.fwd.cross(V3(0, 1, 0)).norm() * (frand() < .5f ? -1.f : 1.f); e.brkDir = (sd + V3(0, .3f + frand() * .5f, 0) + e.fwd * .7f).norm(); }
   } else { e.brkT -= dt; want = e.brkDir; if (e.brkT <= 0) e.state = 0; }
   // keep clear of the ground, the ceiling, the arena edge and anything solid straight ahead
   float clr = std::min(terrClear(e.p, e.fwd, 45.f), std::min(terrClear(e.p, e.fwd, 100.f) + 12.f, terrClear(e.p, e.fwd, 170.f) + 30.f));   // height above the ground ahead (hills and mountains)
@@ -193,7 +207,7 @@ static void updateJet(Enemy& e, float dt) {
   // guns: short aimed bursts, only when the nose is on you
   e.fireCd -= dt;
   if (e.state == 0 && d < 400.f && d > 55.f && e.fwd.dot(dir) > .982f) {
-    if (e.burstN <= 0 && e.fireCd <= 0) { e.burstN = e.var == 2 ? 12 : 6; e.gunT = 0; }
+    if (e.burstN <= 0 && e.fireCd <= 0) { e.burstN = e.var == 2 ? (atk ? 8 : 12) : 6; e.gunT = 0; }
   } else if (e.burstN > 0 && e.fwd.dot(dir) < .93f) { e.burstN = 0; e.fireCd = .8f; }
   if (e.burstN > 0) {
     e.gunT -= dt;
@@ -202,7 +216,7 @@ static void updateJet(Enemy& e, float dt) {
       V3 mz = e.p + e.fwd * (7.5f) + e.rgt * ((e.side ? -1.f : 1.f) * 2.2f), tp = tP + tV * (mz.dist(tP) / EB_SPD);
       float spr = clampf(.05f - S.level * .004f, .022f, .05f) / dK(); V3 dv = (tp - mz).norm(); dv = (dv + V3(frand() - .5f, frand() - .5f, frand() - .5f) * spr).norm();
       shots.push_back({mz, dv * EB_SPD + e.v * .2f, 2.4f, 1.3f, 1}); addFlare(mz + dv * 1.2f, 3.2f, 0xff9a60, .06f, e.v); if (frand() < .5f) sEnemyGun();
-      if (e.burstN == 0) e.fireCd = ((e.var == 2 ? 1.6f : 2.1f) + frand() * 1.5f) / dK() / stagePace();
+      if (e.burstN == 0) e.fireCd = ((e.var == 2 ? 1.6f : 2.1f) + frand() * 1.5f) * (atk ? 1.5f : 1.f) / dK() / stagePace();
     }
   }
   // homing missiles (Phantom and Gunship)
@@ -213,28 +227,53 @@ static void updateJet(Enemy& e, float dt) {
   if (e.hp < J.hp * .5f && Q() > 0) { e.smk -= dt; if (e.smk <= 0) { e.smk = .05f; PEmit s; s.life = 1.2f; s.s0 = 2; s.s1 = 7; s.c0 = 0x4a4440; s.c1 = 0x141210; s.a = .6f; s.drag = 1; pSmoke.emit(e.p - e.fwd * 4.f, (frand() - .5f) * 3, 1, (frand() - .5f) * 3, s); } }
   if (Q() > 0) { PEmit f; f.life = .22f; f.s0 = 1.6f; f.s1 = .2f; f.c0 = JET_FLAME[e.var]; f.c1 = 0x400a04; f.a = .9f; f.drag = 2; pFire.emit(e.p - e.fwd * 7.f + e.rgt * 1.7f, -e.fwd.x * 12, -e.fwd.y * 12, -e.fwd.z * 12, f); pFire.emit(e.p - e.fwd * 7.f - e.rgt * 1.7f, -e.fwd.x * 12, -e.fwd.y * 12, -e.fwd.z * 12, f); }
   // crash into something, or ram the player
-  if (e.p.y < gH(e.p.x, e.p.z) + 4.f || boxAt(e.p, e.R * .7f)) { killEnemy(e, false); return; }
-  if (atk) { if (d < ally.R + e.R * .8f) { allyDamage(2.f); killEnemy(e, false); } }
-  else if (e.p.dist(shipPos) < plHitR() + e.R * .8f) { damagePlayer(1.f, true); knockV += (shipPos - e.p).norm() * 20.f; killEnemy(e, false); }
+  if (e.p.y < gH(e.p.x, e.p.z) + 4.f || boxAt(e.p, e.R * .7f)) { DBG_DO(gDbg.crash[0]++); killEnemy(e, false); return; }
+  if (atk) { if (d < ally.R + e.R * .8f) { DBG_DO(gDbg.ally[3] += 2.f); allyDamage(2.f); killEnemy(e, false); } }
+  else if (e.p.dist(shipPos) < plHitR() + e.R * .8f) { DBG_DO(gDbgSrc = 3; gDbg.rams[0]++); damagePlayer(1.f, true); knockV += (shipPos - e.p).norm() * 20.f; killEnemy(e, false); }
 }
 
-// ---------- drones: fast, small, they dive at you and blow up
+// ---------- drones: a swarm that circles its target; only a few at a time wind up (they flash and slow down) and then dive straight in.
+//   A diving drone turns slowly, so a hard turn or a roll dodges it; one that misses pulls out and rejoins the swarm.
+static int droneSlots() { return std::max(1, 1 + (stageN() >= 6) + (stageN() >= 14) + (SAVE.diff == 2) - (SAVE.diff == 0 && stageN() >= 6)); }   // how many drones may attack at once
 static void updateDrone(Enemy& e, float dt) {
-  e.t += dt; e.spin += dt * 40.f; e.flashT = std::max(0.f, e.flashT - dt);
+  e.t += dt; e.spin += dt * 40.f; e.flashT = std::max(0.f, e.flashT - dt); e.evCd -= dt;
   bool atk = e.tgtAlly && ally.on && ally.alive; V3 tP = atk ? ally.p + V3(0, ally.kind == 0 ? 8.f : 0.f, 0) : shipPos, tV = atk ? ally.v : vel;
-  V3 to = tP - e.p; float d = std::max(to.len(), .5f); V3 aimP = tP + tV * (std::min(1.2f, d / (e.sp + 20.f)) * .55f); V3 want = (aimP - e.p).norm();
-  V3 sdv = e.fwd.cross(V3(0, 1, 0)).norm(); float wv = std::sin(e.t * 2.6f + e.ph);
-  want = (want + sdv * (wv * .24f * std::min(1.f, d / 140.f)) + V3(0, std::cos(e.t * 1.9f + e.ph) * .1f, 0)).norm();
-  for (const Enemy& o : enemies) if (&o != &e && o.alive && o.type == EN_DRONE) { V3 dd = e.p - o.p; float l = dd.len(); if (l < 24.f && l > .1f) want = (want + dd * (1.f / l) * ((24.f - l) / 24.f) * .7f).norm(); }
-  float gd = clampf((45.f - std::min(terrClear(e.p, e.fwd, 25.f), terrClear(e.p, e.fwd, 60.f) + 10.f)) / 40.f, 0.f, 1.f); want = (want + V3(0, 1, 0) * (gd * 2.f)).norm();
-  if (boxAt(e.p + e.fwd * 30.f, 5.f)) want = (V3(0, 1.6f, 0) + sdv * (wv > 0 ? 1.f : -1.f) + want * .3f).norm();
-  steer(e, want, 2.5f, dt);
-  float tgt = d < 170.f ? 98.f : 80.f; e.sp += (tgt - e.sp) * std::min(1.f, dt * 1.6f); e.p += e.fwd * (e.sp * dt); e.v = e.fwd * e.sp;
+  V3 to = tP - e.p; float d = std::max(to.len(), .5f); V3 dir = to * (1.f / d), want = e.fwd; float tgt = 80.f, turn = 2.5f;
+  const float tSp = tV.len(), ek = earlyK();
+  if (e.state == 0) {   // swarm: circle the target at its own radius, a little above it; close in if it runs away
+    int busy = 0; for (const Enemy& o : enemies) if (o.alive && o.type == EN_DRONE && (o.state == 1 || o.state == 2) && o.tgtAlly == e.tgtAlly) busy++;
+    if (d > e.orbR * 1.9f) { V3 aimP = tP + tV * (std::min(1.5f, d / 110.f) * .6f); want = (aimP - e.p).norm(); tgt = std::max(92.f, tSp * 1.12f + 8.f); }
+    else {
+      V3 rad(e.p.x - tP.x, 0, e.p.z - tP.z); float rl = rad.len(); rad = rl > 1.f ? rad * (1.f / rl) : V3(1, 0, 0); V3 tan = V3(0, 1, 0).cross(rad) * e.flank;
+      float hy = tP.y + 22.f + 14.f * std::sin(e.t * .9f + e.ph) - e.p.y;
+      want = (tan + rad * clampf((e.orbR - rl) / e.orbR * 2.f, -1.2f, 1.2f) + V3(0, clampf(hy / 40.f, -.6f, .6f), 0) + tV * (.6f / std::max(60.f, tSp + 40.f))).norm();
+      tgt = clampf(tSp * 1.05f + 12.f, 78.f, 125.f);
+      if (busy < droneSlots() && e.evCd <= 0 && d < e.orbR * 1.6f && (atk || S.invuln <= 0)) { e.state = 1; e.atkT = (1.f - .4f * ek) / std::sqrt(dK()); }
+    }
+  } else if (e.state == 1) {   // wind-up: slow down, swing the nose onto the target, flash red (telegraph)
+    e.atkT -= dt; V3 aimP = tP + tV * (d / 125.f * .5f); want = (aimP - e.p).norm(); tgt = 50.f; turn = 3.2f;
+    if (Q() > 0) { float pu = std::fmod(e.t, .2f) < .1f ? 1.f : .45f; PEmit g; g.life = .12f; g.s0 = 7.f * pu + 2.5f; g.s1 = g.s0 * 1.1f; g.c0 = 0xff6a48; g.c1 = 0xff2a18; g.a = .95f * pu; pGlow.emit(e.p, 0, 0, 0, g); }   // pulsing red halo: easy to spot from afar
+    if (e.atkT <= 0) { e.state = 2; e.atkT = 3.2f; e.sp = std::max(e.sp, 70.f); e.brkDir = tP + tV * (d / 125.f); }   // commits to where you are heading now (brkDir holds that point)
+  } else if (e.state == 2) {   // dive: fast and committed to the point it picked - change course after the flash and it misses
+    e.atkT -= dt; V3 lk = e.brkDir - e.p; want = lk.norm(); tgt = 118.f + 12.f * ek + std::min(stageN() - 1, 20) * .6f; turn = 1.1f + .4f * ek;
+    if ((lk.dot(e.fwd) < 0.f && dir.dot(e.fwd) < .3f) || e.atkT <= 0) { e.state = 3; e.atkT = 1.1f; }   // went past: pull out
+  } else {   // pull out: climb away, then rejoin the swarm
+    e.atkT -= dt; want = (e.fwd + V3(0, .9f, 0)).norm(); tgt = 95.f; turn = 2.f;
+    if (e.atkT <= 0) { e.state = 0; e.evCd = (2.4f + frand() * 2.6f) * (e.tgtAlly ? 1.8f - .5f * ek : 1.f) / dK() / stagePace(); }
+  }
+  if (e.state != 2) {   // keep apart from the other drones
+    for (const Enemy& o : enemies) if (&o != &e && o.alive && o.type == EN_DRONE) { V3 dd = e.p - o.p; float l = dd.len(); if (l < 26.f && l > .1f) want = (want + dd * (1.f / l) * ((26.f - l) / 26.f) * .8f).norm(); } }
+  bool diveAlly = atk && e.state == 2 && d < 140.f;   // a drone diving at the base is meant to reach the ground
+  if (!diveAlly) { float gd = clampf((45.f - std::min(terrClear(e.p, e.fwd, 25.f), terrClear(e.p, e.fwd, 60.f) + 10.f)) / 40.f, 0.f, 1.f); want = (want + V3(0, 1, 0) * (gd * 2.f)).norm(); if (gd > .5f) turn = std::max(turn, 2.2f); }
+  if (boxAt(e.p + e.fwd * 30.f, 5.f)) { want = (V3(0, 1.6f, 0) + e.rgt * e.flank + want * .3f).norm(); turn = std::max(turn, 2.5f); }
+  if (!S.inf && (std::fabs(e.p.x) > 320 * WK || std::fabs(e.p.z) > 350 * WK)) want = (want + V3(-e.p.x, 0, -e.p.z).norm() * 1.4f).norm();
+  steer(e, want, turn, dt);
+  e.sp += (tgt - e.sp) * std::min(1.f, dt * (e.state == 2 ? 2.2f : 1.6f)); e.p += e.fwd * (e.sp * dt); e.v = e.fwd * e.sp;
   orient(e, dt, 2.4f, want.dot(e.rgt));
-  e.smk -= dt; if (e.smk <= 0 && Q() > 0) { e.smk = .07f; PEmit f; f.life = .35f; f.s0 = 1.1f; f.s1 = .2f; f.c0 = 0xff5030; f.c1 = 0x300804; f.a = .7f; f.drag = 2; pFire.emit(e.p - e.fwd * 2.f, -e.fwd.x * 6, -e.fwd.y * 6, -e.fwd.z * 6, f); }
-  if (atk) { if (d < ally.R + e.R + 1.f) { explode(e.p, 2.2f); allyDamage(1.5f); e.alive = false; return; } }
-  else if (e.p.dist(shipPos) < plHitR() + e.R + 1.f) { explode(e.p, 2.2f); damagePlayer(1.f, true); knockV += (shipPos - e.p).norm() * 16.f; e.alive = false; return; }
-  if (e.p.y < gH(e.p.x, e.p.z) + 2.f || boxAt(e.p, 2.f)) killEnemy(e, false);
+  e.smk -= dt; if (e.smk <= 0 && Q() > 0) { e.smk = e.state == 2 ? .035f : .07f; PEmit f; f.life = .35f; f.s0 = e.state == 2 ? 1.6f : 1.1f; f.s1 = .2f; f.c0 = 0xff5030; f.c1 = 0x300804; f.a = .7f; f.drag = 2; pFire.emit(e.p - e.fwd * 2.f, -e.fwd.x * 6, -e.fwd.y * 6, -e.fwd.z * 6, f); }
+  if (atk) { if (d < ally.R + e.R + 1.f) { explode(e.p, 2.2f); DBG_DO(gDbg.ally[0] += 1.5f); allyDamage(1.5f); e.alive = false; return; } }
+  else if (e.p.dist(shipPos) < plHitR() + e.R + 1.f) { explode(e.p, 2.2f); DBG_DO(gDbgSrc = 4; gDbg.rams[1]++); damagePlayer(1.f, true); knockV += (shipPos - e.p).norm() * 16.f; e.alive = false; return; }
+  if (e.p.y < gH(e.p.x, e.p.z) + 2.f || boxAt(e.p, 2.f)) { DBG_DO(gDbg.crash[1]++); killEnemy(e, false); }
 }
 
 // ---------- tank guns (the tanks are ordinary Targets: they now turn and shoot)
@@ -243,15 +282,20 @@ static void updateTankGuns(float dt) {
     if (!t->tank || !t->alive || !t->visible) continue;
     V3 c = t->center; float dx = shipPos.x - c.x, dz = shipPos.z - c.z, dh = std::sqrt(dx * dx + dz * dz); if (dh > 400.f) { t->aimInit = false; continue; }
     if (!t->aimInit) { t->aimA = t->rotY + t->turAng; t->aimInit = true; }
-    float want = std::atan2(dx, dz), diff = angDiff(want - t->aimA); t->aimA += clampf(diff, -1.5f * dt, 1.5f * dt); t->turAng = angDiff(t->aimA - t->rotY);
-    t->gunCd -= dt;
-    if (t->gunCd <= 0 && std::fabs(diff) < .1f && dh > 50.f && shipPos.y > gH(shipPos.x, shipPos.z) + 6.f) {
-      V3 mz = c + V3(std::sin(t->aimA) * 5.6f, 3.9f, std::cos(t->aimA) * 5.6f); V3 tp = shipPos + vel * (mz.dist(shipPos) / SHELL_SPD); V3 dv = (tp - mz).norm();
-      dv = (dv + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .05f).norm(); shots.push_back({mz, dv * SHELL_SPD, 3.8f, 2.4f, 2}); sShell();
-      addFlare(mz + dv * 2.f, 11.f, 0xffd8a0, .12f);
-      if (Q() > 0) {
-        PEmit s; s.life = 1.f; s.s0 = 2; s.s1 = 6; s.c0 = 0x5a544e; s.c1 = 0x1e1c1a; s.a = .5f; s.drag = 1.2f; pSmoke.emit(mz, 0, 2, 0, s); }
-      t->gunCd = (std::max(1.9f, 3.7f - S.level * .15f) + frand() * 1.4f) / dK() / stagePace();
+    float want = std::atan2(dx, dz), diff = angDiff(want - t->aimA); if (t->chg <= 0) t->aimA += clampf(diff, -1.5f * dt, 1.5f * dt); t->turAng = angDiff(t->aimA - t->rotY);
+    t->gunCd -= dt; V3 mz = c + V3(std::sin(t->aimA) * 5.6f, 3.9f, std::cos(t->aimA) * 5.6f);
+    if (t->chg <= 0 && t->gunCd <= 0 && std::fabs(diff) < .1f && dh > 50.f && shipPos.y > gH(shipPos.x, shipPos.z) + 6.f) {   // wind-up: the muzzle glows, then it fires at where you were heading
+      t->chg = (.85f - .3f * earlyK()) / std::sqrt(dK()); t->chgP = shipPos + vel * (t->chg + mz.dist(shipPos) / SHELL_SPD); }
+    if (t->chg > 0) {
+      t->chg -= dt; if (Q() > 0 && frand() < dt * 20.f) { PEmit g; g.life = .12f; g.s0 = 2.5f + 5.f * (1.f - clampf(t->chg / .8f, 0.f, 1.f)); g.s1 = g.s0 * 1.2f; g.c0 = 0xffd890; g.c1 = 0xff6a20; g.a = .85f; pGlow.emit(mz, 0, 0, 0, g); }
+      if (t->chg <= 0) {
+        V3 dv = (t->chgP - mz).norm();
+        dv = (dv + V3(frand() - .5f, frand() - .5f, frand() - .5f) * .05f).norm(); shots.push_back({mz, dv * SHELL_SPD, 3.8f, 2.4f, 2}); sShell();
+        addFlare(mz + dv * 2.f, 11.f, 0xffd8a0, .12f);
+        if (Q() > 0) {
+          PEmit s; s.life = 1.f; s.s0 = 2; s.s1 = 6; s.c0 = 0x5a544e; s.c1 = 0x1e1c1a; s.a = .5f; s.drag = 1.2f; pSmoke.emit(mz, 0, 2, 0, s); }
+        t->gunCd = (std::max(1.9f, 3.7f - S.level * .15f) + frand() * 1.4f) / dK() / stagePace();
+      }
     }
   }
 }
@@ -264,12 +308,20 @@ static void updateGun(float dt) {
   V3 from = shipPos + fwdV * 5.f; float best = 1e9f;
   auto consider = [&](V3 pos, V3 pv, float range) {   // wide cone, and the current target is kept until it leaves a wider one (no flicker between targets)
     V3 d = pos - from; float dist = d.len(); if (dist < 12.f || dist > range) return; float cs = d.dot(fwdV) / dist;
-    bool keep = prevLockOn && pos.dist(prevLock) < 40.f; if (cs < (keep ? .90f : .955f)) return;
+    { V3 dl = pos + (pv - vel * .3f) * (dist / PB_SPD) - from; float ll = dl.len(); if (ll > 1.f) cs = std::max(cs, dl.dot(fwdV) / ll); }   // pointing at the lead point counts as much as pointing at the target
+    bool keep = prevLockOn && pos.dist(prevLock) < 40.f; if (cs < (keep ? .90f : .945f)) return;
     float score = (1.f - cs) * 40.f + dist * .0012f - (keep ? 1.2f : 0.f); if (score < best) { best = score; lockOn = true; lockPos = pos; lockVel = pv; lockDist = dist; } };
   for (const Enemy& e : enemies) if (e.alive) consider(e.p, e.v, 450.f);
   for (const EMsl& m : emsls) if (m.life > 0) consider(m.p, m.d * m.speed, 380.f);
   if (bossActive()) consider(bossAimPoint(), V3(), 900.f);
   for (Target* t : targets) if (t->alive && t->tank && t->visible) { V3 tv = t->axisX ? V3(t->dir * t->sp, 0, 0) : V3(0, 0, t->dir * t->sp); consider(t->center + V3(0, 1.6f, 0), tv, 420.f); }
+  { static V3 lkPrevV, lkAcc; bool same = lockOn && prevLockOn && lockPos.dist(prevLock) < 40.f;   // lead: solve the intercept with the target's turn (acceleration) and the speed the rounds inherit from the plane
+    if (lockOn) {
+      if (same && dt > 1e-4f) { V3 a = (lockVel - lkPrevV) * (1.f / dt); float al = a.len(); if (al > 140.f) a = a * (140.f / al); lkAcc = lkAcc + (a - lkAcc) * std::min(1.f, dt * 6.f); } else lkAcc = V3();
+      lkPrevV = lockVel; V3 rv = lockVel - vel * .3f; float t = lockDist / PB_SPD; V3 pred = lockPos;
+      for (int it = 0; it < 3; it++) { pred = lockPos + rv * t + lkAcc * (.5f * t * t); t = (pred - from).len() / PB_SPD; }
+      lockVel = (pred - lockPos) * (PB_SPD / std::max(lockDist, 1.f));   // effective lead velocity: lockPos + lockVel * (dist / PB_SPD) is the aim point (gun, nose assist and HUD marker agree)
+    } else lkAcc = V3(); }
   prevLockOn = lockOn; prevLock = lockPos;
   if (btnGun && !gunHot) {
     gunCd -= dt; int guard = 0;
@@ -292,6 +344,9 @@ static void updateShots(float dt) {
   const float pr = plHitR();
   for (size_t i = shots.size(); i-- > 0;) {
     Shot& s = shots[i]; V3 p0 = s.p; s.p += s.v * dt; s.life -= dt; s.age += dt; bool dead = s.life <= 0;
+#ifdef BR_DBG
+    if (s.kind == 0) for (const Enemy& e : enemies) if (e.alive) { V3 ab = s.p - p0; float l2 = ab.len2(), tt = l2 > 1e-8f ? clampf((e.p - p0).dot(ab) / l2, 0.f, 1.f) : 0.f; s.md = std::min(s.md, (p0 + ab * tt - e.p).len()); }
+#endif
     if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { impactFx(s.p, s.kind); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
@@ -301,12 +356,15 @@ static void updateShots(float dt) {
       if (!dead && bossHitSeg(p0, s.p, s.r, s.kind == 0 ? upDmgK() : 1.f)) { if (s.kind == 0) stHits++; addFlare(s.p, 3.4f, 0xffefc0, .07f); dead = true; }
       if (!dead) for (Shot& o : shots) if (o.kind == 3 && o.life > 0 && segSphere(p0, s.p, o.p, o.r + 1.f)) { o.life = 0; addFlare(o.p, 6.f, o.col, .09f); sparkBurst(o.p, 0, 1, 0, 4); dead = true; break; }
     } else if (!dead && s.kind != 0 && ally.on && ally.alive && segSphere(p0, s.p, ally.p, ally.R + s.r)) {
-      addFlare(s.p, s.kind == 2 ? 9.f : 4.4f, s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); allyDamage(s.kind == 2 ? 1.f : .25f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 4); dead = true;
+      addFlare(s.p, s.kind == 2 ? 9.f : 4.4f, s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); DBG_DO(gDbg.ally[s.kind == 2 ? 2 : 1] += s.kind == 2 ? 1.f : .12f); allyDamage(s.kind == 2 ? 1.f : .12f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 4); dead = true;
     } else if (!dead && s.kind != 0) {
-      if (segSphere(p0, s.p, shipPos, pr + s.r)) { float dm = s.dmg > 0 ? s.dmg : (s.kind == 2 ? 1.f : .2f); addFlare(s.p, s.kind == 3 ? 7.f : s.kind == 2 ? 9.f : 4.4f, s.kind == 3 ? s.col : s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); damagePlayer(dm, dm >= .9f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 6); dead = true; }
+      if (segSphere(p0, s.p, shipPos, pr + s.r)) { float dm = s.dmg > 0 ? s.dmg : (s.kind == 2 ? 1.f : .2f); addFlare(s.p, s.kind == 3 ? 7.f : s.kind == 2 ? 9.f : 4.4f, s.kind == 3 ? s.col : s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); DBG_DO(gDbgSrc = s.kind == 2 ? 1 : s.kind == 3 ? 2 : 0); damagePlayer(dm, dm >= .9f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 6); dead = true; }
       else if (s.kind == 2 && Q() > 0) { if (frand() < .9f * Q()) { PEmit sm; sm.life = .9f; sm.s0 = 1.6f; sm.s1 = 5.f; sm.c0 = 0x6a645e; sm.c1 = 0x24221f; sm.a = .55f; sm.drag = 1.4f; pSmoke.emit(s.p - s.v.norm() * 2.f, (frand() - .5f) * 2, .8f, (frand() - .5f) * 2, sm); }
         PEmit fp; fp.life = .22f; fp.s0 = 2.2f; fp.s1 = .5f; fp.c0 = 0xffc060; fp.c1 = 0xff4a10; fp.a = .9f; fp.drag = 3; pFire.emit(s.p - s.v.norm() * 1.4f, 0, 0, 0, fp); }
     }
+#ifdef BR_DBG
+    if (dead && s.kind == 0) { float m = s.md; gDbg.miss[m < 7 ? 0 : m < 10 ? 1 : m < 15 ? 2 : m < 25 ? 3 : m < 50 ? 4 : 5]++; if (m >= 25) gDbg.why[s.life <= 0 ? 0 : s.p.y < gH(s.p.x, s.p.z) + 1.f ? 1 : 2]++; }
+#endif
     if (dead) shots.erase(shots.begin() + i);
     if (S.state != 1) return;
   }
@@ -317,17 +375,18 @@ static void updateEMsls(float dt) {
     EMsl& m = emsls[i]; bool boom = m.life <= 0, hit = false;
     if (!boom) {
       m.life -= dt; V3 to = shipPos - m.p; float d = std::max(to.len(), .1f); V3 want = to * (1.f / d);
-      float ang = std::acos(clampf(m.d.dot(want), -1.f, 1.f)), step = std::min(ang, 1.55f * dt);
-      if (ang > 1e-4f) { V3 ax = m.d.cross(want); float al = ax.len(); if (al > 1e-5f) m.d = rotAxis(m.d, ax * (1.f / al), step).norm(); }
+      float ang = std::acos(clampf(m.d.dot(want), -1.f, 1.f)), step = std::min(ang, (1.05f + .2f * earlyK()) * dt);
+      if (!m.lost && ang > 1.05f && d < 260.f) { m.lost = true; m.life = std::min(m.life, 2.f); }   // a hard break turn beats the seeker: it loses you and flies on
+      if (!m.lost && ang > 1e-4f) { V3 ax = m.d.cross(want); float al = ax.len(); if (al > 1e-5f) m.d = rotAxis(m.d, ax * (1.f / al), step).norm(); }
       m.speed += (112.f - m.speed) * std::min(1.f, dt * 1.2f);
       V3 p0 = m.p; m.p += m.d * (m.speed * dt);
       if (segSphere(p0, m.p, shipPos, pr + 2.f)) { boom = true; hit = true; } else if (m.p.y < gH(m.p.x, m.p.z) + 1.f || boxAt(m.p, .8f) || m.life <= 0) boom = true;
-      if (d < 700.f) mslWarn = true;
+      if (d < 700.f && !m.lost) mslWarn = true;
       if (Q() > 0) { PEmit f; f.life = .28f; f.s0 = 1.5f; f.s1 = .2f; f.c0 = 0xffd0a0; f.c1 = 0xff3a10; f.a = .95f; f.drag = 2; pFire.emit(m.p - m.d * 2.6f, -m.d.x * 8, -m.d.y * 8, -m.d.z * 8, f);
         { PEmit g; g.life = .06f; g.s0 = 3.4f; g.s1 = 4.f; g.c0 = 0xffc090; g.c1 = 0xff3a10; g.a = .75f; pGlow.emit(m.p - m.d * 2.4f, 0, 0, 0, g); }
         if (frand() < .8f * Q()) { PEmit s; s.life = 1.1f; s.s0 = 1.1f; s.s1 = 4.f; s.c0 = 0x8a8480; s.c1 = 0x2a2826; s.a = .4f; s.drag = 1.2f; pSmoke.emit(m.p - m.d * 2.6f, -m.d.x * 3, .6f, -m.d.z * 3, s); } }
     }
-    if (boom) { V3 mp = m.p; emsls.erase(emsls.begin() + i); explode(mp, hit ? 2.4f : 1.5f); if (hit) { damagePlayer(1.f, true); knockV += (shipPos - mp).norm() * 14.f; } if (S.state != 1) return; }
+    if (boom) { V3 mp = m.p; emsls.erase(emsls.begin() + i); explode(mp, hit ? 2.4f : 1.5f); if (hit) { DBG_DO(gDbgSrc = 5); damagePlayer(1.f, true); knockV += (shipPos - mp).norm() * 14.f; } if (S.state != 1) return; }
   }
 }
 
@@ -399,9 +458,10 @@ static void drawEnemies() {
         Mat k; k.unlit = true; k.tint = hot; k.alpha = .85f; k.blendAdd = true; k.depthWrite = false; setMat(k); drawMesh(flameMesh, mul(m, mul(mTrans(en.x, cy + .15f * len, en.z), mScale(s * .5f, len * .72f, s * .5f))));
       }
     } else {
-      M4 m = mul(B, mScale(1.15f, 1.15f, 1.15f));
-      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enDroneBody, m);
-      Mat g; g.vc = true; g.emis = V3(1, .25f, .15f) * (.7f + e.flashT * 3.f); setMat(g); drawMesh(enDroneGlow, m);
+      M4 m = mul(B, mScale(1.15f, 1.15f, 1.15f)); bool blinkOn = e.state == 1 && std::fmod(e.t, .2f) < .1f;   // winding up: the whole drone blinks red
+      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f) + (blinkOn ? V3(.95f, .16f, .1f) : V3()); setMat(a); drawMesh(enDroneBody, m);
+      float warnK = e.state == 1 ? (blinkOn ? 3.5f : .6f) : e.state == 2 ? 1.8f : .7f;   // winding up: fast red blinking, diving: bright
+      Mat g; g.vc = true; g.emis = V3(1, .25f, .15f) * (warnK + e.flashT * 3.f); setMat(g); drawMesh(enDroneGlow, m);
       Mat rt; rt.vc = true; setMat(rt);
       for (int k = 0; k < 4; k++) { float sx = (k & 1) ? 1.f : -1.f, sz = (k & 2) ? 1.f : -1.f; drawMesh(enRotor, mul(m, mul(mTrans(sx * 2.4f, .68f, sz * 2.4f), mRotY(e.spin * ((k == 0 || k == 3) ? 1.f : -1.f) + k)))); }
     }

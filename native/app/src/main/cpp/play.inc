@@ -488,7 +488,7 @@ static void updatePlay(float dt) {
     float T = wantB ? Tb * std::max(thr, .7f) : 28.f * thr; S.thrustNow = T;
     if (warping) vel = fwdV * 230.f;
     else {   // energy flight: thrust - drag - climb/dive; the velocity follows the nose with a short lag, so hard turns bleed speed
-      float sp = S.speed, gl = sp * gTurnW; sp += (T - c * sp * sp - 11.f * fwdV.y - .0006f * gl * gl) * dt; sp = std::max(sp, 0.f);   // last term: induced drag, hard pulls bleed speed
+      float sp = S.speed, gl = sp * gTurnW; sp += (T - c * sp * sp - 15.f * fwdV.y - .0006f * gl * gl) * dt; sp = std::max(sp, 0.f);   // last term: induced drag, hard pulls bleed speed
       float kv = 1 - std::exp(-dt * 5.5f); V3 vd = vel.len2() > 1 ? vel.norm() : fwdV; vd = (vd * (1 - kv) + fwdV * kv).norm(); vel = vd * sp;
     }
     S.speed = vel.len();
@@ -587,7 +587,11 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
   const bool pilot = SAVE.set.ctrl == 4 && S.state == 1; static V3 cF(0, 0, -1), cU(0, 1, 0);   // pilot flight: the camera follows the plane's attitude, its up-vector lags a little so rolls and loops read well
-  if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm(); cU = cU * (1 - kU) + upV * kU; cU = (cU - cF * cU.dot(cF)).norm(); }
+  if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm();
+    V3 uT = upV; { V3 yP = V3(0, 1, 0) - cF * cF.y; float yl = yP.len();   // readable turns: in a normal bank the camera rolls only part of the way (about half at 45 deg), so the horizon stays easy to read;
+      float w = .45f * clampf(upV.y / .7f, 0.f, 1.f) * clampf((.95f - std::fabs(cF.y)) / .25f, 0.f, 1.f);   // past ~75 deg of bank, inverted, in loops and steep climbs it follows the plane fully
+      if (yl > .05f && w > 0) uT = (upV * (1 - w) + yP * (w / yl)).norm(); }
+    cU = cU * (1 - kU) + uT * kU; cU = (cU - cF * cU.dot(cF)).norm(); }
   camUp = V3(0, 1, 0);
   V3 camDir = fwdV; if (vel.len2() > 4 && !pilot) camDir = (fwdV * (1 - CT.cb) + vel.norm() * CT.cb).norm();
   V3 lf = fwdV; if (pilot) { camDir = cF; lf = cF; if (cm <= 1) camUp = cU; }
