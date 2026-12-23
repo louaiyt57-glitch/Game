@@ -50,17 +50,16 @@ static std::vector<std::string> wrapText(const std::string& s, float maxW, float
 }
 
 // ---------- layout rects
-static Rect rLaunch() { return {5 * U, 62 * U, 44 * U, 13 * U}; }
-static Rect rHangar() { return {5 * U, 78 * U, 21 * U, 10 * U}; }
-static Rect rSettingsB() { return {28 * U, 78 * U, 21 * U, 10 * U}; }
-static Rect rSel(int i) { return {58 * U, 13.5f * U + i * 21.5f * U, std::min(80.f * U, SW - 63.f * U), 16.5f * U}; }   // the four selectors on the right: MAP, MODE, DIFFICULTY, STAGE
+static Rect rLaunch() { return {5 * U, 45 * U, 44 * U, 15 * U}; }
+static Rect rChaptersB() { return {5 * U, 63 * U, 44 * U, 10.5f * U}; }
+static Rect rSel(int i) { return {58 * U, 13.5f * U + i * 21.5f * U, std::min(80.f * U, SW - 63.f * U), 16.5f * U}; }   // the selectors on the right: MODE, then CHAPTER + STAGE (campaign) or MAP (free flight), then DIFFICULTY
 static Rect rBoost() { return {SW - (22.f + 7.f) * U, (58.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }
 static Rect rDodge() { return {SW - (35.f + 7.f) * U, (70.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }
 static Rect rFire() { return {SW - (38.f + 7.5f) * U, (90.f - 7.5f) * U, 2 * 7.5f * U, 2 * 7.5f * U}; }
 static Rect rSpecial() { return {SW - (50.f + 6.5f) * U, (64.f - 6.5f) * U, 2 * 6.5f * U, 2 * 6.5f * U}; }
 static Rect rGun() { return {SW - (16.f + 11.f) * U, (84.f - 11.f) * U, 2 * 11.f * U, 2 * 11.f * U}; }   // hold: auto-aimed cannon
 static Rect rZap() { return {SW - (52.f + 7.f) * U, (82.f - 7.f) * U, 2 * 7.f * U, 2 * 7.f * U}; }   // hold to charge the electric cannon, release to fire
-static Rect rHangar2() { return {5 * U, 78 * U, 14 * U, 10 * U}; } static Rect rUpgB() { return {20.f * U, 78 * U, 14 * U, 10 * U}; } static Rect rSettingsB2() { return {35 * U, 78 * U, 14 * U, 10 * U}; }
+static Rect rHangar2() { return {5 * U, 76 * U, 14 * U, 11 * U}; } static Rect rUpgB() { return {20.f * U, 76 * U, 14 * U, 11 * U}; } static Rect rSettingsB2() { return {35 * U, 76 * U, 14 * U, 11 * U}; }
 static Rect rUpRow(int i) { return {6 * U, 15 * U + i * 13.f * U, SW - 12 * U, 11 * U}; }
 static bool upgOpen = false;
 static Rect rLever() { return {SW - 7.5f * U, 22 * U, 5 * U, 42 * U}; }
@@ -99,15 +98,27 @@ static const int NROWS = 13;
 static void setMap(int i) {
   SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
-static void setStage(int d) {   // pick any stage that starts right after a boss you have already beaten
-  if (SAVE.mode != MD_CAMPAIGN) return; int n = (SAVE.cp - 1) / 5 + 1, i = ((SAVE.stage - 1) / 5 + d + n * 4) % n; SAVE.stage = i * 5 + 1; saveGame(); }
+// campaign choice on the main menu: chapters.inc keeps the rules and the save, the menu only remembers which open stage LAUNCH starts
+static int uiSel = 0;   // 0 = continue: the highest open stage
+static int campTop() { int t = 1; for (int g = 1; g <= CAMP_STAGES; g++) if (campUnlocked(g)) t = g; return t; }
+static int chTop(int c) { int t = c * STAGES_PER_CH + 1; for (int k = 1; k <= STAGES_PER_CH; k++) if (campUnlocked(c * STAGES_PER_CH + k)) t = c * STAGES_PER_CH + k; return t; }   // highest open stage of chapter c
+static int uiSelG() { if (uiSel < 1 || uiSel > CAMP_STAGES || !campUnlocked(uiSel)) uiSel = 0; return uiSel ? uiSel : campTop(); }
+static void uiPick(int g) { uiSel = g; campSetSelChapter(campCh(g)); }
+static void setChapter(int d) { if (SAVE.mode != MD_CAMPAIGN) return; int n = campChapterOpen() + 1, c = (campCh(uiSelG()) + d + n * 4) % n; uiPick(chTop(c)); }
+static void setStage(int d) {   // step through the open stages of the chosen chapter
+  if (SAVE.mode != MD_CAMPAIGN) return; int g = uiSelG(), c = campCh(g), k = campStageInCh(g) - 1;
+  for (int i = 0; i < STAGES_PER_CH; i++) { k = (k + d + STAGES_PER_CH) % STAGES_PER_CH; if (campUnlocked(c * STAGES_PER_CH + k + 1)) break; }
+  uiPick(c * STAGES_PER_CH + k + 1); }
+static void uiLaunchCamp(int g) {   // start campaign stage g; chapters.inc may show the chapter card first
+  if (SAVE.mode != MD_CAMPAIGN) { SAVE.mode = MD_CAMPAIGN; saveGame(); }
+  campStartStage(g); if (S.state == 0 && campScreen() == CS_NONE) startRun();
+}
 static void setMode(int) { SAVE.mode = SAVE.mode == MD_FREE ? MD_CAMPAIGN : MD_FREE; saveGame(); }   // only two modes: Campaign (varied missions) and Free flight
 static void setDiff(int d) { SAVE.diff = (d + 3) % 3; saveGame(); }
 static void openHangar() {
   ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 2000, 0); shipScale = .85f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
 }
 static void closeHangar() { applyLookNow(SAVE.rocket); shipVisible = false; shipScale = SHIP_S; shipBodyRoll = 0; S.state = 0; ensurePreview(); }
-static void openSettings() { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; btnGun = false; gunId = -1; initRows(); S.state = settingsFromPlay ? 1 : 4; if (!settingsFromPlay) S.pause = false; }
 static bool settingsOpen = false;
 static void toggleSettings(bool on) {
   if (on) { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; stick = Stick(); btnBoost = false; btnGun = false; gunId = -1; leverId = -1; initRows(); settingsOpen = true; if (!settingsFromPlay) S.state = 4; }
@@ -115,7 +126,7 @@ static void toggleSettings(bool on) {
 }
 
 // ---------- drawing
-static const char* hudLabel0(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
+static const char* hudLabel(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
   char b[48];
   switch (mode) {
     case MD_ENDLESS: big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(S.kills); lb = "KILLS"; return "";
@@ -128,11 +139,6 @@ static const char* hudLabel0(int mode, std::string& big, std::string& sl, std::s
     else { tl = std::to_string(S.ringI) + "/" + std::to_string(raceRings.size()); lb = "RINGS " + std::to_string(left) + " S"; } return ""; }
   int alive = 0, tot = 0; for (Target* t : targets) { if (t->deco) continue; tot++; if (t->alive) alive++; }
   big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(tot - alive) + "/" + std::to_string(tot); lb = "TARGETS"; return "";
-}
-static const char* hudLabel(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
-  const char* r = hudLabel0(mode, big, sl, tl, lb);
-  if (mode == MD_CAMPAIGN) sl = "SCORE   STAGE " + std::to_string(S.level) + (bossStage(S.level) ? " BOSS" : "");   // the stage number sits next to the score
-  return r;
 }
 static void drawCombatHud();
 static void drawMissionHud() {   // health of the thing you are protecting, top centre
@@ -166,12 +172,89 @@ static void roundBtn(Rect r, const char* lbl, float fill, uint32_t col, bool dow
   btnIcon(lbl, cx, cy - R * .1f, R * .42f, rgba(down ? col : 0xffffff, f >= .999f || down ? .95f : .6f));
   drawText(lbl, cx, cy + R * .48f, R * .2f, rgba(0xffffff, .75f), 1, false);
 }
+// ---------- campaign pieces shared by the menu, the campaign screens, the results and the HUD
+static void bigStar(float cx, float cy, float R, uint32_t col) {
+  for (int i = 0; i < 5; i++) { float a0 = -1.5708f + i * 1.2566f, a1 = a0 + .6283f, a2 = a0 + 1.2566f; V3 c(cx, cy, 0), p0(cx + std::cos(a0) * R, cy + std::sin(a0) * R, 0), p1(cx + std::cos(a1) * R * .45f, cy + std::sin(a1) * R * .45f, 0), p2(cx + std::cos(a2) * R, cy + std::sin(a2) * R, 0); fillQuad(c, p0, p1, p2, col); }
+}
+static const uint32_t C_STAR = 0xffd23a, C_STAROFF = 0x46506a;
+static float starsRow(float x, float cy, float r, int n, int align = 0, float a = 1.f) {   // three small stars, n of them lit; returns the width
+  float step = r * 2.35f, w = step * 2 + r * 2; if (align == 1) x -= w * .5f; else if (align == 2) x -= w;
+  for (int k = 0; k < 3; k++) bigStar(x + r + k * step, cy, r, rgba(k < n ? C_STAR : C_STAROFF, a * (k < n ? 1.f : .8f)));
+  return w;
+}
+static void lockIcon(float cx, float cy, float s, uint32_t c) {   // padlock, s = half width
+  arcRing(cx, cy - s * .15f, s * .42f, s * .66f, PI_, 2 * PI_, c); fillRect(cx - s * .66f, cy - s * .16f, s * .24f, s * .2f, c); fillRect(cx + s * .42f, cy - s * .16f, s * .24f, s * .2f, c);
+  rRect(cx - s, cy, 2 * s, s * 1.5f, s * .3f, c); rRect(cx - s * .13f, cy + s * .42f, s * .26f, s * .6f, s * .13f, rgba(0x0b1222, ((c >> 24) & 255) / 255.f * .8f));
+}
+static void playIcon(float cx, float cy, float s, uint32_t c) { fillQuad(V3(cx - s * .7f, cy - s, 0), V3(cx + s, cy, 0), V3(cx + s, cy, 0), V3(cx - s * .7f, cy + s, 0), c); }
+#ifdef BR_DBG
+static int (*gUiDbgStars)(int g) = nullptr; static float (*gUiDbgTime)(int g) = nullptr; static unsigned (*gUiDbgPortrait)(int id) = nullptr;   // shot_ui: fake progress and portraits
+static int uiStars(int g) { return gUiDbgStars ? gUiDbgStars(g) : campStars(g); }
+static float uiBest(int g) { return gUiDbgTime ? gUiDbgTime(g) : campBestTime(g); }
+static unsigned uiPortrait(int id) { return gUiDbgPortrait ? gUiDbgPortrait(id) : bossPortrait(id); }
+#else
+static int uiStars(int g) { return campStars(g); }
+static float uiBest(int g) { return campBestTime(g); }
+static unsigned uiPortrait(int id) { return bossPortrait(id); }
+#endif
+static const bool UI_PORTRAITS_ALL = false;   // chapters screen: real portraits for all 20 bosses (true) or only the chosen chapter's five (chlook keeps few portraits alive)
+static int chFirstStage(int c) { return c * STAGES_PER_CH + 1; }
+static int bossStageOf(int id) { return (id / BOSSES_PER_CH) * STAGES_PER_CH + (id % BOSSES_PER_CH) * STAGES_PER_BOSS + STAGES_PER_BOSS; }
+static bool bossBeaten(int id) { int g = bossStageOf(id); return uiStars(g) > 0 || uiBest(g) > 0; }
+static int chStars(int c) { int n = 0; for (int k = 0; k < STAGES_PER_CH; k++) n += uiStars(chFirstStage(c) + k); return n; }
+static int chCleared(int c) { int n = 0; for (int k = 0; k < STAGES_PER_CH; k++) { int g = chFirstStage(c) + k; if (uiStars(g) > 0 || uiBest(g) > 0) n++; } return n; }
+static bool chOpen(int c) { return c <= campChapterOpen(); }
+static std::string stageName(int g) { return "STAGE " + std::to_string(campStageInCh(g)); }
+static std::string stageLong(int g) { return "CHAPTER " + std::to_string(campCh(g) + 1) + " - STAGE " + std::to_string(campStageInCh(g)); }
+static const char* missionName(int g) {
+  if (campIsBoss(g)) return "Boss"; switch (campMission(g)) { case MS_DEFEND: return "Defend the base"; case MS_ESCORT: return "Escort the transport"; case MS_RACE: return "Ring run"; default: return "Strike"; } }
+static std::string mmss(float t) { int s = (int)std::lround(t); char b[16]; std::snprintf(b, 16, "%d:%02d", s / 60, s % 60); return b; }
+static std::string bossFull(int id) { std::string t = bossTitleOf(id); std::string o = bossNameOf(id); if (!t.empty()) o += " - " + t; return o; }
+// portrait textures from chlook.inc are drawn through a tiny shader of our own: colour * tint, optional grey, optional flat silhouette, clipped to a circle
+static GLuint uiPortProg = 0;
+static const char* UI_PFS = "precision mediump float;uniform sampler2D u_tex;uniform vec2 u_k;varying vec2 v_uv;varying vec4 v_col;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);float g=dot(t.rgb,vec3(.3,.59,.11));vec3 c=mix(t.rgb,vec3(g),u_k.x);c=mix(c*v_col.rgb,v_col.rgb,u_k.y);gl_FragColor=vec4(c,t.a*v_col.a);}\n";
+static void uiTexCircle(unsigned tex, float cx, float cy, float r, uint32_t tint, float grey, float sil) {
+  if (!tex || !progU) return;
+  if (!uiPortProg || glGetUniformLocation(uiPortProg, "u_k") < 0) {   // (re)build, also after a lost GL context
+    uiPortProg = makeProg(UVS, UI_PFS); glBindAttribLocation(uiPortProg, 0, "a_pos"); glBindAttribLocation(uiPortProg, 1, "a_uv"); glBindAttribLocation(uiPortProg, 2, "a_col"); glLinkProgram(uiPortProg); }
+  uiLayer();   // everything drawn so far goes first
+  static std::vector<UVert> q; q.clear(); const int N = 28; uint8_t cr = (tint >> 16) & 255, cg = (tint >> 8) & 255, cb = tint & 255, ca = (tint >> 24) & 255;
+  for (int i = 0; i < N; i++) { float a0 = i * 6.2832f / N, a1 = (i + 1) * 6.2832f / N, c0 = std::cos(a0), s0 = std::sin(a0), c1 = std::cos(a1), s1 = std::sin(a1);
+    q.push_back({cx, cy, .5f, .5f, cr, cg, cb, ca}); q.push_back({cx + c0 * r, cy + s0 * r, .5f + .5f * c0, .5f + .5f * s0, cr, cg, cb, ca}); q.push_back({cx + c1 * r, cy + s1 * r, .5f + .5f * c1, .5f + .5f * s1, cr, cg, cb, ca}); }
+  glUseProgram(uiPortProg); glUniform2f(glGetUniformLocation(uiPortProg, "u_scr"), (float)SW, (float)SH); glUniform1i(glGetUniformLocation(uiPortProg, "u_tex"), 0); glUniform2f(glGetUniformLocation(uiPortProg, "u_k"), grey, sil);
+  glActiveTexture(GL_TEXTURE0); glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+  glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
+  flushBatch(q, tex);
+}
+// one boss in a round frame. st: 0 lit (beaten or shown in full), 1 not beaten yet (dim, grey), 2 silhouette (chapter card), 3 locked chapter
+static void bossDisc(int id, float cx, float cy, float r, int st, float a = 1.f, bool portrait = true) {
+  uint32_t col = bossColOf(id), rim = st == 0 ? col : st == 3 ? 0x3a4258 : mixC(col, 0x46506a, .6f);
+  rRect(cx - r * 1.12f, cy - r * 1.12f, r * 2.24f, r * 2.24f, r * 1.12f, rgba(0x070b16, .55f * a));
+  arcRing(cx, cy, r * 1.0f, r * 1.12f, 0, 6.2832f, rgba(rim, (st == 0 ? .95f : .6f) * a));
+  if (st == 3) { rRect(cx - r, cy - r, 2 * r, 2 * r, r, rgba(0x1a2236, .9f * a)); lockIcon(cx, cy - r * .1f, r * .36f, rgba(0x8a94aa, .85f * a)); return; }
+  unsigned tex = portrait ? uiPortrait(id) : 0;
+  if (tex) {
+    rRect(cx - r, cy - r, 2 * r, 2 * r, r, rgba(st == 2 ? mixC(col, 0x2a3450, .72f) : mixC(col, 0x0b1222, .78f), .95f * a));   // silhouettes need a lighter ground to read
+    if (st == 2) uiTexCircle(tex, cx, cy, r, rgba(0x05070e, .92f * a), 0, 1); else uiTexCircle(tex, cx, cy, r, rgba(st == 0 ? 0xffffff : 0x9098aa, a), st == 0 ? 0.f : .85f, 0);
+    return;
+  }
+  // no portrait yet: a disc in the boss colour with the cartoon eye every boss has
+  uint32_t body = st == 0 ? col : st == 2 ? 0x10172a : mixC(col, 0x3a4258, .7f);
+  rRect(cx - r, cy - r, 2 * r, 2 * r, r, rgba(body, (st == 2 ? .95f : .9f) * a));
+  rRect(cx - r * .82f, cy - r * .82f, r * 1.64f, r * .8f, r * .4f, rgba(0xffffff, (st == 0 ? .14f : .05f) * a));
+  if (st == 2) return;
+  float ew = r * .62f, eh = r * .5f, ey = cy + r * .05f; rRect(cx - ew * .5f, ey - eh * .5f, ew, eh, eh * .5f, rgba(st == 0 ? 0xffffff : 0xb8bfcc, .95f * a));
+  float pr = eh * .32f; rRect(cx - pr + ew * .06f, ey - pr, 2 * pr, 2 * pr, pr, rgba(0x0b1222, .95f * a));
+}
+static int uiBossId = -1, uiBossLv = 0; static float uiBossT = 0;   // last boss fight seen by the HUD: its time goes on the results panel
 static void drawHud() {
+  if (bs.on && S.mode == MD_CAMPAIGN) { uiBossId = bs.id; uiBossLv = S.level; if (!bs.dead) uiBossT = bs.t; }
   drawFunHud(); uiLayer();
-  const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel0(S.mode, big, sl, tl, lb);
+  const Rocket& R = cur(); std::string big, sl, tl, lb; hudLabel(S.mode, big, sl, tl, lb);
   // top-left card: score (big), its label with the stage chip, then the flight data row
   { const float x0 = 2.6f * U, y0 = 1.8f * U, pad = 1.7f * U, xs = x0 + pad; char ro[96];
-    std::string stg = S.mode == MD_CAMPAIGN ? "STAGE " + std::to_string(S.level) : std::string(); bool boss = S.mode == MD_CAMPAIGN && bossStage(S.level);
+    std::string stg = S.mode == MD_CAMPAIGN ? stageLong(S.level) : std::string(); bool boss = S.mode == MD_CAMPAIGN && bossStage(S.level);
     int alt = (int)std::lround(focusPos().y), spd = (int)std::lround(ms.on ? ms.speed : vel.len()), vs = (int)std::lround(vel.y); bool showVs = SAVE.set.ctrl == 4;
     char va[16], vb[16], vc[16]; std::snprintf(va, 16, "%d", alt); std::snprintf(vb, 16, "%d", spd); std::snprintf(vc, 16, "%+d", vs);
     const float pB = 4.6f * U, pL = 1.75f * U, pV = 2.45f * U, gap = .7f * U, gap2 = 2.f * U;
@@ -329,6 +412,15 @@ static float menuCloudLift(V3 p, V3 dir) {   // clouds within ~300 m ahead of th
   float h = -1e9f; for (const CloudBlob& b : cloudBlobs) { V3 d = b.c - p; d.y = 0; float t = clampf(d.dot(dir), 0.f, 320.f); V3 q = d - dir * t; if (q.x * q.x + q.z * q.z < (b.r + 60.f) * (b.r + 60.f)) h = std::max(h, b.c.y + b.r + 55.f); }
   return h;
 }
+static const char* const L_MODESUB[2] = {"4 chapters - 20 bosses", "No goal - no damage - just fly"};
+static void menuSel(Rect r, const char* lab, const char* name, const char* sub, bool arrows, uint32_t nameCol = 0xffffff) {   // one selector box on the right
+  drawText(lab, r.x + U, r.y - 3.8f * U, 1.9f * U, rgba(0xffa25a, 1), 0, true); chunkBox(r, 0x18223a, .82f, C_HUD, .5f);
+  float a = arrows ? 1.f : .25f; drawText("<", r.x + 3.5f * U, r.y + 6.2f * U, 3.6f * U, rgba(0xffa25a, a), 1, true); drawText(">", r.x + r.w - 3.5f * U, r.y + 6.2f * U, 3.6f * U, rgba(0xffa25a, a), 1, true);
+  float px = 3.2f * U, maxW = r.w - 15 * U; while (px > 2.f * U && textW(name, px) > maxW) px -= .2f * U;
+  drawText(name, r.x + r.w / 2, r.y + 3.6f * U + (3.2f * U - px) * .5f, px, rgba(nameCol, 1), 1, true);
+  std::string sb = noDot(sub); float ps = 1.7f * U; while (ps > 1.3f * U && textW(sb.c_str(), ps) > maxW + 4 * U) ps -= .1f * U;
+  drawText(sb.c_str(), r.x + r.w / 2, r.y + 10.4f * U, ps, rgba(0xf4ecff, 1), 1);
+}
 static void drawMenu() {
   { const uint32_t N = 0x0b1222; float w = 64.f * U;   // the world shows through; a smooth shade behind the left column, a light wash over everything
     radarTriC(0, 0, rgba(N, .5f), w, 0, rgba(N, 0), w, (float)SH, rgba(N, 0)); radarTriC(0, 0, rgba(N, .5f), w, (float)SH, rgba(N, 0), 0, (float)SH, rgba(N, .5f));
@@ -336,15 +428,28 @@ static void drawMenu() {
   float bob = std::sin(S.t * 2.2f) * .6f * U;
   inkText("BREAKER", 27 * U, 11 * U + bob, 8.f * U, 0xffffff); inkText("RUN", 27 * U, 21.5f * U - bob, 8.f * U, 0xff8a4a);
   inkText("SKY ACES", 27 * U, 5.5f * U, 2.f * U, 0xb8c4dc);
-  chunkBox({5 * U, 40 * U, 44 * U, 15 * U}, 0x18223a, .82f, C_AMBER, .9f);
-  inkText((std::to_string(SAVE.coins) + " COINS").c_str(), 27 * U, 42.f * U, 3.2f * U, 0xffffff); drawText((std::string("PLANE  ") + cur().name).c_str(), 27 * U, 48.6f * U, 2.2f * U, rgba(0xb8c4dc, 1), 1, false);
-  drawBtn(rLaunch(), "LAUNCH", C_ROCKET, false, 4.6f * U); drawBtn(rHangar2(), "HANGAR", 0x22304e, false, 2.f * U); drawBtn(rUpgB(), "UPGRADE", 0x22304e, false, 2.f * U); drawBtn(rSettingsB2(), "SETTINGS", 0x22304e, false, 2.f * U);
-  const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
-  bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "STAGE " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
-  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const char* nm[4] = {M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()};
-  for (int i = 0; i < 4; i++) { Rect r = rSel(i); drawText(lab[i], r.x + U, r.y - 3.8f * U, 1.9f * U, rgba(0xffa25a, 1), 0, true); chunkBox(r, 0x18223a, .82f, C_HUD, .5f);
-    inkText("<", r.x + 3.5f * U, r.y + 6.2f * U, 3.6f * U, 0xffa25a); inkText(">", r.x + r.w - 3.5f * U, r.y + 6.2f * U, 3.6f * U, 0xffa25a);
-    inkText(nm[i], r.x + r.w / 2, r.y + 3.6f * U, 3.2f * U, 0xffffff); drawText(noDot(sb[i]).c_str(), r.x + r.w / 2, r.y + 10.4f * U, 1.7f * U, rgba(0xf4ecff, 1), 1); }
+  chunkBox({5 * U, 32 * U, 44 * U, 10 * U}, 0x18223a, .82f, C_AMBER, .9f);
+  inkText((std::to_string(SAVE.coins) + " COINS").c_str(), 27 * U, 33.4f * U, 3.f * U, 0xffffff); drawText((std::string("PLANE  ") + cur().name).c_str(), 27 * U, 38.2f * U, 1.9f * U, rgba(0xb8c4dc, 1), 1, false);
+  bool camp = SAVE.mode == MD_CAMPAIGN; int g = uiSelG(), c = campCh(g);
+  { Rect r = rLaunch(); chunkBox(r, C_ROCKET, .95f, C_HUD, .9f); inkText("LAUNCH", r.x + r.w / 2, r.y + 2.6f * U, 4.6f * U, 0xffffff);
+    std::string sub = camp ? stageLong(g) + (campIsBoss(g) ? "  BOSS" : "") : std::string("FREE FLIGHT - ") + MAPS[SAVE.map].name;
+    drawText(sub.c_str(), r.x + r.w / 2, r.y + 9.9f * U, 1.9f * U, rgba(0xfff2e6, .95f), 1, false); }
+  drawBtn(rChaptersB(), "CHAPTERS", 0x22304e, false, 2.6f * U);
+  drawBtn(rHangar2(), "HANGAR", 0x22304e, false, 2.f * U); drawBtn(rUpgB(), "UPGRADE", 0x22304e, false, 2.f * U); drawBtn(rSettingsB2(), "SETTINGS", 0x22304e, false, 2.f * U);
+  menuSel(rSel(0), "MODE", camp ? "Campaign" : "Free flight", L_MODESUB[camp ? 0 : 1], true);
+  if (camp) {
+    Rect r1 = rSel(1), r2 = rSel(2); int nOpen = campChapterOpen() + 1;
+    std::string cn = "CHAPTER " + std::to_string(c + 1); menuSel(r1, cn.c_str(), chName(c), chSub(c), nOpen > 1, mixC(chAccent(c), 0xffffff, .45f));
+    { char b[24]; std::snprintf(b, 24, "%d/45", chStars(c)); float x = r1.x + r1.w - U; drawText(b, x, r1.y - 3.8f * U, 1.9f * U, rgba(0xffffff, .9f), 2, true); bigStar(x - textW(b, 1.9f * U) - 1.6f * U, r1.y - 2.75f * U, 1.f * U, rgba(C_STAR, 1)); }
+    int open = 0; for (int k = 1; k <= STAGES_PER_CH; k++) if (campUnlocked(chFirstStage(c) + k - 1)) open++;
+    std::string sn = stageName(g) + (campIsBoss(g) ? "  BOSS" : ""), ss = campIsBoss(g) ? bossFull(campBoss(g)) : std::string(missionName(g)) + " - next boss " + bossNameOf(campBoss(g));
+    menuSel(r2, "STAGE", sn.c_str(), ss.c_str(), open > 1, campIsBoss(g) ? mixC(bossColOf(campBoss(g)), 0xffffff, .35f) : 0xffffff);
+    starsRow(r2.x + r2.w - U, r2.y - 2.75f * U, 1.f * U, uiStars(g), 2);
+    if (campIsBoss(g)) bossDisc(campBoss(g), r2.x + 10.f * U, r2.y + r2.h * .5f, 2.6f * U, bossBeaten(campBoss(g)) ? 0 : 1);
+    menuSel(rSel(3), "DIFFICULTY", L_DIFF[SAVE.diff], L_DIFFSUB[SAVE.diff], true);
+  } else {
+    const MapDef& M = MAPS[SAVE.map]; menuSel(rSel(1), "MAP", M.name, M.sub, true); menuSel(rSel(2), "DIFFICULTY", L_DIFF[SAVE.diff], L_DIFFSUB[SAVE.diff], true);
+  }
 }
 static void drawDead() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, .76f));
@@ -355,7 +460,7 @@ static void drawDead() {
   if (S.mode == MD_FREE) { std::snprintf(buf, 64, "DISTANCE %.2f KM", S.dist / 1000); line(buf); }
   else if (S.mode == MD_RACE) { float best = SAVE.raceBest[SAVE.map]; if (S.raceDone) std::snprintf(buf, 64, "TIME %.1f S", S.raceT); else std::snprintf(buf, 64, "TIME DNF"); line(buf);
     if (best > 0) std::snprintf(buf, 64, "BEST %.1f S", best); else std::snprintf(buf, 64, "BEST --"); line(buf); line(("RINGS " + std::to_string(S.ringI) + "/" + std::to_string(RACE_N)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
-  else { int k = S.mode == MD_CAMPAIGN ? 0 : S.mode == MD_ENDLESS ? 1 : 2; if (S.mode == MD_CAMPAIGN) line(("STAGE " + std::to_string(S.level)).c_str()); line(("SCORE " + padN(S.score, 6)).c_str()); line(("BEST " + padN(SAVE.best[k], 6)).c_str());
+  else { int k = S.mode == MD_CAMPAIGN ? 0 : S.mode == MD_ENDLESS ? 1 : 2; if (S.mode == MD_CAMPAIGN) line(stageLong(S.level).c_str()); line(("SCORE " + padN(S.score, 6)).c_str()); line(("BEST " + padN(SAVE.best[k], 6)).c_str());
     if (S.mode == MD_HOUSES) line(("HOUSES " + std::to_string(S.kills)).c_str()); else if (S.mode == MD_ENDLESS) line(("KILLS " + std::to_string(S.kills)).c_str()); line(("COINS +" + std::to_string(S.runCoins)).c_str()); }
   drawBtn(rRetry(), "RETRY", C_ROCKET, false, 4 * U); drawBtn(rToMenu(), "MENU", C_CONC);
 }
@@ -492,26 +597,209 @@ static void upgTap(float x, float y) {
 static Rect rResPanel() { return {SW * .5f - 40 * U, 10 * U, 80 * U, 80 * U}; }
 static Rect rResNext() { Rect p = rResPanel(); return {p.x + p.w - 38 * U, p.y + p.h - 15 * U, 34 * U, 11 * U}; }
 static Rect rResMenu() { Rect p = rResPanel(); return {p.x + 4 * U, p.y + p.h - 15 * U, 24 * U, 11 * U}; }
-static void bigStar(float cx, float cy, float R, uint32_t col) {
-  for (int i = 0; i < 5; i++) { float a0 = -1.5708f + i * 1.2566f, a1 = a0 + .6283f, a2 = a0 + 1.2566f; V3 c(cx, cy, 0), p0(cx + std::cos(a0) * R, cy + std::sin(a0) * R, 0), p1(cx + std::cos(a1) * R * .45f, cy + std::sin(a1) * R * .45f, 0), p2(cx + std::cos(a2) * R, cy + std::sin(a2) * R, 0); fillQuad(c, p0, p1, p2, col); }
-}
 static void drawResults() {
   fillRect(0, 0, (float)SW, (float)SH, rgba(0x060a14, .5f)); Rect p = rResPanel(); chunkBox(p, 0x141d33, .94f, C_HUD, .9f);
-  bool fin = S.level == 25; std::string t = fin ? "CAMPAIGN COMPLETE!" : "STAGE " + std::to_string(S.level) + " CLEAR";
-  inkText(t.c_str(), p.x + p.w * .5f, p.y + 4 * U, 4.f * U, fin ? 0xffd23a : 0xffffff);
-  for (int k = 0; k < 3; k++) { float cx = p.x + p.w * .5f + (k - 1) * 14 * U, cy = p.y + 19 * U - (k == 1 ? 1.5f * U : 0), R = (k == 1 ? 6.5f : 5.5f) * U;
-    bigStar(cx, cy, R * 1.18f, rgba(0x1c1630, 1)); bigStar(cx, cy, R, rgba(k < stStars ? 0xffd23a : 0x5a5478, 1)); }
-  int acc = stAccuracy(), lost = std::max(0, stHull0 - S.hull), tm = (int)stTime; char b[64];
-  float y = p.y + 31 * U; auto line = [&](const char* k, const char* v, bool ok) { drawText(k, p.x + 6 * U, y, 2.4f * U, rgba(0xd8d0ff, 1)); drawText(v, p.x + p.w - 6 * U, y, 2.4f * U, rgba(ok ? 0x9aff6a : 0xffffff, 1), 2); y += 5.f * U; };
-  std::snprintf(b, 64, "%d:%02d", tm / 60, tm % 60); line("TIME", b, true);
-  std::snprintf(b, 64, "%d%%", acc); line("ACCURACY  (30% FOR A STAR)", b, acc >= 30);
-  std::snprintf(b, 64, "%d", lost); line("HULL LOST  (1 OR LESS FOR A STAR)", b, lost <= 1);
-  std::snprintf(b, 64, "+%d", S.runCoins - stCoins0); line("COINS THIS STAGE", b, true);
-  std::snprintf(b, 64, "+%d", stBonus); line("STAR BONUS", b, true);
-  drawBtn(rResMenu(), "MENU", 0x22304e, false, 2.4f * U); drawBtn(rResNext(), fin ? "KEEP GOING" : "NEXT STAGE", C_ROCKET, false, 2.6f * U);
+  bool boss = campIsBoss(S.level); int bid = campBoss(S.level); uint32_t acc0 = chAccent(campCh(S.level));
+  drawText(stageLong(S.level).c_str(), p.x + p.w * .5f, p.y + 3.f * U, 2.f * U, rgba(mixC(acc0, 0xffffff, .3f), 1), 1, true);
+  inkText(boss ? "BOSS DOWN" : "STAGE CLEAR", p.x + p.w * .5f, p.y + 6.4f * U, 4.f * U, boss ? mixC(bossColOf(bid), 0xffffff, .4f) : 0xffffff);
+  for (int k = 0; k < 3; k++) { float cx = p.x + p.w * .5f + (k - 1) * 14 * U, cy = p.y + 19.5f * U - (k == 1 ? 1.5f * U : 0), R = (k == 1 ? 6.f : 5.f) * U;
+    bigStar(cx, cy, R * 1.18f, rgba(0x1c1630, 1)); bigStar(cx, cy, R, rgba(k < stStars ? C_STAR : 0x5a5478, 1)); }
+  int acc = stAccuracy(), lost = std::max(0, stHull0 - S.hull); char b[64];
+  float y = p.y + 29.5f * U, st = boss ? 4.6f * U : 5.f * U; auto line = [&](const char* k, const char* v, uint32_t vc) { drawText(k, p.x + 6 * U, y, 2.3f * U, rgba(0xd8d0ff, 1)); drawText(v, p.x + p.w - 6 * U, y, 2.3f * U, rgba(vc, 1), 2); y += st; };
+  if (boss && uiBossId == bid && uiBossLv == S.level && uiBossT > 0) { std::string k = std::string("FIGHT TIME - ") + bossNameOf(bid); line(k.c_str(), mmss(uiBossT).c_str(), mixC(bossColOf(bid), 0xffffff, .3f)); }
+  line("TIME", mmss(stTime).c_str(), 0x9aff6a);
+  std::snprintf(b, 64, "%d%%", acc); line("ACCURACY  (30% FOR A STAR)", b, acc >= 30 ? 0x9aff6a : 0xffffff);
+  std::snprintf(b, 64, "%d", lost); line("HULL LOST  (1 OR LESS FOR A STAR)", b, lost <= 1 ? 0x9aff6a : 0xffffff);
+  std::snprintf(b, 64, "+%d", S.runCoins - stCoins0); line("COINS THIS STAGE", b, 0x9aff6a);
+  std::snprintf(b, 64, "+%d", stBonus); line("STAR BONUS", b, 0x9aff6a);
+  bool last = campStageInCh(S.level) == STAGES_PER_CH;   // after a chapter's last boss the next screen is the chapter clear
+  drawBtn(rResMenu(), "MENU", 0x22304e, false, 2.4f * U); drawBtn(rResNext(), last ? "CONTINUE" : "NEXT STAGE", C_ROCKET, false, 2.6f * U);
+}
+// ---------- campaign screens (chapters.inc keeps the state and decides which screen shows; this file draws them and handles their taps)
+static int uiCsLast = CS_NONE, uiPrevState = 0, uiHoldId = -1, uiShakeCh = -1; static float uiCsT0 = 0, uiLastT = 0, uiCredY = 0, uiCredHold = -1e9f, uiShakeT0 = -10;
+static const char* const ENDING_LINES[4] = {"The storm is gone.", "OMEGA has fallen, and the four lands are quiet again.", "Over the hills, the dunes, the ash and the night ridges, the sky is open.", "Thank you, pilot. Fly wherever you like."};
+static void uiNext() { uiCsLast = -1; campNextFromCard(); }   // go on from a card; the next screen starts its own timers even if it is the same kind
+static void uiToMenu() { campOpen(CS_NONE); upgOpen = false; resultsOpen = false; S.pause = false; if (S.state != 0) { S.state = 0; shipVisible = false; previewLevel(); } }
+static void uiCreditsDone() { uiNext(); if (campScreen() == CS_NONE) uiToMenu(); }
+static void uiBack() {   // the on-screen BACK buttons do what Android back does
+  sUi(UI_BACK); if (campBack()) return; int cs = campScreen();
+  if (cs == CS_STAGES) campOpen(CS_CHAPTERS); else if (cs == CS_CREDITS) uiCreditsDone(); else campOpen(CS_NONE);
+}
+static void screenHead(const char* title, const char* kicker, uint32_t kc) {   // big title top-left, a small line above it
+  if (kicker) drawText(kicker, 5 * U, 3.f * U, 2.f * U, rgba(kc, 1), 0, true);
+  drawText(title, 5 * U, kicker ? 6.f * U : 4.f * U, 5.f * U, rgba(0xffffff, 1), 0, true);
+}
+static void backBtn(const char* l = "BACK") { Rect r = rBack(); chunkBox(r, 0x22304e, .92f, C_HUD, .9f); float s = 1.3f * U, x = r.x + 4.f * U, y = r.y + r.h * .5f;
+  fillQuad(V3(x - s, y, 0), V3(x + s * .6f, y - s * 1.1f, 0), V3(x + s * .6f, y + s * 1.1f, 0), V3(x - s, y, 0), rgba(0xffffff, .9f)); drawText(l, r.x + r.w * .5f + 2.f * U, r.y + (r.h - 2.4f * U) * .5f, 2.4f * U, rgba(0xffffff, 1), 1, true); }
+static void calmWash(float a = .78f) { fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, a)); }
+static float fitPx(const char* s, float px, float maxW, float minPx) { while (px > minPx && textW(s, px) > maxW) px -= .1f * U; return px; }
+static float shakeX(int c) { float t = S.t - uiShakeT0; return uiShakeCh == c && t < .35f ? std::sin(t * 45.f) * 1.2f * U * (1 - t / .35f) : 0.f; }
+// --- Chapters: four cards side by side (2 x 2 on narrow screens)
+static Rect rChCard(int c) { int n = SW >= 150.f * U ? 4 : 2, rows = (CH_N + n - 1) / n, col = c % n, row = c / n; float top = 15.5f * U, bot = SH - 5 * U, gap = 2.4f * U, w = (SW - 10 * U - (n - 1) * gap) / n, h = (bot - top - (rows - 1) * gap) / rows;
+  return {5 * U + col * (w + gap), top + row * (h + gap), w, h}; }
+static void drawChapterTile(int c) {
+  Rect r = rChCard(c); r.x += shakeX(c); bool open = chOpen(c), sel = c == campSelChapter(), tall = r.h > 55 * U; uint32_t ac = chAccent(c), acL = mixC(ac, 0xffffff, .35f);
+  if (sel && open) rRect(r.x - .6f * U, r.y - .6f * U, r.w + 1.2f * U, r.h + 1.2f * U, 2.6f * U, rgba(ac, .75f));
+  chunkBox(r, open ? 0x18223a : 0x121828, open ? .9f : .72f, C_HUD, .5f);
+  rRect(r.x + 2.4f * U, r.y + 1.3f * U, r.w - 4.8f * U, .55f * U, .27f * U, rgba(ac, open ? .9f : .3f));
+  float x = r.x + 2.6f * U, w = r.w - 5.2f * U, y = r.y + 3.4f * U, al = open ? 1.f : .5f;
+  drawText(("CHAPTER " + std::to_string(c + 1)).c_str(), x, y, 2.f * U, rgba(acL, al), 0, true); y += 3.6f * U;
+  float pn = fitPx(chName(c), 3.4f * U, w, 2.2f * U); drawText(chName(c), x, y, pn, rgba(0xffffff, al), 0, true); y += 5.2f * U;
+  int nl = 0; for (auto& l : wrapText(chSub(c), w, 1.75f * U)) { if (++nl > (tall ? 3 : 2)) break; drawText(l.c_str(), x, y, 1.75f * U, rgba(0xe4e8f2, al * .95f), 0, false); y += 2.6f * U; }
+  float py = tall ? r.y + 37.f * U : y + 4.5f * U, step = w / 5.f, pr = std::min(step * .41f, 4.6f * U);
+  if (!tall) { float by0 = r.y + r.h - 12.4f * U; pr = std::min(pr, (by0 - y) * .5f - 1.f * U); py = (y + by0) * .5f - .6f * U; }
+  bool real = UI_PORTRAITS_ALL || c == campSelChapter();
+  for (int k = 0; k < BOSSES_PER_CH; k++) { int id = c * BOSSES_PER_CH + k; bossDisc(id, x + step * (k + .5f), py, pr, !open ? 3 : bossBeaten(id) ? 0 : 1, 1.f, real); }
+  if (tall) { std::string maps; int last = -1; for (int k = 0; k < BOSSES_PER_CH; k++) { int m = campMap(chFirstStage(c) + k * STAGES_PER_BOSS); if (m == last || maps.find(MAPS[m].name) != std::string::npos) continue; if (!maps.empty()) maps += ", "; maps += MAPS[m].name; last = m; }
+    float my = r.y + r.h - 22.f * U; drawText("MAPS", x, my, 1.5f * U, rgba(0xffa25a, al), 0, false); my += 2.5f * U;
+    int k2 = 0; for (auto& l : wrapText(maps, w, 1.6f * U)) { if (++k2 > 2) break; drawText(l.c_str(), x, my, 1.6f * U, rgba(C_HUDDIM, al), 0, false); my += 2.4f * U; } }
+  // bottom: progress bar, stars, state pill
+  int done = chCleared(c), stars = chStars(c); float by = r.y + r.h - 12.4f * U;
+  rRect(x, by, w, .9f * U, .45f * U, rgba(0x000000, .35f)); if (done > 0) rRect(x, by, w * done / (float)STAGES_PER_CH, .9f * U, .45f * U, rgba(ac, open ? .95f : .4f));
+  char b[24]; std::snprintf(b, 24, "%d/%d", done, STAGES_PER_CH); drawText(b, x, by + 2.f * U, 1.7f * U, rgba(C_HUDDIM, al), 0, false); drawText("STAGES", x + textW(b, 1.7f * U) + .8f * U, by + 2.2f * U, 1.4f * U, rgba(C_HUDDIM, al * .8f), 0, false);
+  std::snprintf(b, 24, "%d/45", stars); drawText(b, x + w, by + 2.f * U, 1.7f * U, rgba(0xffffff, al), 2, false); bigStar(x + w - textW(b, 1.7f * U) - 1.5f * U, by + 3.f * U, .95f * U, rgba(C_STAR, al));
+  Rect pill{x, r.y + r.h - 6.6f * U, w, 4.6f * U};
+  if (open) { bool full = done >= STAGES_PER_CH; rRect(pill.x, pill.y, pill.w, pill.h, pill.h * .5f, rgba(full ? 0x2a6a52 : mixC(ac, 0x18223a, .25f), .92f));
+    drawText(full ? "COMPLETE" : done > 0 ? "CONTINUE" : "START", pill.x + pill.w * .5f, pill.y + 1.2f * U, 2.1f * U, rgba(0xffffff, 1), 1, true); }
+  else { rRect(pill.x, pill.y, pill.w, pill.h, pill.h * .5f, rgba(0x2a3248, .8f)); std::string t = "FINISH CHAPTER " + std::to_string(c); float pt = fitPx(t.c_str(), 1.7f * U, pill.w - 8 * U, 1.2f * U);
+    lockIcon(pill.x + 3.f * U, pill.y + pill.h * .42f, .9f * U, rgba(0x8a94aa, .9f)); drawText(t.c_str(), pill.x + pill.w * .5f + 1.5f * U, pill.y + (pill.h - pt) * .5f, pt, rgba(0xaab2c4, 1), 1, false); }
+}
+static void drawChapters() {
+  calmWash(.74f); screenHead("CHAPTERS", "CAMPAIGN", 0xffa25a); backBtn();
+  int tot = 0; for (int c = 0; c < CH_N; c++) tot += chStars(c); char b[24]; std::snprintf(b, 24, "%d/180", tot);
+  float x = rBack().x - 3 * U; drawText(b, x, 5.6f * U, 2.6f * U, rgba(0xffffff, 1), 2, true); bigStar(x - textW(b, 2.6f * U) - 2.f * U, 7.f * U, 1.4f * U, rgba(C_STAR, 1));
+  for (int c = 0; c < CH_N; c++) drawChapterTile(c);
+}
+// --- Stages of one chapter: five boss blocks side by side, each two stages and the boss
+static Rect rStChip(int k) { int blk = k / STAGES_PER_BOSS, i = k % STAGES_PER_BOSS; float top = 17.f * U, bot = 75.5f * U, gap = 2.2f * U, w = (SW - 10 * U - 4 * gap) / 5, hN = 12.5f * U, gv = 1.8f * U, hB = bot - top - 2 * hN - 2 * gv;
+  return {5 * U + blk * (w + gap), top + i * (hN + gv), w, i == 2 ? hB : hN}; }
+static Rect rStLaunch() { return {SW - 47 * U, 79.5f * U, 42 * U, 14.5f * U}; }
+static Rect rChPrev() { return {5 * U, 3.f * U, 9.f * U, 9.f * U}; }
+static Rect rChNext() { int c = campSelChapter(); float w = std::max(textW(chName(c), 4.2f * U), textW("CHAPTER 4", 2.f * U)); return {17 * U + w + 2.5f * U, 3.f * U, 9.f * U, 9.f * U}; }
+static int stepOpenCh(int c, int d) { int n = campChapterOpen() + 1; return (c + d + n * 4) % n; }
+static void arrowBtn(Rect r, int dir, bool on) { chunkBox(r, 0x22304e, on ? .9f : .4f, C_HUD, .8f); float cx = r.x + r.w * .5f, cy = r.y + r.h * .5f, s = 1.5f * U * dir;
+  fillQuad(V3(cx - s * .6f, cy - std::fabs(s), 0), V3(cx + s * .7f, cy, 0), V3(cx + s * .7f, cy, 0), V3(cx - s * .6f, cy + std::fabs(s), 0), rgba(0xffffff, on ? .95f : .35f)); }
+static void drawStages() {
+  calmWash(.76f); int c = campSelChapter(), g0 = chFirstStage(c), sel = uiSelG(); uint32_t ac = chAccent(c), acL = mixC(ac, 0xffffff, .35f); bool many = campChapterOpen() > 0;
+  arrowBtn(rChPrev(), -1, many); arrowBtn(rChNext(), 1, many);
+  drawText(("CHAPTER " + std::to_string(c + 1)).c_str(), 17 * U, 3.2f * U, 2.f * U, rgba(acL, 1), 0, true); drawText(chName(c), 17 * U, 6.4f * U, 4.2f * U, rgba(0xffffff, 1), 0, true);
+  backBtn(); { char b[24]; std::snprintf(b, 24, "%d/45", chStars(c)); float x = rBack().x - 3 * U; drawText(b, x, 5.6f * U, 2.6f * U, rgba(0xffffff, 1), 2, true); bigStar(x - textW(b, 2.6f * U) - 2.f * U, 7.f * U, 1.4f * U, rgba(C_STAR, 1)); }
+  for (int k = 0; k < STAGES_PER_CH; k++) {
+    int g = g0 + k; Rect r = rStChip(k); bool open = campUnlocked(g), on = g == sel && open, boss = campIsBoss(g); int st = uiStars(g), id = campBoss(g); uint32_t bc = bossColOf(id);
+    if (on) rRect(r.x - .55f * U, r.y - .55f * U, r.w + 1.1f * U, r.h + 1.1f * U, 2.4f * U, rgba(boss ? bc : ac, .85f));
+    chunkBox(r, on ? 0x26324e : open ? 0x18223a : 0x111726, open ? .92f : .7f, C_HUD, .5f, !on);
+    float al = open ? 1.f : .45f;
+    if (!boss) {
+      std::string nm = stageName(g); bool narrow = textW(nm.c_str(), 2.3f * U) + 12.5f * U > r.w;   // narrow chips: stars go to the lower right
+      drawText(nm.c_str(), r.x + 2.f * U, r.y + 2.3f * U, 2.3f * U, rgba(0xffffff, al), 0, true);
+      const char* mn = missionName(g); drawText(mn, r.x + 2.f * U, r.y + 7.f * U, fitPx(mn, 1.6f * U, r.w - (narrow ? 11.f : 4.f) * U, 1.1f * U), rgba(C_HUDDIM, al), 0, false);
+      float sy = narrow ? r.y + r.h - 2.6f * U : r.y + 3.6f * U;
+      if (open) starsRow(r.x + r.w - 1.8f * U, sy, .95f * U, st, 2); else lockIcon(r.x + r.w - 3.6f * U, sy - .4f * U, 1.f * U, rgba(0x8a94aa, .8f));
+    } else {
+      float pr = std::min(r.w * .24f, 6.2f * U), cy = r.y + 2.2f * U + pr; bossDisc(id, r.x + r.w * .5f, cy, pr, open ? (bossBeaten(id) ? 0 : 1) : 2, 1.f);
+      float ty = cy + pr + 2.f * U; const char* nm = bossNameOf(id); drawText(nm, r.x + r.w * .5f, ty, fitPx(nm, 2.5f * U, r.w - 3 * U, 1.6f * U), rgba(open ? mixC(bc, 0xffffff, .3f) : 0x8a94aa, 1), 1, true);
+      const char* tt = bossTitleOf(id); drawText(tt, r.x + r.w * .5f, ty + 3.6f * U, fitPx(tt, 1.45f * U, r.w - 3 * U, 1.1f * U), rgba(C_HUDDIM, al), 1, false);
+      std::string sl = stageName(g) + " - BOSS"; drawText(sl.c_str(), r.x + r.w * .5f, ty + 6.2f * U, 1.4f * U, rgba(0xffffff, al * .7f), 1, false);
+      if (open) starsRow(r.x + r.w * .5f, r.y + r.h - 3.f * U, 1.05f * U, st, 1); else lockIcon(r.x + r.w * .5f, r.y + r.h - 4.f * U, 1.1f * U, rgba(0x8a94aa, .8f));
+    }
+  }
+  // bottom: what LAUNCH will start, and LAUNCH
+  { Rect p{5 * U, 79.5f * U, SW - 57 * U, 14.5f * U}; chunkBox(p, 0x18223a, .9f, C_HUD, .5f); bool boss = campIsBoss(sel);
+    std::string a = stageLong(sel) + "  -  " + (boss ? bossFull(campBoss(sel)) : std::string(missionName(sel)));
+    drawText(a.c_str(), p.x + 2.6f * U, p.y + 2.6f * U, fitPx(a.c_str(), 2.4f * U, p.w - 5 * U, 1.6f * U), rgba(boss ? mixC(bossColOf(campBoss(sel)), 0xffffff, .35f) : 0xffffff, 1), 0, true);
+    float bt = uiBest(sel); std::string b = bt > 0 ? "BEST TIME " + mmss(bt) : std::string("NOT CLEARED YET"); drawText(b.c_str(), p.x + 2.6f * U, p.y + 8.4f * U, 1.8f * U, rgba(C_HUDDIM, 1), 0, false);
+    if (bt > 0 || uiStars(sel) > 0) starsRow(p.x + 2.6f * U + textW(b.c_str(), 1.8f * U) + 2.f * U, p.y + 9.4f * U, 1.f * U, uiStars(sel), 0); }
+  { Rect r = rStLaunch(); chunkBox(r, C_ROCKET, .95f, C_HUD, .9f); inkText("LAUNCH", r.x + r.w * .5f + 2.f * U, r.y + (r.h - 4.4f * U) * .5f, 4.4f * U, 0xffffff); playIcon(r.x + 6.f * U, r.y + r.h * .5f, 1.6f * U, rgba(0xffffff, .95f)); }
+}
+// --- chapter card, chapter clear, ending, credits: full-screen, over the painted backdrop from chlook.inc
+static void drawCard() {
+  float t = S.t - uiCsT0, a = clampf(t / .6f, 0, 1); int ch = curChapter(); uint32_t acL = mixC(chAccent(ch), 0xffffff, .3f);
+  drawChapterCard(ch, t, a);
+  drawText(("CHAPTER " + std::to_string(ch + 1)).c_str(), SW * .5f, 20.f * U, 3.f * U, rgba(acL, a), 1, true);
+  inkText(chName(ch), SW * .5f, 26.f * U, fitPx(chName(ch), 9.f * U, SW - 20 * U, 5 * U), 0xffffff);
+  drawText(chSub(ch), SW * .5f, 40.f * U, 2.6f * U, rgba(0xf0f2f8, a), 1, true);
+  float step = 15.f * U, x0 = SW * .5f - step * 2;
+  for (int k = 0; k < BOSSES_PER_CH; k++) { int id = ch * BOSSES_PER_CH + k; float ak = clampf((t - .5f - k * .12f) / .4f, 0, 1); bossDisc(id, x0 + k * step, 58.f * U, 5.4f * U, bossBeaten(id) ? 0 : 2, ak); }
+  float p = .55f + .35f * std::sin(t * 3.f); drawText("TAP TO FLY", SW * .5f, 79.f * U, 2.6f * U, rgba(0xffffff, a * p), 1, true);
+  float bw = 24 * U; rRect(SW * .5f - bw * .5f, 84.f * U, bw, .6f * U, .3f * U, rgba(0xffffff, .18f * a)); rRect(SW * .5f - bw * .5f, 84.f * U, bw * clampf(t / 4.f, 0, 1), .6f * U, .3f * U, rgba(acL, .8f * a));
+  if (t > 4.f && campScreen() == CS_CARD) uiNext();   // goes on by itself after 4 s
+}
+static Rect rClrMenu() { return {SW * .5f - 37 * U, 81 * U, 24 * U, 11 * U}; }
+static Rect rClrNext() { return {SW * .5f - 10 * U, 81 * U, 47 * U, 11 * U}; }
+static void drawClear() {
+  float t = S.t - uiCsT0, a = clampf(t / .5f, 0, 1); int ch = curChapter(); uint32_t acL = mixC(chAccent(ch), 0xffffff, .3f);
+  drawChapterCard(ch, t, a);
+  drawText(("CHAPTER " + std::to_string(ch + 1) + " COMPLETE").c_str(), SW * .5f, 7.f * U, 2.8f * U, rgba(acL, a), 1, true);
+  inkText(chName(ch), SW * .5f, 11.5f * U, fitPx(chName(ch), 6.5f * U, SW - 20 * U, 4 * U), 0xffffff);
+  float step = 19.f * U, x0 = SW * .5f - step * 2; float tot = 0; for (int k = 0; k < STAGES_PER_CH; k++) tot += uiBest(chFirstStage(ch) + k);
+  for (int k = 0; k < BOSSES_PER_CH; k++) { int id = ch * BOSSES_PER_CH + k; float ak = clampf((t - .3f - k * .15f) / .4f, 0, 1), x = x0 + k * step;
+    bossDisc(id, x, 32.f * U, 5.f * U, 0, ak); drawText(bossNameOf(id), x, 39.4f * U, 2.f * U, rgba(mixC(bossColOf(id), 0xffffff, .35f), ak), 1, true);
+    float bt = uiBest(bossStageOf(id)); if (bt > 0) drawText(mmss(bt).c_str(), x, 42.6f * U, 1.6f * U, rgba(C_HUDDIM, ak), 1, false); }
+  Rect p{SW * .5f - 32 * U, 50 * U, 64 * U, 24 * U}; chunkBox(p, 0x141d33, .9f * a, C_HUD, .9f);
+  float y = p.y + 3.f * U; char b[32]; auto row = [&](const char* k, const char* v, uint32_t vc) { drawText(k, p.x + 4 * U, y, 2.3f * U, rgba(0xd8d0ff, a)); drawText(v, p.x + p.w - 4 * U, y, 2.3f * U, rgba(vc, a), 2); y += 6.6f * U; };
+  std::snprintf(b, 32, "%d/45", chStars(ch)); row("STARS", b, C_STAR);
+  row("TOTAL TIME", tot > 0 ? mmss(tot).c_str() : "-", 0xffffff);
+  std::snprintf(b, 32, "+%d", 1000 * (ch + 1)); row("CHAPTER BONUS", b, 0x9aff6a);
+  drawBtn(rClrMenu(), "MENU", 0x22304e, false, 2.4f * U); drawBtn(rClrNext(), ch + 1 < CH_N ? "NEXT CHAPTER" : "FINISH", C_ROCKET, false, 2.6f * U);
+}
+static void drawEnding() {
+  float t = S.t - uiCsT0, a = clampf(t / 1.2f, 0, 1); drawChapterCard(CH_N, t, a);
+  for (int i = 0; i < 4; i++) { float ai = clampf((t - 1.f - i * 1.6f) / 1.f, 0, 1); bool first = i == 0;
+    drawText(ENDING_LINES[i], SW * .5f, (first ? 26.f : 36.f + (i - 1) * 7.5f) * U, first ? 5.f * U : 2.8f * U, rgba(0xffffff, ai), 1, true); }
+  if (t > 8.f) { float p = .5f + .3f * std::sin(t * 2.5f); drawText("TAP TO CONTINUE", SW * .5f, 82.f * U, 2.2f * U, rgba(0xffffff, p * clampf(t - 8.f, 0, 1)), 1, true); }
+}
+static float creditLineH(const char* l) { return !*l ? 2.6f * U : l[0] == '#' ? 6.2f * U : 3.9f * U; }
+static void drawCredits() {
+  float now = S.t, dt = clampf(now - uiLastT, 0, .1f); uiLastT = now; float t = now - uiCsT0;
+  drawChapterCard(CH_N, t, 1.f); fillRect(0, 0, (float)SW, (float)SH, rgba(0x0b1222, .25f));
+  bool thanks = false; float H = 0; int n = 0; for (; CREDITS_LINES[n]; n++) { H += creditLineH(CREDITS_LINES[n]); if (std::strstr(CREDITS_LINES[n], "THANK YOU")) thanks = true; }
+  float lastH = thanks ? 0 : 6.2f * U; H += lastH;
+  float stopY = SH * .44f, maxY = SH + 2 * U + H - (thanks ? creditLineH(CREDITS_LINES[n - 1]) : lastH) - stopY;   // the last line stops in the middle of the screen
+  bool rolling = uiCredY < maxY;
+  if (rolling) uiCredY = std::min(maxY, uiCredY + dt * (uiHoldId >= 0 ? 24.f : 5.f) * U);
+  else { uiCredY = maxY; if (uiCredHold < -1e8f) uiCredHold = now; if (now - uiCredHold > 3.5f && campScreen() == CS_CREDITS) { uiCreditsDone(); return; } }
+  float y0 = SH + 2 * U - uiCredY;
+  float y = y0;
+  for (int i = 0; i <= n; i++) { const char* l = i < n ? CREDITS_LINES[i] : (thanks ? nullptr : "#THANK YOU FOR PLAYING"); if (!l) break; float h = creditLineH(l);
+    if (y > -6 * U && y < SH + 2 * U) { float e = clampf(std::min(y / (12 * U), (SH - y) / (12 * U)), 0, 1);   // fade near the edges
+      if (l[0] == '#') drawText(l + 1, SW * .5f, y + 1.6f * U, 3.f * U, rgba(0xffc070, e), 1, true); else if (*l) drawText(l, SW * .5f, y, 2.2f * U, rgba(0xffffff, e * .95f), 1, true); }
+    y += h; }
+  backBtn("SKIP"); if (rolling) drawText("HOLD TO SPEED UP", 5.f * U, 5.4f * U, 1.7f * U, rgba(0xffffff, .5f), 0, false);
+}
+static void drawCampScreen(int cs) {
+  switch (cs) { case CS_CHAPTERS: drawChapters(); break; case CS_STAGES: drawStages(); break; case CS_CARD: drawCard(); break; case CS_CLEAR: drawClear(); break; case CS_ENDING: drawEnding(); break; case CS_CREDITS: drawCredits(); break; default: break; }
+}
+static void uiTrack() {   // screen changes: start timers, sounds once
+  int cs = campScreen();
+  if (cs != uiCsLast) { uiCsT0 = uiLastT = S.t;
+    if (cs == CS_CARD) sChapterCard(curChapter()); else if (cs == CS_CLEAR) sChapterClear();
+    else if (cs == CS_CREDITS) { uiCredY = 0; uiCredHold = -1e9f; uiHoldId = -1; }
+    else if (cs == CS_STAGES) { int c = campSelChapter(); if (campCh(uiSelG()) != c) uiPick(chTop(c)); }
+    uiCsLast = cs; }
+  if (S.state != uiPrevState) { if (S.state == 0 && (uiPrevState == 1 || uiPrevState == 2)) uiSel = 0; uiPrevState = S.state; }   // back from a run: LAUNCH continues
+}
+static void campTouch(int action, int id, float x, float y) {
+  int cs = campScreen();
+  if (cs == CS_CREDITS) { if (action == 0) { if (inRect(rBack(), x, y)) { sUi(UI_BACK); uiCreditsDone(); return; } if (uiHoldId < 0) uiHoldId = id; } else if (action != 1 && id == uiHoldId) uiHoldId = -1; return; }
+  if (action != 0) return;
+  float t = S.t - uiCsT0;
+  if (cs == CS_CHAPTERS) {
+    if (inRect(rBack(), x, y)) { uiBack(); return; }
+    for (int c = 0; c < CH_N; c++) if (inRect(rChCard(c), x, y)) { if (!chOpen(c)) { sUi(UI_LOCKED); uiShakeCh = c; uiShakeT0 = S.t; return; } sUi(UI_TAP); campSetSelChapter(c); if (campCh(uiSelG()) != c) uiPick(chTop(c)); campOpen(CS_STAGES); return; }
+  } else if (cs == CS_STAGES) {
+    if (inRect(rBack(), x, y)) { uiBack(); return; }
+    int c = campSelChapter(); bool many = campChapterOpen() > 0;
+    if (many && (inRect(rChPrev(), x, y) || inRect(rChNext(), x, y))) { sUi(UI_PAGE); int nc = stepOpenCh(c, inRect(rChPrev(), x, y) ? -1 : 1); campSetSelChapter(nc); uiPick(chTop(nc)); return; }
+    if (inRect(rStLaunch(), x, y)) { sUi(UI_TAP); uiLaunchCamp(uiSelG()); return; }
+    for (int k = 0; k < STAGES_PER_CH; k++) if (inRect(rStChip(k), x, y)) { int g = chFirstStage(c) + k; if (campUnlocked(g)) { sUi(UI_TAP); uiPick(g); } else sUi(UI_LOCKED); return; }
+  } else if (cs == CS_CARD) { if (t > .35f) { sUi(UI_TAP); uiNext(); } }
+  else if (cs == CS_CLEAR) { if (inRect(rClrMenu(), x, y)) { sUi(UI_TAP); uiToMenu(); } else if (inRect(rClrNext(), x, y)) { sUi(UI_TAP); uiNext(); } }
+  else if (cs == CS_ENDING) { if (t < 8.f) uiCsT0 = S.t - 8.f; else { sUi(UI_TAP); uiNext(); } }   // first tap shows every line, the next goes on
 }
 static void drawUI() {
-  if (S.state == 1 && !settingsOpen) { drawHud(); if (resultsOpen) { uiLayer(); drawResults(); } }
+  uiTrack(); int cs = campScreen();
+  if (cs != CS_NONE && !settingsOpen) drawCampScreen(cs);
+  else if (S.state == 1 && !settingsOpen) { drawHud(); if (resultsOpen) { uiLayer(); drawResults(); } }
   else if (S.state == 0 && !settingsOpen) { if (upgOpen) drawUpgrades(); else drawMenu(); }
   else if (S.state == 2 && !settingsOpen && S.deadT <= 0) drawDead();
   else if (S.state == 3) { if (wsOpen) drawWorkshop(); else drawHangar(); }
@@ -529,13 +817,18 @@ static void settingsTap(float x, float y) {
     if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.px) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
 }
 static void handleTouch(int action, int id, float x, float y) {
+  if (campScreen() != CS_NONE && !settingsOpen) { campTouch(action, id, x, y); return; }
   if (resultsOpen && S.state == 1 && !settingsOpen) { if (action == 0) { if (inRect(rResNext(), x, y)) resultsNext(); else if (inRect(rResMenu(), x, y)) { resultsOpen = false; S.pause = false; S.state = 0; shipVisible = false; previewLevel(); } } return; }
   if (settingsOpen) { if (action == 0) settingsTap(x, y); return; }
   if (S.state == 0) {
     if (action != 0) return;
     if (upgOpen) { upgTap(x, y); return; }
-    if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar2(), x, y)) openHangar(); else if (inRect(rUpgB(), x, y)) upgOpen = true; else if (inRect(rSettingsB2(), x, y)) toggleSettings(true);
-    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
+    bool camp = SAVE.mode == MD_CAMPAIGN;
+    if (inRect(rLaunch(), x, y)) { sUi(UI_TAP); if (camp) uiLaunchCamp(uiSelG()); else startRun(); }
+    else if (inRect(rChaptersB(), x, y)) { sUi(UI_TAP); campSetSelChapter(campCh(uiSelG())); campOpen(CS_CHAPTERS); }
+    else if (inRect(rHangar2(), x, y)) { sUi(UI_TAP); openHangar(); } else if (inRect(rUpgB(), x, y)) { sUi(UI_TAP); upgOpen = true; } else if (inRect(rSettingsB2(), x, y)) { sUi(UI_TAP); toggleSettings(true); }
+    else for (int i = 0; i < (camp ? 4 : 3); i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; sUi(UI_PAGE);
+      if (i == 0) setMode(d); else if (i == (camp ? 3 : 2)) setDiff(SAVE.diff + d); else if (!camp) setMap(SAVE.map + d); else if (i == 1) setChapter(d); else setStage(d); break; }
     return;
   }
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }
