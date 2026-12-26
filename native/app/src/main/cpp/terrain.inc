@@ -48,8 +48,9 @@ static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
 };
 static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
 static float terrTime = 0;   // seconds, copied from the game clock each frame (State is declared after this file)
+static bool terrIce = false;   // frozen lakes (Frostbite)
 static bool terrMapDirty = true;   // set when the map changes: terrainUpdate then rebuilds every level
-static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrMapDirty = true; }
+static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrIce = mi == 2; terrMapDirty = true; }
 
 static float terrainH(float x, float z) {
   const TP& P = gTP;
@@ -87,7 +88,8 @@ static V3 terrainN(float x, float z) {
 
 // ---------- colour
 static V3 tmixv(V3 a, V3 b, float t) { return a * (1 - t) + b * t; }
-static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t* o) {
+static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t* o) {   // rgb = soil, sand, snow ...; alpha = how much bare rock shows (the shader paints the rock itself, in full detail)
+  float rockW = 0;
   const TP& P = gTP; const TPal& C = gTPal;
   float nz = tnoise(x * .045f, z * .045f, P.seed + 5) - .5f, nz2 = tnoise(x * .17f, z * .17f, P.seed + 9) - .5f;
   float slope = 1.f - ny; V3 c;
@@ -97,14 +99,13 @@ static void terrainColor(float h, float ny, float cav, float x, float z, uint8_t
     c = rgbV(C.low);
     c = tmixv(c, rgbV(C.mid), tsm(P.snowH * .22f > 70.f ? 70.f : P.snowH * .22f, P.snowH * .6f > 150.f ? 150.f : P.snowH * .6f, hh) * (P.snowH > 5000 ? .75f : 1.f));
     c = tmixv(c, rgbV(C.shore), 1.f - tsm(P.wl + .5f, P.wl + 4.f + nz * 2.5f, h + nz * 3.f));   // beaches hug the water line instead of blotching low meadows
-    c = tmixv(c, rgbV(C.rock), tsm(.20f, .46f, slope + nz * .22f + nz2 * .1f));
-    { float rk = tsm(.3f, .6f, slope); c = c * (1.f + rk * .05f * std::sin(h * .23f + nz * 7.f)); }   // gentle colour layers on steep rock (the shader paints the strata)
+    rockW = tsm(.13f, .42f, slope + nz * .16f + nz2 * .1f);
     float sn = tsm(P.snowH, P.snowH + 28.f, hh + nz2 * 10.f) * (1.f - tsm(.32f, .6f, slope));
-    c = tmixv(c, rgbV(C.high), sn);
+    c = tmixv(c, rgbV(C.high), sn); rockW *= 1.f - .75f * sn;
   }
   c = c * (.93f + nz2 * .24f);
   float sh = clampf(1.f - cav * .05f, .72f, 1.18f); c = c * sh;
-  o[0] = (uint8_t)(clampf(c.x, 0.f, 1.f) * 255.f); o[1] = (uint8_t)(clampf(c.y, 0.f, 1.f) * 255.f); o[2] = (uint8_t)(clampf(c.z, 0.f, 1.f) * 255.f); o[3] = 255;
+  o[0] = (uint8_t)(clampf(c.x, 0.f, 1.f) * 255.f); o[1] = (uint8_t)(clampf(c.y, 0.f, 1.f) * 255.f); o[2] = (uint8_t)(clampf(c.z, 0.f, 1.f) * 255.f); o[3] = (uint8_t)(rockW * 255.f);
 }
 
 // ---------- clipmap: 6 nested 64x64 grids (8 .. 256 units per cell; the two outer ones are the far mountains out to ~8 km) that follow the camera on world-aligned snaps
@@ -246,7 +247,7 @@ static void bindLevel(const TLevel& T) {
 static void drawTerrain(V3 cam, int maxLevel = T_LV - 1) {
   if (!terrBuilt) return;
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
-  for (int L = maxLevel; L >= 0; L--) {
+  for (int L = 0; L <= maxLevel; L++) {   // near rings first: hills in front hide what is behind before it is shaded
     TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue;
     bindLevel(T); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); terrainDrawRanges(L, false);
     if (T.nIdx > tBlkRest[L]) { glDrawElements(GL_TRIANGLES, T.nIdx - tBlkRest[L], GL_UNSIGNED_SHORT, (void*)(size_t)(tBlkRest[L] * 2)); drawCalls++; }
@@ -259,7 +260,7 @@ static void drawWater(V3 cam) {
   if (!terrBuilt || !waterMesh.vbo) return;
   Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = true; w.depthWrite = false;
   if (gTPal.lava) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
-  setMat(w); glUniform1f(wU[U_MACRO], 2.f); glUniform3f(wU[U_VX], terrTime, gTP.wl, 0.f);
+  useW(WV_WATER); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tWav); glActiveTexture(GL_TEXTURE0);
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
   for (int L = T_LV - 1; L >= 0; L--) {
     TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW) continue;
@@ -267,5 +268,5 @@ static void drawWater(V3 cam) {
   }
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
   drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f));
-  glUniform1f(wU[U_MACRO], 0); glUniform3f(wU[U_VX], terrTime, -1e5f, 0.f);
+  useW(WV_OBJECT);
 }

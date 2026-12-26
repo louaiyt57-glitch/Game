@@ -46,6 +46,14 @@ static float fxRidge(int type, float H, float th, int layer, float* lit) {
   return 0;
 }
 
+// a 64x32 blurred copy of the sky with the ground colour below the horizon: what metal and water reflect
+static void envFromSky(const std::vector<uint8_t>& px, int W, int Hh, const MapDef& M) {
+  const int w = 64, h = 32, bx = W / w, by = Hh / h; std::vector<float> a(w * h * 3), b; V3 g = rgbV(M.hemiG) * .55f + rgbV(M.fog) * .2f;
+  for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int q = 0; q < 3; q++) { float s = 0; for (int j = 0; j < by; j++) for (int i = 0; i < bx; i++) s += px[(((size_t)(y * by + j)) * W + x * bx + i) * 4 + q]; float v = s / (bx * by * 255.f), gc = q == 0 ? g.x : q == 1 ? g.y : g.z; a[(y * w + x) * 3 + q] = lerpf(v, gc, fxSmooth(.5f, .56f, (y + .5f) / h)); }
+  for (int it = 0; it < 2; it++) { b = a; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int q = 0; q < 3; q++) { float s = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) s += b[(std::max(0, std::min(h - 1, y + j)) * w + (x + i + w) % w) * 3 + q]; a[(y * w + x) * 3 + q] = s / 9.f; } }
+  std::vector<uint8_t> o(w * h * 4, 255); for (int i = 0; i < w * h; i++) for (int q = 0; q < 3; q++) o[i * 4 + q] = (uint8_t)(255 * clampf(a[i * 3 + q] * .632f * 1.05f, 0, 1));
+  freeTex(tEnv); tEnv = makeTex(w, h, o.data(), true, false, true);
+}
 static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
   const int W = 1024, Hh = 512; std::vector<uint8_t> px((size_t)W * Hh * 4);
   float stc[5][3]; for (int i = 0; i < 5; i++) unpackRGB(satColor(M.sky[i], satK), stc[i]);
@@ -60,46 +68,38 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
       float c[3]; for (int q = 0; q < 3; q++) c[q] = lerpf(stc[k][q], stc[k + 1][q], kf);
       float hz = std::exp(-std::fabs(ey) * 6.5f) * F.haze; for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], fogc[q], clampf(hz, 0, 1));
       if (ey < 0) { float b = clampf(.6f - ey * 5.f, 0, 1); for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], fogc[q], b); }
-      float sdot = clampf(dir.dot(sd), -1, 1), ang = std::acos(sdot);
+      float sdot = clampf(dir.dot(sd), -1, 1);
       // stars
       float cov = 0;
-      if (ey > .015f && F.cloud > .01f) {
-        float px_ = dir.x / (ey + .2f) * 1.5f, pz = dir.z / (ey + .2f) * 1.5f; float d = fxFbm(px_ * 1.25f + 11.7f, pz * 1.25f + 3.1f, 5);
-        float t0 = .74f - F.cloud * .42f; cov = fxSmooth(t0, t0 + .035f, d) * fxSmooth(.012f, .16f, ey);   // cartoon clouds: crisp, cut-paper edges
-        if (cov > .002f) {
-          float d2 = fxFbm((px_ + sd.x * .22f) * 1.25f + 11.7f, (pz + sd.z * .22f) * 1.25f + 3.1f, 4);
-          float shade = clampf(1.f - (d2 - d) * 5.f, .2f, 1.2f); shade = .38f + .62f * fxSmooth(.5f, .62f, shade);  /* two flat tones: lit top, shaded belly */ float rim = std::pow(std::max(sdot, 0.f), 7.f) * .5f * (1 - fxSmooth(t0 + .05f, t0 + .3f, d));
-          float cc[3]; for (int q = 0; q < 3; q++) cc[q] = (lerpf(cd[q], cl[q], clampf(shade, 0, 1)) * F.cloudH + disc[q] * rim * .6f);
-          float fade = 1.f - fxSmooth(0.f, .22f, ey) * 0; float ah = fxSmooth(.0f, .3f, ey); float a = cov * (.7f + .3f * ah) * fade;
-          float ink = fxSmooth(t0 - .004f, t0 + .012f, d) * (1.f - fxSmooth(t0 + .02f, t0 + .045f, d)) * fxSmooth(.03f, .2f, ey) * .55f;   // pen outline around each cloud
-          for (int q = 0; q < 3; q++) { cc[q] = lerpf(fogc[q], cc[q], .45f + .55f * ah); c[q] = lerpf(c[q], cc[q], clampf(a, 0, 1)); c[q] = lerpf(c[q], cd[q] * .45f, ink); }
-        }
+      if (ey > .015f && F.cloud > .01f) {   // thin high clouds, combed out by the wind (the big cumulus heaps are real volume, see clouds.inc)
+        float px_ = dir.x / (ey + .16f), pz = dir.z / (ey + .16f), wa = fxFbm(px_ * .55f + 3.f, pz * .55f + 9.f, 3) - .5f;
+        float d = fxFbm(px_ * .55f + pz * .35f + wa * 1.6f + 11.7f, pz * 2.1f - px_ * .8f + wa * 2.4f + 3.1f, 5) * .6f + fxFbm(px_ * .8f + 31.f, pz * .8f + 7.f, 4) * .4f, t0 = .66f - F.cloud * .30f;
+        cov = std::pow(fxSmooth(t0, t0 + .34f, d), 1.3f) * fxSmooth(.03f, .30f, ey) * .62f;
+        if (cov > .002f) { float lit = .62f + .38f * fxSmooth(t0 + .3f, t0, d), rim = std::pow(std::max(sdot, 0.f), 5.f) * .45f; for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], std::min(1.2f, lerpf(cd[q], cl[q], lit) * F.cloudH + disc[q] * rim), cov); }
       }
       if (F.stars > 0 && ey > .02f) { float r = fxHash(x >> 1, y >> 1), th_ = 1.f - .0045f * F.stars; if (r > th_) { float b = (r - th_) / (.0045f * F.stars); b = (.3f + .7f * b) * fxSmooth(.02f, .3f, ey) * (1 - cov) * (.6f + .4f * fxHash(x >> 1, (y >> 1) + 999)); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
-      // sun / moon glow and disc
-      { float g = std::pow(std::max(sdot, 0.f), 7.f) * .2f + std::pow(std::max(sdot, 0.f), 60.f) * .55f; g *= (1.f - cov * .75f);
-        for (int q = 0; q < 3; q++) c[q] = std::min(1.5f, c[q] + sunc[q] * g * (M.sunI > 0 ? 1.f : 0.f));
-        float dsc = 1.f - fxSmooth(F.discR * .8f, F.discR, ang); dsc *= (1.f - cov * .9f);
-        for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], disc[q] * 1.25f, dsc); }
+      // (the sun disc and its glow are added by the sky shader, in HDR)
+      float land = 0;
       // far + near silhouette layers
       if (F.mount) for (int layer = 0; layer < 2; layer++) {
         float lit; float h = fxRidge(F.mount, F.mountH, th, layer, &lit);
-        float cov = fxSmooth(-.0035f, .0035f, h - ey);   // anti-aliased silhouette (a texel row is ~.006 rad)
+        float cov = fxSmooth(-.0035f, .0035f, h - ey); land = std::max(land, cov);   // anti-aliased silhouette (a texel row is ~.006 rad)
         if (cov > 0) {
-          float base = layer ? .0f : .5f; float m[3]; for (int q = 0; q < 3; q++) m[q] = lerpf(mc[q], fogc[q], layer ? .12f : .5f);
+          float base = layer ? .0f : .5f; float m[3]; for (int q = 0; q < 3; q++) m[q] = lerpf(mc[q], fogc[q], layer ? .42f : .68f);
           float edge = fxSmooth(0, h * .9f, ey);   // fades into the haze at the horizon
           float c0[3] = {c[0], c[1], c[2]};
           for (int q = 0; q < 3; q++) { float col = lerpf(fogc[q] * .92f, m[q], edge * (layer ? 1.f : .85f)); c[q] = col; }
-          { float ri = fxSmooth(h - .011f, h - .0035f, ey) * (layer ? .34f : .16f) * fxSmooth(.0f, .02f, h); for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], m[q] * .5f, ri); }   // soft pen line along the painted ridge
+          (void)edge;
           if (F.mount == 2 && F.win && layer && ey > .004f) { int N = 150; float f = u * N; int cc2 = (int)std::floor(f); float fr = f - cc2; float cx = std::floor(fr * 6.f), cy = std::floor(ey * 2400.f);
             if (fxHash((int)cx + cc2 * 13, (int)cy) > .62f && fr > .12f && fr < .88f && std::fmod(fr * 6.f, 1.f) > .25f && std::fmod(ey * 2400.f, 1.f) > .3f) { float wb = .55f + .45f * fxHash((int)cx + cc2, (int)cy + 5); c[0] = lerpf(c[0], 1.f, wb * .8f); c[1] = lerpf(c[1], .86f, wb * .7f); c[2] = lerpf(c[2], .55f, wb * .5f); } }
           if (F.mount == 4 && ey > h * .86f && h > F.mountH * .5f) { float g = fxSmooth(.86f, 1.f, ey / h); c[0] = lerpf(c[0], 1.f, g * .9f); c[1] = lerpf(c[1], .45f, g * .8f); c[2] = lerpf(c[2], .1f, g * .5f); }
           (void)base; for (int q = 0; q < 3; q++) c[q] = lerpf(c0[q], c[q], cov);
         }
       }
-      uint8_t* o = &px[((size_t)y * W + x) * 4]; for (int q = 0; q < 3; q++) o[q] = (uint8_t)(clampf(c[q], 0, 1) * 255 + .5f); o[3] = 255;
+      uint8_t* o = &px[((size_t)y * W + x) * 4]; for (int q = 0; q < 3; q++) o[q] = (uint8_t)(clampf(c[q], 0, 1) * 255 + .5f); o[3] = (uint8_t)(255 * clampf((1.f - land) * (1.f - cov * .8f), 0, 1));
     }
   }
+  envFromSky(px, W, Hh, M);
   GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, Hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);

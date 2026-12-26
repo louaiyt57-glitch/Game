@@ -37,6 +37,10 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_TEXTURE0 0x84C0
 #define GL_TEXTURE1 0x84C1
 #define GL_TEXTURE2 0x84C2
+#define GL_TEXTURE3 0x84C3
+#define GL_TEXTURE6 0x84C6
+#define GL_FRONT 0x404
+#define GL_BACK 0x405
 #define GL_ARRAY_BUFFER 0x8892
 #define GL_STREAM_DRAW 0x88E0
 #define GL_ELEMENT_ARRAY_BUFFER 0x8893
@@ -51,8 +55,10 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_COLOR_ATTACHMENT0 0x8CE0
 #define GL_DEPTH_ATTACHMENT 0x8D00
 #define GL_EXTENSIONS 0x1F03
+#define GL_FRAMEBUFFER_COMPLETE 0x8CD5
+#define GL_LINEAR_MIPMAP_NEAREST 0x2701
 void glActiveTexture(GLenum); void glAttachShader(GLuint, GLuint); void glBindAttribLocation(GLuint, GLuint, const GLchar*); void glBindBuffer(GLenum, GLuint); void glBindFramebuffer(GLenum, GLuint);
-void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield); const GLubyte* glGetString(GLenum);
+void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield); void glCullFace(GLenum); const GLubyte* glGetString(GLenum);
 void glClearColor(GLfloat, GLfloat, GLfloat, GLfloat); void glCompileShader(GLuint); GLuint glCreateProgram(void); GLuint glCreateShader(GLenum); void glDeleteBuffers(GLsizei, const GLuint*);
 void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GLsizei, const GLuint*); void glDeleteTextures(GLsizei, const GLuint*); void glDepthFunc(GLenum); void glPolygonOffset(GLfloat, GLfloat); void glDepthMask(GLboolean);
 void glDisable(GLenum); void glDisableVertexAttribArray(GLuint); void glDrawArrays(GLenum, GLint, GLsizei); void glDrawElements(GLenum, GLsizei, GLenum, const void*); void glEnable(GLenum); void glEnableVertexAttribArray(GLuint);
@@ -62,7 +68,7 @@ GLint glGetUniformLocation(GLuint, const GLchar*); void glLinkProgram(GLuint); v
 void glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei); void glShaderSource(GLuint, GLsizei, const GLchar* const*, const GLint*); void glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 void glTexParameteri(GLenum, GLenum, GLint); void glUniform1f(GLint, GLfloat); void glUniform1i(GLint, GLint); void glUniform2f(GLint, GLfloat, GLfloat); void glUniform3f(GLint, GLfloat, GLfloat, GLfloat);
 void glUniform4f(GLint, GLfloat, GLfloat, GLfloat, GLfloat); void glUniformMatrix4fv(GLint, GLsizei, GLboolean, const GLfloat*); void glUseProgram(GLuint);
-void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*); void glViewport(GLint, GLint, GLsizei, GLsizei); GLenum glGetError(void);
+void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*); void glViewport(GLint, GLint, GLsizei, GLsizei); GLenum glGetError(void); GLenum glCheckFramebufferStatus(GLenum);
 #ifdef __cplusplus
 }
 #endif

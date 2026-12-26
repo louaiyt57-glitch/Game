@@ -17,7 +17,7 @@ enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
-  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x2c5c9a, 0x9cb8d4, 0xf2d2a6, 0xcaa888, 0x7a6858}, 0xcdb49c, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffb870, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
+  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x1f5cb0, 0x74acE2, 0xe6e2d6, 0xc9bda8, 0x7a6858}, 0xccccc8, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffca92, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
   {"Midnight Peaks", "Night ridges · glowing lakes", MK_LAND, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0034f, 0x7a78c8, 0x2a2a46, .9f, 0xc4d0ff, .85f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
@@ -301,13 +301,13 @@ static uint32_t satColor(uint32_t c, float k) {
 #include "fx.inc"
 static void applyMap(int mi) {
   const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared(); terrainSetMap(mi);
-  static const float MSAT[MAPS_N] = {1.34f, 1.1f, 1.2f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f, 1.4f};   // vivid but balanced: the palettes carry the colour, the grade adds vibrance
+  static const float MSAT[MAPS_N] = {1.05f, 1.02f, 1.05f, 1.15f, 1.1f, 1.08f, 1.12f, 1.12f, 1.1f};   // close to the palettes: real light adds the contrast
   const float SATK = MSAT[mi];
   env.sat = SATK;
   freeTex(tSky); tSky = texSkyDome(M, FX, SATK);
   env.fogC = rgbV(satColor(M.fog, SATK)); env.fogD = M.fd * .7f; env.hemiS = rgbV(M.hemiS) * M.hemiI; env.hemiG = rgbV(M.hemiG) * M.hemiI;
   env.sunC = rgbV(M.sunC) * M.sunI; env.sunD = FX.sun.norm();
-  post.shT = rgbV(FX.shT); post.hiT = rgbV(FX.hiT); post.con = FX.con; post.vib = FX.vib; post.bloom = FX.bloom; post.expo = FX.expo; post.vig = FX.vig; post.thr = FX.thr; post.sunCol = rgbV(FX.disc) * .95f; post.sunI = 0;
+  post.shT = rgbV(FX.shT); post.hiT = rgbV(FX.hiT); post.con = FX.con * .7f; post.vib = 1.f + (FX.vib - 1.f) * .7f; post.bloom = FX.bloom; post.expo = FX.expo; post.vig = FX.vig * .62f; post.thr = .55f + FX.thr * .55f; post.sunCol = rgbV(FX.disc) * .95f; post.sunI = 0;
   for (int i = 0; i < 4; i++) freeTex(texWallT[i]); freeTex(texConcT); freeTex(texDarkT); freeTex(texRustT); freeTex(texGroundT); freeTex(texHazT);
   texHazT = texHazard();
   for (int i = 0; i < K_N; i++) matK[i] = Mat();

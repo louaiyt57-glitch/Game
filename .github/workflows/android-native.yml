@@ -3,6 +3,8 @@ on:
   push:
     branches: [main]
     paths: ['native/**', 'tools/glstub/**', '.github/workflows/android-native.yml']
+  pull_request:
+    paths: ['native/**', 'tools/glstub/**', '.github/workflows/android-native.yml']
   workflow_dispatch:
 permissions:
   contents: write
@@ -32,6 +34,7 @@ jobs:
           name: breaker-run-native-apk
           path: BreakerRun-native.apk
       - name: Publish release (always the newest build)
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: native-latest

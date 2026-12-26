@@ -325,9 +325,8 @@ static void drawCombatHud() {
 }
 static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
 static std::string noDot(const char* s) { std::string o; for (const char* p = s; *p; p++) { if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB7) { o += "-"; p++; } else o += *p; } return o; }   // the pixel font has no middle dot
-static float menuCloudLift(V3 p, V3 dir) {   // clouds within ~300 m ahead of the menu camera: stay above their tops so none fills the view
-  float h = -1e9f; for (const CloudBlob& b : cloudBlobs) { V3 d = b.c - p; d.y = 0; float t = clampf(d.dot(dir), 0.f, 320.f); V3 q = d - dir * t; if (q.x * q.x + q.z * q.z < (b.r + 60.f) * (b.r + 60.f)) h = std::max(h, b.c.y + b.r + 55.f); }
-  return h;
+static float menuCloudLift(V3 p, V3 dir) {   // the cloud layer is always higher than the menu camera (see updateCamera)
+  (void)p; (void)dir; return -1e9f;
 }
 static void drawMenu() {
   { const uint32_t N = 0x0b1222; float w = 64.f * U;   // the world shows through; a smooth shade behind the left column, a light wash over everything

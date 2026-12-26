@@ -13,168 +13,35 @@ static GLuint compile(GLenum type, const char* src) {
   if (!ok) { char log[512]; glGetShaderInfoLog(s, 512, nullptr, log); std::fprintf(stderr, "shader error: %s\n", log); }
   return s;
 }
-static GLuint makeProg(const char* vs, const char* fs) {
-  GLuint p = glCreateProgram(); glAttachShader(p, compile(GL_VERTEX_SHADER, vs)); glAttachShader(p, compile(GL_FRAGMENT_SHADER, fs));
+// attribs: names bound to locations 0, 1, 2 ... before linking; def: "#define" lines put in front of both sources
+static GLuint makeProg(const char* vs, const char* fs, std::initializer_list<const char*> attribs, const char* def = "") {
+  GLuint p = glCreateProgram(); const std::string v = std::string(def) + vs, f = std::string(def) + fs;
+  glAttachShader(p, compile(GL_VERTEX_SHADER, v.c_str())); glAttachShader(p, compile(GL_FRAGMENT_SHADER, f.c_str()));
+  int i = 0; for (const char* a : attribs) glBindAttribLocation(p, i++, a);
   glLinkProgram(p); return p;
 }
 
-// ---------- world shader: per-fragment hemisphere + sun + 2 point lights + exp2 fog
-static const char* WVS =
-  "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
-  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;\n"   // u_vx: x = time, y = water level (below -9000: not drawing water)
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
-  "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_wd=0.0;\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"   // vertex alpha < .75 marks foliage: wind sway weighted by uv.x
-  " else if(u_vx.y>-9000.0){v_wd=u_vx.y-a_pos.y;w.y=u_vx.y;}\n"    // water pass: terrain grid flattened to the water level, depth below it kept for shore shading
-  " v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;\n"
-  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);}\n";
-static const char* WFS =
-  "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
-  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
-  "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"
-  "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
-  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_sat;uniform float u_time;uniform float u_macro;uniform float u_blend;\n"
-  "uniform sampler2D u_sh;uniform vec4 u_shi;varying vec4 v_sh;uniform sampler2D u_det;\n"     // u_shi: x = shadow map size, z = 1 when shadows are on
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;\n"
-  "float upk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
-  "float shd(vec3 sc){float N=u_shi.x;vec2 p=sc.xy*N-.5;vec2 f=fract(p);vec2 b=(floor(p)+.5)/N;float t=1.0/N;float z=sc.z-.0005;\n"                // 4-tap bilinear PCF
-  " float a=step(z,upk(texture2D(u_sh,b))),c=step(z,upk(texture2D(u_sh,b+vec2(t,0.0)))),d=step(z,upk(texture2D(u_sh,b+vec2(0.0,t)))),e=step(z,upk(texture2D(u_sh,b+vec2(t,t))));\n"
-  " return mix(mix(a,c,f.x),mix(d,e,f.x),f.y);}\n"
-  "float hsh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n"
-  "float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(hsh(i),hsh(i+vec2(1.0,0.0)),f.x),mix(hsh(i+vec2(0.0,1.0)),hsh(i+vec2(1.0,1.0)),f.x),f.y);}\n"
-  "void main(){\n"
-  " vec3 vd=normalize(v_pos-u_cam);\n"
-  " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
-  " float gnd=step(.5,u_macro)*step(u_macro,1.5);float wat=step(1.5,u_macro)*step(u_macro,2.5);float met=step(2.5,u_macro);\n"   // macro: 1 ground, 2 water, 3 painted metal (aircraft, tanks)
-  " float fol=1.0-step(.75,v_col.a);float alp=u_alpha;float fm=0.0;float lava=step(.3,u_emis.r)*wat;float dd=max(v_wd,0.0);\n"
-  " if(wat>.5){if(v_wd<0.0)discard;\n"                                                                                     // shore: the water grid only exists where the terrain dips under the surface
-  "  float dq=smoothstep(0.0,24.0,dd);dq=floor(dq*3.0+.35)/3.0*.85+dq*.15;alb=mix(alb*1.6+vec3(.03,.09,.08),alb*.5,dq);alp=mix(.2,u_alpha,smoothstep(0.0,17.0,dd));\n"       // clear shallows, deep colour further out
-  "  float s1=vn(v_pos.xz*.33+vec2(u_time*.3,-u_time*.18)),s2=vn(v_pos.xz*1.15-vec2(u_time*.5,u_time*.3));\n"
-  "  fm=smoothstep(2.8,0.0,dd+(s1-.5)*2.4+sin(u_time*1.2+v_pos.x*.15+v_pos.z*.11)*.4)*smoothstep(.22,.62,s2*.65+s1*.55);alp=max(alp,fm);}\n"   // animated foam line
-  " vec3 gn=vec3(0.0);float cdf=1.0-smoothstep(120.0,420.0,length(v_pos-u_cam));\n"
-  " if(gnd>.5){float q=vn(v_pos.xz*.021)*.55+vn(v_pos.xz*.083)*.3+vn(v_pos.xz*.37)*.15;float qs=q*4.0;q=mix(q,(floor(qs)+smoothstep(.35,.65,fract(qs)))*.25,.75);alb*=.8+.42*q;\n"   // ground: big painted patches in a few flat tones (soft-edged steps, like gouache daubs)
-  "  vec2 gp=v_pos.xz;float fl=smoothstep(.62,.93,normalize(v_nrm).y);\n"
-  "  vec4 dA=texture2D(u_det,gp*.11),dB=texture2D(u_det,gp*.031+vec2(.37,.11));float gr=mix(dB.r,dA.r,cdf),rk=mix(dB.g,dA.g,cdf);\n"   // painted detail: grass strokes on flats, cracked rock on slopes, pebbles up close
-  "  alb*=1.0+((gr-.5)*.6*fl+(rk-.5)*.7*(1.0-fl))*(cdf*.8+.2)+(dA.b-.5)*.14*cdf;\n"
-  "  {float cl=smoothstep(.6,.35,normalize(v_nrm).y);if(cl>0.0){float sv=vn(vec2((v_pos.x+v_pos.z)*.011,(v_pos.x-v_pos.z)*.009+v_pos.y*.02));float yy=v_pos.y*.058+sv*2.2;\n"   // rock strata: only on real cliffs, wavy and uneven, soft on both edges, each layer its own strength
-  "   float bd=1.0-abs(fract(yy)-.5)*2.0;float st=smoothstep(.5,.92,bd)*(.35+.65*hsh(vec2(floor(yy),7.0)))*cl*(.35+.65*cdf);alb*=1.0-st*.12;}}\n"
-  "  }\n"
-  " vec3 col;\n"
-  " if(u_unlit>.5){col=alb+u_emis;}else{\n"
-  "  vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;n=normalize(n+gn*.45);\n"
-  "  if(fol>.5)n=normalize(n*.62+vec3(0.0,.5,0.0));\n"
-  "  if(wat>.5){vec2 w=v_pos.xz;vec2 g=vec2(sin(w.x*.21+u_time*1.1)+sin(w.y*.17-u_time*.9)+sin((w.x+w.y)*.09+u_time*.6),cos(w.y*.23+u_time*1.3)+cos(w.x*.13+u_time*.7)+cos((w.x-w.y)*.11-u_time*.5));n=normalize(n+vec3(g.x,0.0,g.y)*.05);}\n"
-  "  float ndl=max(dot(n,u_sunD),0.0);if(fol>.5)ndl=pow(clamp(dot(n,u_sunD)*.55+.45,0.0,1.0),1.5);\n"
-  "  float sh=1.0;if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,shd(sc),ed);}\n"
-  "  float lt=ndl*sh;float tb=smoothstep(.12,.2,lt)*.55+smoothstep(.5,.58,lt)*.45;if(met>.5)tb=smoothstep(.1,.16,lt)*.4+smoothstep(.42,.48,lt)*.32+smoothstep(.78,.84,lt)*.28;\n"   // cartoon: light comes in flat painted bands (shade, half-tone, lit)
-  "  vec3 l=mix(u_hemiG,u_hemiS,step(.0,n.y)*.6+.2)*1.3*mix(vec3(.86,.86,1.12),vec3(1.0),tb)+u_sunC*tb*vec3(1.04,1.0,.9);\n"   // painter's light: shade leans cool violet, sunlit faces lean warm
-  "  l+=u_hemiS*.2*max(dot(n,-u_camF),0.0);\n"                                  // soft fill from the camera side so shaded walls stay readable
-  "  vec3 d0=u_pl0.xyz-v_pos;float a0=pow(clamp(1.0-length(d0)/u_pl0.w,0.0,1.0),2.0);l+=u_plc0*a0*max(dot(n,normalize(d0)),0.0);\n"
-  "  vec3 d1=u_pl1.xyz-v_pos;float a1=pow(clamp(1.0-length(d1)/u_pl1.w,0.0,1.0),2.0);l+=u_plc1*a1*max(dot(n,normalize(d1)),0.0);\n"
-  "  float ao=mix(1.0,mix(.55,1.0,smoothstep(0.0,26.0,v_pos.y)),1.0-abs(n.y));ao=mix(ao,1.0,fol);\n"   // fake ambient occlusion: wall bases sit in the dark
-  "  col=alb*l*ao+u_emis*(1.0-fm*.75*lava);\n"
-  "  if(fol>.5){float bk=pow(max(dot(vd,u_sunD),0.0),3.0)*(1.0-ndl*.55);col+=alb*u_sunC*bk*.6;}\n"
-  "  vec3 hh=normalize(u_sunD-vd);float sp=smoothstep(.55,.62,pow(max(dot(n,hh),0.0),mix(26.0,110.0,wat)))*step(.001,ndl)*(1.0-fol)*(1.0-gnd)*sh;col+=u_sunC*sp*mix(.35,1.0,wat);\n"
-  "  float fr=pow(1.0-max(dot(n,-vd),0.0),3.0);col+=u_hemiS*fr*.5*wat+u_sunC*smoothstep(.6,.66,1.0-max(dot(n,-vd),0.0))*.16*(1.0-gnd)*(1.0-wat)*(1.0-fol);\n"
-  "  if(met>.5){col*=.56;vec3 rf=reflect(vd,n);float up=smoothstep(.0,.08,rf.y)*.7+.15;vec3 sky=mix(u_hemiG*1.1,u_hemiS*1.35+u_fogC*.2,up);float sl=smoothstep(.75,.8,pow(max(dot(rf,u_sunD),0.0),40.0));\n"
-  "   float fe=.14+.86*pow(1.0-max(dot(n,-vd),0.0),4.0);vec3 env=sky+u_sunC*sl*2.2;col=mix(col,env*mix(vec3(1.0),alb*1.5,.5),fe*.3+.1)+u_sunC*(sl*.3+pow(max(dot(rf,u_sunD),0.0),120.0)*.7)*sh;}   // brushed-metal sheen: sky reflection, a broad sun glint and a tight hot spot\n"
-  "  if(wat>.5){col=mix(col,u_hemiS*1.05+u_fogC*.25,fr*.55);float gl=step(.8,vn(v_pos.xz*.55+vec2(u_time*.5,u_time*.35)))*step(.7,vn(v_pos.xz*.13-vec2(u_time*.15,0.0)));col+=vec3(.8,.9,1.0)*gl*.5*(1.0-lava)*(1.0-fm);vec3 fcl=(u_hemiS*.75+u_sunC*max(dot(n,u_sunD),0.0)*.55+.2);col=mix(col,mix(fcl*.95,vec3(.16,.08,.05),lava),fm);}\n"
-  " }\n"
-  " if(gnd>.5){float pk=max(col.r,max(col.g,col.b));if(pk>.55)col*=(.55+(pk-.55)*.5)/pk;col=mix(vec3(dot(col,vec3(.299,.587,.114))),col,.84);}\n"   // sunlit ground keeps its colour instead of bleaching to white
-  " float gy=dot(col,vec3(.299,.587,.114));col=max(mix(vec3(gy),col,u_sat*.96),0.0);\n"
-  " {vec3 ov=max(col-.78,0.0);col=min(col,vec3(.78))+.22*(1.0-exp(-ov/.22));}\n"
-  " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float dn=u_fogD*(.55+.95*exp(-hy*.012));float f=1.0-exp(-dn*dn*dep*dep);if(u_macro>.5&&u_macro<1.5)f=mix(f,min(f,.72),smoothstep(500.,1500.,dep));\n"   // height fog: thick near the ground, thin up high
-  " vec3 fc=u_fogC+u_sunC*pow(max(dot(vd,u_sunD),0.0),5.0)*.3;\n"                                                                                         // sun scattering in the haze
-  " if(u_unlit>1.5)f=0.0;gl_FragColor=vec4(mix(col,fc,clamp(f,0.0,1.0)),u_blend>.5?alp:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n";   // opaque draws keep their (log) distance in alpha: the post pass traces ink lines where it jumps
-
-
-// ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
-// while the shadow pass runs, so the ordinary draw code works unchanged (glUniform on a missing uniform is a no-op).
-static const char* SHVS =
-  "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;\n"
-  "void main(){vec4 w=u_model*vec4(a_pos,1.0);\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"
-  " gl_Position=u_vp*w;}\n";
-static const char* SHFS =
-  "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
-  "uniform float u_alpha;uniform float u_unlit;\n"
-  "void main(){if(u_alpha<.99||u_unlit>.5)discard;vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
-
-// ---------- particle shader (CPU billboards)
-static const char* PVS =
-  "attribute vec3 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform vec3 u_cam;uniform vec3 u_camF;\n"
-  "varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
-  "void main(){v_uv=a_uv;v_col=a_col;v_dep=dot(a_pos-u_cam,u_camF);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
-static const char* PFS =
-  "precision mediump float;uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;uniform float u_cel;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_cel>.5){t.a=mix(t.a,smoothstep(.3,.42,t.a),.85);t.rgb=mix(t.rgb,vec3(smoothstep(.45,.6,dot(t.rgb,vec3(.333)))*.3+.7),.6);}float a=v_col.a*t.a;if(a<.004)discard;float f=1.0-exp(-u_fogD*u_fogD*v_dep*v_dep);gl_FragColor=vec4(mix(v_col.rgb*t.rgb,u_fogC,f),a);}\n";
-
-// ---------- sky shader (no fog, no depth)
-static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;void main(){v_uv=a_uv;gl_Position=u_vp*vec4(a_pos,1.0);}\n";
-static const char* SFS = "precision mediump float;uniform sampler2D u_tex;varying vec2 v_uv;void main(){gl_FragColor=vec4(texture2D(u_tex,v_uv).rgb,1.0);}\n";
-
-// ---------- 2D shader (pixel coordinates), also used for the final upscale blit
-static const char* UVS = "attribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform vec2 u_scr;varying vec2 v_uv;varying vec4 v_col;\n"
-  "void main(){v_uv=a_uv;v_col=a_col;gl_Position=vec4(a_pos.x/u_scr.x*2.0-1.0,1.0-a_pos.y/u_scr.y*2.0,0.0,1.0);}\n";
-static const char* UFS = "precision mediump float;uniform sampler2D u_tex;uniform float u_mode;varying vec2 v_uv;varying vec4 v_col;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*vec4(1.0,1.0,1.0,t.a);else gl_FragColor=vec4(t.rgb,1.0);}\n";
-
-// ---------- post-process: bloom, chromatic fringe, colour grade (split toning), sun glare, vignette
-static const char* FFS =
-  "#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif\n"
-  "uniform sampler2D u_tex;uniform vec2 u_texel;uniform vec3 u_shT;uniform vec3 u_hiT;uniform vec4 u_g;uniform vec4 u_sun;uniform vec3 u_sunCol;uniform vec3 u_vg;varying vec2 v_uv;varying vec4 v_col;\n"
-  // bright pass: judged by a mix of peak channel and luma so saturated emissives glow but a plain blue sky does not
-  "vec3 bp(vec3 s){float l=dot(s,vec3(.299,.587,.114));return s*smoothstep(u_sun.z,u_sun.z+.32,.5*(max(s.r,max(s.g,s.b))+l));}\n"
-  "vec3 fx(vec2 uv){vec2 t=u_texel;const vec3 K=vec3(.299,.587,.114);vec3 rM=texture2D(u_tex,uv).rgb;float lM=dot(rM,K);\n"   // FXAA-lite: blur along detected edges only
-  " float lNW=dot(texture2D(u_tex,uv+vec2(-1.0,-1.0)*t).rgb,K),lNE=dot(texture2D(u_tex,uv+vec2(1.0,-1.0)*t).rgb,K),lSW=dot(texture2D(u_tex,uv+vec2(-1.0,1.0)*t).rgb,K),lSE=dot(texture2D(u_tex,uv+vec2(1.0,1.0)*t).rgb,K);\n"
-  " float lmin=min(lM,min(min(lNW,lNE),min(lSW,lSE))),lmax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));\n"
-  " if(lmax-lmin<max(.0312,lmax*.125))return rM;\n"
-  " vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)),(lNW+lSW)-(lNE+lSE));float dr=max((lNW+lNE+lSW+lSE)*.03125,.0078);float rc=1.0/(min(abs(dir.x),abs(dir.y))+dr);dir=clamp(dir*rc,-8.0,8.0)*t;\n"
-  " vec3 a=.5*(texture2D(u_tex,uv+dir*(1.0/3.0-.5)).rgb+texture2D(u_tex,uv+dir*(2.0/3.0-.5)).rgb);\n"
-  " vec3 b=a*.5+.25*(texture2D(u_tex,uv+dir*-.5).rgb+texture2D(u_tex,uv+dir*.5).rgb);float lb=dot(b,K);return (lb<lmin||lb>lmax)?a:b;}\n"
-  "void main(){\n"
-  " vec2 uv=v_uv;vec2 ca=(uv-.5)*.0025;\n"
-  " vec3 c=fx(uv);\n"
-  " if(u_g.z>.001){vec2 t=u_texel*u_vg.z;\n"
-  "  vec3 b=bp(texture2D(u_tex,uv+t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(4.0,0.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(0.0,4.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(0.0,4.0)).rgb);\n"
-  "  b+=.7*(bp(texture2D(u_tex,uv+t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,10.0)).rgb)+bp(texture2D(u_tex,uv+t*vec2(10.0,-10.0)).rgb)+bp(texture2D(u_tex,uv-t*vec2(10.0,-10.0)).rgb));\n"
-  "  c+=(vec3(1.0)-c)*min(b*(u_g.z*1.1/6.8),vec3(1.0));}\n"
-  " c*=u_g.w;\n"
-  // soft shoulder: highlights roll off towards white instead of clipping channel by channel
-  " vec3 o=max(c-.7,0.0);c=min(c,vec3(.7))+.26*(1.0-exp(-o/.26));\n"
-  // vibrance: lift dull colours more than already vivid ones
-  " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));\n"
-  " c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
-  " c=mix(c,c*c*(3.0-2.0*c),u_g.x);\n"
-  " {float lc=dot(c,vec3(.299,.587,.114));c=clamp(mix(vec3(lc),c,.97)+vec3(.012,.012,.016),0.0,1.0);}\n"   // cheerful: richer colour, lifted shadows, a touch of warmth
-  " l=dot(c,vec3(.299,.587,.114));\n"
-  " c*=mix(vec3(1.0),u_shT*1.9,.36*(1.0-smoothstep(0.0,.55,l)));\n"
-  " c*=mix(vec3(1.0),u_hiT*1.55,.30*smoothstep(.35,1.0,l));\n"
-  " if(u_sun.w>.001){vec3 sc=texture2D(u_tex,u_sun.xy).rgb+texture2D(u_tex,u_sun.xy+vec2(.012,0.0)).rgb+texture2D(u_tex,u_sun.xy-vec2(.012,0.0)).rgb;float vis=smoothstep(.9,2.5,sc.r+sc.g+sc.b);\n"
-  "  vec2 d=(uv-u_sun.xy)*vec2(u_vg.y,1.0);float dd=length(d);\n"
-  "  c+=u_sunCol*(exp(-dd*6.5)*.11+exp(-dd*30.0)*.26+exp(-abs(d.y)*70.0)*exp(-abs(d.x)*3.5)*.10)*u_sun.w*vis;}\n"
-  " {vec2 t=u_texel*clamp(u_vg.z*.6,1.0,2.0);vec2 j=vec2(sin(uv.y*83.0+uv.x*19.0),cos(uv.x*71.0-uv.y*23.0))*.3;\n"   // ink: lines where the stored distance jumps (silhouettes, ridges), drawn with a slightly wobbly pen
-  "  float zc=texture2D(u_tex,uv).a,zl=texture2D(u_tex,uv+t*(vec2(-1.0,0.0)+j)).a,zr=texture2D(u_tex,uv+t*(vec2(1.0,0.0)+j)).a,zu=texture2D(u_tex,uv+t*(vec2(0.0,-1.0)+j)).a,zd=texture2D(u_tex,uv+t*(vec2(0.0,1.0)+j)).a;\n"
-  "  float e=max(abs(zl+zr-2.0*zc),abs(zu+zd-2.0*zc));float ink=smoothstep(.013,.03,e)*(1.0-.55*smoothstep(.86,.97,zc));\n"   // second difference: a flat or sloped surface gives ~0, both sides of an edge give a big jump (a two-pixel pen line)
-  "  ink*=.86+.14*sin(uv.x*29.0+sin(uv.y*13.0)*2.0);c=mix(c,c*vec3(.34,.32,.4),ink*.62);}\n"   // pen pressure varies along the line; ink takes the colour of what it outlines
-  " {vec2 pp=floor(uv/u_texel);float pn=fract(sin(dot(pp,vec2(12.9898,78.233)))*43758.5453);float fb=fract(sin(dot(floor(pp*vec2(.13,.5)),vec2(39.3,11.1)))*9631.7);c*=.975+.025*pn+.015*fb;}\n"   // paper grain
-  " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"
-  " gl_FragColor=vec4(min(c,vec3(1.0)),1.0);}\n";
+#include "shaders.inc"
 struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con = .15f, vib = 1.1f, bloom = .6f, expo = 1.f, vig = .3f, thr = .7f; V3 sunCol = V3(1, .9f, .7f); float sunI = 0, sunX = .5f, sunY = .5f; };
 static PostFx post; static bool fbLinear = true;
+static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progW = 0, progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0;
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progQ = 0, progB = 0;
+enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_N };   // variants of the world shader
+static GLuint progW[WV_N] = {0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
 // Keys are (program, name pointer): pass string literals or other static names only. Cleared in initGfx and gfxLost.
 struct ULocE { GLuint p; const char* n; GLint l; };
-static ULocE uLocT[128]; static int uLocN = 0;
+static ULocE uLocT[192]; static int uLocN = 0;
 static GLint uLoc(GLuint p, const char* n) {
   for (int i = 0; i < uLocN; i++) if (uLocT[i].p == p && uLocT[i].n == n) return uLocT[i].l;
-  GLint l = glGetUniformLocation(p, n); if (uLocN < 128) uLocT[uLocN++] = {p, n, l}; return l;
+  GLint l = glGetUniformLocation(p, n); if (uLocN < 192) uLocT[uLocN++] = {p, n, l}; return l;
 }
-static GLint wU[40];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend"};
+static GLint wU[48];
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP"};
+static GLint wUV[WV_N][U_N];
+static void useW(int v) { glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
 
 // scene environment (set per map, per frame)
 struct Env {
@@ -341,17 +208,23 @@ static float pfNoise(float x, float y, int s) {
   float a = pfHash(xi, yi, s), b = pfHash(xi + 1, yi, s), c = pfHash(xi, yi + 1, s), d = pfHash(xi + 1, yi + 1, s); return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
 }
 static float pfSmooth(float a, float b, float x) { float t = std::min(1.f, std::max(0.f, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
-static GLuint texPuff(bool smoke) {
-  const int C = 64, W = 128; static uint8_t px[W * W * 4];
-  for (int v = 0; v < 4; v++) for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) {
-    float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w);
-    float wx = u + .35f * (pfNoise(u * 2.1f + 5 + v * 3, w * 2.1f + 1, v) - .5f), wy = w + .35f * (pfNoise(u * 2.1f + 9, w * 2.1f + 4 + v * 5, v + 7) - .5f);   // domain warp: billowy, not blotchy
-    float n = 0, am = .5f, fq = 2.1f; for (int o = 0; o < 4; o++) { n += am * pfNoise((wx + 3) * fq + v * 17.3f, (wy + 3) * fq + v * 9.1f, v + o * 13); am *= .5f; fq *= 2.03f; } n /= .9375f;
-    float dn = n * 1.1f + (1 - r * r) * 1.3f - .86f, al = pfSmooth(0.f, .5f, dn) * pfSmooth(1.f, .7f, r);
-    float sh = smoke ? 1.f - .3f * pfSmooth(.1f, .9f, dn) + .1f * (n - .5f) : 1.f;   // self-shadowing
-    uint8_t* o = &px[(((v >> 1) * C + y) * W + (v & 1) * C + x) * 4]; uint8_t g = (uint8_t)(255.f * std::min(1.f, std::max(0.f, sh))); o[0] = o[1] = o[2] = g; o[3] = (uint8_t)(255.f * al);
-  }
-  return makeTex(W, W, px, false, false, true);
+// one 512x256 sheet, eight 128 px puffs. Left half smoke: RG = surface normal, B = how open to the light, A = density. Right half fire: R = heat, B = burn-out pattern, A = density.
+static GLuint texPuffs() {
+  const int C = 128, W = 512, HH = 256; static std::vector<uint8_t> px; static std::vector<float> hf;
+  if (px.empty()) { px.assign((size_t)W * HH * 4, 0); hf.assign(C * C, 0.f);
+    for (int v = 0; v < 8; v++) { const bool fire = v >= 4; const int cx = (fire ? 2 : 0) + (v & 1), cy = (v >> 1) & 1;
+      auto fb = [&](float x, float y, int s) { float n = 0, am = .5f; for (int o = 0; o < 5; o++) { n += am * (o < 2 ? std::sqrt(pfNoise(x, y, s + o * 13)) : pfNoise(x, y, s + o * 13)); am *= o < 1 ? .5f : .42f; x *= 2.03f; y *= 2.03f; } return n / .97f; };   // billowy: rounded lobes, creased valleys
+      for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w);
+        float wx = u + .3f * (pfNoise(u * 2.1f + 5 + v * 3, w * 2.1f + 1, v) - .5f), wy = w + .3f * (pfNoise(u * 2.1f + 9, w * 2.1f + 4 + v * 5, v + 7) - .5f);
+        hf[y * C + x] = fb((wx + 3) * 1.7f + v * 17.3f, (wy + 3) * 1.7f + v * 9.1f, v) * .85f + (1 - r * r) * 1.15f - .72f; }
+      for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w), h = hf[y * C + x];
+        float gx = hf[y * C + std::min(C - 1, x + 2)] - hf[y * C + std::max(0, x - 2)], gy = hf[std::min(C - 1, y + 2) * C + x] - hf[std::max(0, y - 2) * C + x];
+        float al = pfSmooth(0.f, fire ? .42f : .36f, h) * pfSmooth(1.f, .72f, r); uint8_t* o = &px[(((size_t)cy * C + y) * W + (size_t)cx * C + x) * 4];
+        if (!fire) { V3 n(u * .75f - gx * 3.4f, -(w * .75f - gy * 3.4f), .6f); n = n.norm(); float lap = hf[y * C + x] * 4.f - hf[y * C + std::min(C - 1, x + 5)] - hf[y * C + std::max(0, x - 5)] - hf[std::min(C - 1, y + 5) * C + x] - hf[std::max(0, y - 5) * C + x];
+          o[0] = (uint8_t)(127.5f + 127.f * n.x); o[1] = (uint8_t)(127.5f + 127.f * n.y); o[2] = (uint8_t)(255.f * std::min(1.f, std::max(0.f, .62f + lap * 1.1f))); }
+        else { float heat = pfSmooth(.05f, 1.15f, h); o[0] = (uint8_t)(255.f * heat); o[1] = 0; o[2] = (uint8_t)(255.f * std::min(1.f, std::max(0.f, h * .75f + .1f))); }
+        o[3] = (uint8_t)(255.f * al); } } }
+  GLuint t = makeTex(W, HH, px.data(), false, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST); return t;
 }
 static GLuint texGlow() {   // radial falloff: sparks, embers, flashes, soft halos
   static uint8_t px[64 * 64 * 4]; for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) { float r = std::hypot((x + .5f) / 32.f - 1, (y + .5f) / 32.f - 1), a = std::pow(std::max(0.f, 1 - r), 2.f); uint8_t* o = &px[(y * 64 + x) * 4]; o[0] = o[1] = o[2] = 255; o[3] = (uint8_t)(255.f * a); }
@@ -368,20 +241,33 @@ static float pnoise(float x, float y, int P, int s) {
   auto h = [&](int a, int b) { return pfHash(((a % P) + P) % P, ((b % P) + P) % P, s); };
   return (h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * fx) * (1 - fy) + (h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * fx) * fy;
 }
+// tileable ground detail. Colour sheet: R grass and soil, G rock height (cracks, ledges), B soft fractal noise. Normal sheet: RG grass bumps, BA rock surface.
+static GLuint tDetN = 0;
 static GLuint texDetail() {
-  const int W = 256; static uint8_t px[W * W * 4];
-  for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) {
-    float u = x / (float)W, v = y / (float)W;
-    float g = 0, a = .5f; int P = 8; for (int o = 0; o < 5; o++) { g += a * pnoise(u * P * 3, v * P, P * 3, 11 + o); a *= .5f; P *= 2; }   // strokes stretched one way
-    float g2 = 0; a = .5f; P = 16; for (int o = 0; o < 4; o++) { g2 += a * pnoise(u * P, v * P * 3, P, 31 + o); a *= .5f; P *= 2; }   // and the other way
-    float gr = .5f + (g + g2 - .94f) * .9f;
-    float r = 0; a = .5f; P = 6; for (int o = 0; o < 5; o++) { r += a * pnoise(u * P, v * P, P, 51 + o); a *= .5f; P *= 2; }
-    float cr = pnoise(u * 10, v * 10, 10, 71) * .7f + pnoise(u * 20, v * 20, 20, 72) * .3f, crack = 1.f - pfSmooth(0.f, .035f, std::fabs(cr - .5f));
-    float rk = .5f + (r - .47f) * .9f - .32f * crack;
-    float sp = pfHash(x, y, 91); float pb = sp > .965f ? .85f : sp < .03f ? .2f : .5f;
-    uint8_t* o = &px[(y * W + x) * 4]; o[0] = (uint8_t)(255 * clampf(gr, 0, 1)); o[1] = (uint8_t)(255 * clampf(rk, 0, 1)); o[2] = (uint8_t)(255 * pb); o[3] = 255;
-  }
-  GLuint t = makeTex(W, W, px, true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
+  const int W = 256; static std::vector<uint8_t> px, pn; if (px.empty()) { px.resize(W * W * 4); pn.resize(W * W * 4); std::vector<float> G(W * W), K(W * W);
+    for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) { float u = x / (float)W, v = y / (float)W;
+      float g = 0, a = .5f; int P = 6; for (int o = 0; o < 6; o++) { g += a * pnoise(u * P * (o < 3 ? 2 : 1), v * P, P * (o < 3 ? 2 : 1), 11 + o); a *= .62f; P *= 2; } g /= 1.24f;
+      float tuft = pnoise(u * 48, v * 48, 48, 31) * .5f + pnoise(u * 96, v * 96, 96, 33) * .5f; G[y * W + x] = clampf(.5f + (g - .5f) * 1.7f + (tuft - .5f) * .55f, 0, 1);
+      float r = 0; a = .5f; P = 4; for (int o = 0; o < 6; o++) { float n = pnoise(u * P, v * P, P, 51 + o); r += a * (o < 3 ? 1.f - std::fabs(n * 2 - 1) : n); a *= .5f; P *= 2; }
+      float cr = pnoise(u * 7, v * 7, 7, 71) * .65f + pnoise(u * 14, v * 14, 14, 72) * .35f, crack = 1.f - pfSmooth(0.f, .03f, std::fabs(cr - .5f)), ledge = r * 5.f; ledge = (std::floor(ledge) + pfSmooth(.2f, .8f, ledge - std::floor(ledge))) / 5.f;
+      K[y * W + x] = clampf(.12f + (r * .55f + ledge * .45f - .3f) * 1.35f - .34f * crack, 0, 1);
+      float f = 0; a = .5f; P = 4; for (int o = 0; o < 5; o++) { f += a * pnoise(u * P, v * P, P, 91 + o); a *= .5f; P *= 2; } uint8_t* o = &px[(y * W + x) * 4]; o[0] = (uint8_t)(255 * G[y * W + x]); o[1] = (uint8_t)(255 * K[y * W + x]); o[2] = (uint8_t)(255 * clampf(.5f + (f / .97f - .5f) * 1.9f, 0, 1)); o[3] = 255; }
+    auto nrm = [&](const std::vector<float>& H, int x, int y, float k, uint8_t* o) { auto h = [&](int a, int b) { return H[((b + W) % W) * W + (a + W) % W]; }; V3 n((h(x - 1, y) - h(x + 1, y)) * k, (h(x, y - 1) - h(x, y + 1)) * k, 1.f); n = n.norm(); o[0] = (uint8_t)(127.5f + 127.f * n.x); o[1] = (uint8_t)(127.5f + 127.f * n.y); };
+    for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) { nrm(G, x, y, 2.2f, &pn[(y * W + x) * 4]); nrm(K, x, y, 4.2f, &pn[(y * W + x) * 4 + 2]); } }
+  tDetN = makeTex(W, W, pn.data(), true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+  GLuint t = makeTex(W, W, px.data(), true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
+}
+// tileable sea surface: RG = slope, B = height, A = foam pattern. A sum of 60 directional waves with whole-number periods, crests sharpened.
+static GLuint texWaves() {
+  const int W = 256; static std::vector<uint8_t> px; if (px.empty()) { px.resize(W * W * 4); std::vector<float> Hh(W * W, 0.f); Rng r(2026); float lo = 1e9f, hi = -1e9f;
+    static float sn[W]; for (int i = 0; i < W; i++) sn[i] = std::sin(i * 2 * PI_ / W);
+    for (int k = 0; k < 60; k++) { float th = (r() - .5f) * 2.6f, f = 2.f + std::pow(r(), 1.6f) * 26.f; int fx = (int)std::lround(std::cos(th) * f), fy = (int)std::lround(std::sin(th) * f), ph = (int)(r() * W); if (!fx && !fy) fx = 3; float a = 1.f / std::pow(std::hypot((float)fx, (float)fy), 1.15f);
+      for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) { float s = sn[(((x * fx + y * fy + ph) % W) + W) % W]; Hh[y * W + x] += a * (1.f - 1.4f * std::fabs(s)); } }
+    for (float h : Hh) { lo = std::min(lo, h); hi = std::max(hi, h); } for (float& h : Hh) h = std::pow((h - lo) / (hi - lo), 1.25f);
+    for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) { auto h = [&](int a, int b) { return Hh[((b + W) % W) * W + (a + W) % W]; }; float u = x / (float)W, v = y / (float)W;
+      float fo = 0, a = .5f; int P = 10; const float wu = u + .035f * std::sin(v * 6.2832f * 3) + .05f * (pnoise(u * 5, v * 5, 5, 231) - .5f), wv = v + .035f * std::sin(u * 6.2832f * 4) + .05f * (pnoise(u * 5, v * 5, 5, 237) - .5f); for (int o = 0; o < 5; o++) { float n = pnoise(wu * P, wv * P, P, 211 + o); fo += a * (1.f - std::fabs(n * 2 - 1)); a *= .62f; P *= 2; } uint8_t* o = &px[(y * W + x) * 4];
+      o[0] = (uint8_t)clampf(127.5f + (h(x + 1, y) - h(x - 1, y)) * 640.f, 0, 255); o[1] = (uint8_t)clampf(127.5f + (h(x, y + 1) - h(x, y - 1)) * 640.f, 0, 255); o[2] = (uint8_t)(255 * h(x, y)); o[3] = (uint8_t)(255 * clampf((fo / 1.05f - .3f) * 1.5f, 0, 1)); } }
+  GLuint t = makeTex(W, W, px.data(), true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
 }
 static GLuint texRing() {
   static uint8_t px[32 * 32 * 4]; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { float d = std::hypot(x - 15.5f, y - 15.5f); uint8_t* p = px + (y * 32 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (d > 12.5f && d < 15.5f) ? 255 : 0; }
@@ -398,8 +284,8 @@ static GLuint texFont() {   // Poppins atlas (font.inc, base64 alpha), smooth: l
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
-static GLuint tSoft, tRing, tWhite, tFont, tPuffS, tPuffF, tGlow, tRingS, tDet;
-static GLuint tSky = 0;
+static GLuint tSoft, tRing, tWhite, tFont, tPuffs, tGlow, tRingS, tDet, tWav;
+static GLuint tSky = 0, tEnv = 0;   // tEnv: small blurred copy of the sky, for reflections
 
 static void pushTri(std::vector<Vert>& o, V3 a, V3 b, V3 c, uint32_t col, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float u2 = 0, float v2 = 0) {
   V3 n = (b - a).cross(c - a).norm();
@@ -465,6 +351,7 @@ static void emitTorus(std::vector<Vert>& o, float R, float r, int rs, int ts) {
 
 // ---------- particles (CPU billboards in a dynamic VBO)
 struct PVert { float x, y, z, u, v; uint8_t r, g, b, a; };
+struct VVert { float x, y, z, u, v; uint8_t r, g, b, a, lx, ly, lz, kind; };   // volumetric puff: l = direction to the sun in the axes of the sprite, kind = 0 smoke, 255 fire
 struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, rot = 0, spin = 0, stretch = 0, pw = 1; int var = 0; bool ease = false, flat = false; V3 c0, c1; };
 struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, spin = 0, stretch = 0, pw = 1; bool ease = false, flat = false; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
 // spin: max rotation speed (rad/s, random sign); stretch: seconds of motion the quad is stretched along its velocity (sparks); ease: grows fast first, then settles (blasts);
@@ -489,7 +376,7 @@ struct Pool {
   }
   void draw(V3 right, V3 up) {
     if (p.empty()) return;
-    buf.clear(); const float ins = 1.f / 128.f;
+    buf.clear();
     for (auto& q : p) {
       float t = 1 - q.life / q.max, te = q.ease ? 1 - (1 - t) * (1 - t) : t, s = lerpf(q.s0, q.s1, te) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (q.pw == 1.f ? 1 - t : std::pow(1 - t, q.pw));
       a *= clampf((q.pos.dist(pCam) - s) / (s * 2.5f), 0.f, 1.f);   // big puffs melt away near the camera instead of blocking the view
@@ -499,7 +386,7 @@ struct Pool {
       if (q.stretch > 0) { float sp = q.vel.len(); V3 dn = sp > .01f ? q.vel * (1.f / sp) : up, sd = dn.cross(pCam - q.pos); float sl = sd.len(); if (sl < 1e-4f) continue; ax = sd * (s / sl); ay = dn * (s + sp * q.stretch * .5f); }
       else if (q.flat) { float cs = std::cos(q.rot), sn = std::sin(q.rot); ax = V3(cs, 0, sn) * s; ay = V3(-sn, 0, cs) * s; }
       else { float cs = std::cos(q.rot), sn = std::sin(q.rot); ax = (right * cs + up * sn) * s; ay = (up * cs - right * sn) * s; }
-      float u0 = 0, v0 = 0, u1 = 1, v1 = 1; if (atlas) { u0 = (q.var & 1) * .5f + ins; v0 = (q.var >> 1) * .5f + ins; u1 = u0 + .5f - 2 * ins; v1 = v0 + .5f - 2 * ins; }
+      const float u0 = 0, v0 = 0, u1 = 1, v1 = 1;
       V3 a0 = q.pos - ax - ay, a1 = q.pos + ax - ay, a2 = q.pos + ax + ay, a3 = q.pos - ax + ay;
       buf.push_back({a0.x, a0.y, a0.z, u0, v1, R, G, B, A}); buf.push_back({a1.x, a1.y, a1.z, u1, v1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, u1, v0, R, G, B, A});
       buf.push_back({a0.x, a0.y, a0.z, u0, v1, R, G, B, A}); buf.push_back({a2.x, a2.y, a2.z, u1, v0, R, G, B, A}); buf.push_back({a3.x, a3.y, a3.z, u0, v0, R, G, B, A});
@@ -511,47 +398,86 @@ struct Pool {
     glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(PVert), (void*)12);
     glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(PVert), (void*)20);
     glBindTexture(GL_TEXTURE_2D, tex);
-    sceneBlend(add); glUniform1f(uLoc(progP, "u_cel"), atlas ? 1.f : 0.f);
+    sceneBlend(add); glUniform1f(uLoc(progP, "u_gain"), add ? 1.5f : 1.f);
     glDrawArrays(GL_TRIANGLES, 0, (int)buf.size()); drawCalls++;
   }
   void lost() { vbo = 0; tex = 0; }
 };
 static Pool pFire, pSmoke, pRing, pGlow;
+// smoke and fire together, sorted far to near, one premultiplied draw call. L: direction to the sun.
+static GLuint vVbo = 0;
+static void drawVolumePuffs(V3 right, V3 up, V3 L) {
+  struct Ref { float d; const Particle* q; bool fire; }; static std::vector<Ref> ord; static std::vector<VVert> buf; ord.clear(); buf.clear();
+  for (const Particle& q : pSmoke.p) ord.push_back({(q.pos - pCam).len2(), &q, false}); for (const Particle& q : pFire.p) ord.push_back({(q.pos - pCam).len2() * .97f, &q, true});
+  if (ord.empty()) return; std::sort(ord.begin(), ord.end(), [](const Ref& a, const Ref& b) { return a.d > b.d; });
+  const V3 fw = right.cross(up);   // toward the camera
+  auto sb = [](float v) { return (uint8_t)(127.5f + 127.f * clampf(v, -1.f, 1.f)); };
+  for (const Ref& o : ord) { const Particle& q = *o.q; float t = 1 - q.life / q.max, te = q.ease ? 1 - (1 - t) * (1 - t) : t, s = lerpf(q.s0, q.s1, te) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (q.pw == 1.f ? 1 - t : std::pow(1 - t, q.pw));
+    a *= clampf((std::sqrt(o.d) - s) / (s * 2.5f), 0.f, 1.f); if (a < .004f) continue;   // big puffs melt away near the camera instead of blocking the view
+    V3 c = q.c0 * (1 - t) + q.c1 * t; float cs = std::cos(q.rot), sn = std::sin(q.rot); V3 xd = right * cs + up * sn, yd = up * cs - right * sn, ax = xd * s, ay = yd * s;
+    const float ins = 1.f / 512.f, u0 = ((q.var & 1) + (o.fire ? 2 : 0)) * .25f + ins, v0 = (q.var >> 1) * .5f + ins, u1 = u0 + .25f - 2 * ins, v1 = v0 + .5f - 2 * ins;
+    uint8_t C[4] = {(uint8_t)(clampf(c.x, 0, 1) * 255), (uint8_t)(clampf(c.y, 0, 1) * 255), (uint8_t)(clampf(c.z, 0, 1) * 255), (uint8_t)(clampf(a, 0, 1) * 255)}, l[4] = {sb(L.dot(xd)), sb(L.dot(yd)), sb(L.dot(fw)), (uint8_t)(o.fire ? 255 : 0)};
+    V3 p[4] = {q.pos - ax - ay, q.pos + ax - ay, q.pos + ax + ay, q.pos - ax + ay}; const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+    for (int k : {0, 1, 2, 0, 2, 3}) buf.push_back({p[k].x, p[k].y, p[k].z, uv[k][0], uv[k][1], C[0], C[1], C[2], C[3], l[0], l[1], l[2], l[3]}); }
+  if (buf.empty()) return; if (!vVbo) glGenBuffers(1, &vVbo);
+  glBindBuffer(GL_ARRAY_BUFFER, vVbo); glBufferData(GL_ARRAY_BUFFER, buf.size() * sizeof(VVert), buf.data(), GL_STREAM_DRAW);
+  glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(VVert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(VVert), (void*)12); glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(VVert), (void*)20); glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(VVert), (void*)24);
+  glBindTexture(GL_TEXTURE_2D, tPuffs); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); glDrawArrays(GL_TRIANGLES, 0, (int)buf.size()); drawCalls++;
+}
 
 // ---------- low-res framebuffer
+// 4x multisampling where the GPU can do it inside its tile memory (GL_EXT_multisampled_render_to_texture, every Mali and Adreno of the last years): smooth
+// edges at almost no cost, resolved straight into fbTex. Without the extension, or if the driver refuses, fbSamples is 0 and the post pass smooths edges alone.
+extern "C" { typedef void (*BrGlProc)(void); BrGlProc eglGetProcAddress(const char*); }
+typedef void (*BrRbMs)(GLenum, GLsizei, GLenum, GLsizei, GLsizei); typedef void (*BrFbMs)(GLenum, GLenum, GLenum, GLuint, GLint, GLsizei);
+static GLenum depthFmt = GL_DEPTH_COMPONENT16;   // 24-bit depth where available: no flicker between panels and the skin under them
+static BrRbMs pRbMs = nullptr; static BrFbMs pFbMs = nullptr; static int fbSamples = 0, fbWant = -1;
+static void initMsaa() { const char* e = (const char*)glGetString(GL_EXTENSIONS); const bool ok = e && std::strstr(e, "GL_EXT_multisampled_render_to_texture");
+  depthFmt = e && std::strstr(e, "GL_OES_depth24") ? 0x81A6 : GL_DEPTH_COMPONENT16;
+  pRbMs = ok ? (BrRbMs)eglGetProcAddress("glRenderbufferStorageMultisampleEXT") : nullptr; pFbMs = ok ? (BrFbMs)eglGetProcAddress("glFramebufferTexture2DMultisampleEXT") : nullptr; if (!pRbMs || !pFbMs) { pRbMs = nullptr; pFbMs = nullptr; } }
 static GLuint fbo = 0, fbTex = 0, fbDepth = 0; static int fbW = 0, fbH = 0;
 static int SW = 800, SH = 400;
-static void setupFbo(int w, int h) {
-  if (fbo && w == fbW && h == fbH) return;
+static void setupFbo(int w, int h, int samples = 0) {
+  if (!pRbMs) samples = 0;
+  if (fbo && w == fbW && h == fbH && samples == fbWant) return;
+  fbWant = fbSamples = samples;
   if (fbo) { glDeleteFramebuffers(1, &fbo); glDeleteTextures(1, &fbTex); glDeleteRenderbuffers(1, &fbDepth); }
   fbW = w; fbH = h;
   glGenTextures(1, &fbTex); glBindTexture(GL_TEXTURE_2D, fbTex);
   glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
   glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glGenRenderbuffers(1, &fbDepth); glBindRenderbuffer(GL_RENDERBUFFER, fbDepth); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, w, h);
+  glGenRenderbuffers(1, &fbDepth); glBindRenderbuffer(GL_RENDERBUFFER, fbDepth);
   glGenFramebuffers(1, &fbo); glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbTex, 0);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbDepth);
+  if (samples > 0) {
+    pRbMs(GL_RENDERBUFFER, samples, depthFmt, w, h); pFbMs(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbTex, 0, samples);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbDepth);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) { fbSamples = 0; while (glGetError()) {} }
+  }
+  if (!fbSamples) {
+    glRenderbufferStorage(GL_RENDERBUFFER, depthFmt, w, h); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, fbTex, 0);
+    glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, fbDepth);
+  }
   glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
+// small colour-only targets for the bloom chain and the cloud pass
+struct Rt { GLuint f = 0, t = 0; int w = 0, h = 0;
+  void setup(int W, int H) { W = std::max(4, W); H = std::max(4, H); if (f && W == w && H == h) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); } w = W; h = H;
+    t = makeTex(w, h, nullptr, false, false, true); glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); }
+  void bind() { glBindFramebuffer(GL_FRAMEBUFFER, f); glViewport(0, 0, w, h); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } };
+static Rt rtB[3], rtU[2], rtCloud; static GLuint triVbo = 0;
+static void fullTri() {   // one triangle that covers the target
+  static const float v[6] = {-1, -1, 3, -1, -1, 3}; if (!triVbo) { glGenBuffers(1, &triVbo); glBindBuffer(GL_ARRAY_BUFFER, triVbo); glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW); }
+  glBindBuffer(GL_ARRAY_BUFFER, triVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, (void*)0); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); glDrawArrays(GL_TRIANGLES, 0, 3);
 }
 
 // ---------- sun shadow map: RGBA8 colour target holding packed depth (works on every GLES2 device, no depth-texture extension needed)
-static GLuint shFbo = 0, shTex = 0, shDepth = 0; static int shN = 0;
-static void setupShadowFbo(int n) {
-  if (shFbo && shN == n) return;
-  if (shFbo) { glDeleteFramebuffers(1, &shFbo); glDeleteTextures(1, &shTex); glDeleteRenderbuffers(1, &shDepth); }
-  shN = n;
-  glGenTextures(1, &shTex); glBindTexture(GL_TEXTURE_2D, shTex);
-  glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, n, n, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-  glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-  glGenRenderbuffers(1, &shDepth); glBindRenderbuffer(GL_RENDERBUFFER, shDepth); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, n, n);
-  glGenFramebuffers(1, &shFbo); glBindFramebuffer(GL_FRAMEBUFFER, shFbo);
-  glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shTex, 0);
-  glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, shDepth);
-  glBindFramebuffer(GL_FRAMEBUFFER, 0);
-}
+struct ShRt { GLuint f = 0, t = 0, d = 0; int n = 0;
+  void setup(int N) { if (f && n == N) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); glDeleteRenderbuffers(1, &d); } n = N;
+    t = makeTex(n, n, nullptr, false, false, false); glGenRenderbuffers(1, &d); glBindRenderbuffer(GL_RENDERBUFFER, d); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, n, n);
+    glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, d);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); } };
+static ShRt shMap, shShip;   // the world around you, and a small sharp one that holds only your plane
 
 // ---------- perf: post target. The post pass (ink lines, bloom, FXAA, grade) runs at the scene buffer's own resolution and a plain blit scales the result
 // to the screen. All post sampling is in scene-texel units, so the picture is the same; on a phone the screen has ~4x the pixels of the scene buffer,
@@ -572,7 +498,6 @@ static void setupPostFbo(int w, int h) {
 
 // ---------- perf: tile GPUs (Mali) write every attachment of a pass back to memory unless told it is not needed. The depth buffers of the scene and
 // shadow passes are never read again, so they are discarded at the end of each pass (GL_EXT_discard_framebuffer; a no-op where the driver lacks it).
-extern "C" { typedef void (*BrGlProc)(void); BrGlProc eglGetProcAddress(const char*); }
 typedef void (*BrDiscardFn)(GLenum, GLsizei, const GLenum*);
 static BrDiscardFn pDiscardFb = nullptr;
 static void initDiscard() { const char* e = (const char*)glGetString(GL_EXTENSIONS); pDiscardFb = (e && std::strstr(e, "GL_EXT_discard_framebuffer")) ? (BrDiscardFn)eglGetProcAddress("glDiscardFramebufferEXT") : nullptr; }
@@ -631,18 +556,34 @@ static void uiLayer() {
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
   flushBatch(uvRect, tWhite); flushBatch(uvText, tFont);
 }
+// post effects that depend on the camera, filled in by renderScene
+struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; };
+static PostCam pcam; static float postT = 0; static bool postHangar = false;   // the hangar looks into bright haze: expose a little darker
+   // postT: game clock, wrapped
+static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16, then back up; each target is small, the whole chain costs less than one full-size pass
+  glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glUseProgram(progB); glUniform1i(uLoc(progB, "u_tex"), 0); glUniform1i(uLoc(progB, "u_t2"), 1); GLint ut = uLoc(progB, "u_t"), um = uLoc(progB, "u_mode");
+  int w = fbW / 4, h = fbH / 4; for (int i = 0; i < 3; i++) { rtB[i].setup(w >> i, h >> i); if (i < 2) rtU[i].setup(w >> i, h >> i); }
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+  rtB[0].bind(); glUniform1f(um, 0.f); glUniform4f(ut, 1.f / fbW, 1.f / fbH, post.thr, 0.f); fullTri();
+  for (int i = 1; i < 3; i++) { rtB[i].bind(); glBindTexture(GL_TEXTURE_2D, rtB[i - 1].t); glUniform1f(um, 1.f); glUniform4f(ut, 1.f / rtB[i - 1].w, 1.f / rtB[i - 1].h, 0, 0); fullTri(); }
+  for (int i = 1; i >= 0; i--) { rtU[i].bind(); const Rt& lo = i == 1 ? rtB[2] : rtU[1]; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtB[i].t); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, lo.t);
+    glUniform1f(um, 2.f); glUniform4f(ut, .75f / lo.w, .75f / lo.h, 0, i == 1 ? .45f : .4f); fullTri(); }
+}
 static void blitFbo() {
+  bloomPass();
   const bool lowPost = !postFullRes && (long)fbW * fbH * 3 < (long)SW * SH * 2;   // perf: scene buffer clearly smaller than the screen -> post at its resolution, then upscale
   const int PW = lowPost ? fbW : SW, PH = lowPost ? fbH : SH;
-  if (lowPost) { setupPostFbo(fbW, fbH); glBindFramebuffer(GL_FRAMEBUFFER, pfbo); glViewport(0, 0, fbW, fbH); }
+  if (lowPost) setupPostFbo(fbW, fbH);
+  glBindFramebuffer(GL_FRAMEBUFFER, lowPost ? pfbo : 0); glViewport(0, 0, PW, PH); if (lowPost) glClear(GL_COLOR_BUFFER_BIT);
   glUseProgram(progF);
-  glUniform2f(uLoc(progF, "u_scr"), (float)PW, (float)PH); glUniform1i(uLoc(progF, "u_tex"), 0);
+  glUniform2f(uLoc(progF, "u_scr"), (float)PW, (float)PH); glUniform1i(uLoc(progF, "u_tex"), 0); glUniform1i(uLoc(progF, "u_bl"), 1);
   glUniform2f(uLoc(progF, "u_texel"), 1.f / std::max(1, fbW), 1.f / std::max(1, fbH));
   glUniform3f(uLoc(progF, "u_shT"), post.shT.x, post.shT.y, post.shT.z); glUniform3f(uLoc(progF, "u_hiT"), post.hiT.x, post.hiT.y, post.hiT.z);
-  glUniform4f(uLoc(progF, "u_g"), post.con, post.vib, post.bloom, post.expo);
-  glUniform4f(uLoc(progF, "u_sun"), post.sunX, post.sunY, post.thr, post.sunI);
-  glUniform3f(uLoc(progF, "u_sunCol"), post.sunCol.x, post.sunCol.y, post.sunCol.z);
-  glUniform3f(uLoc(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), std::max(.6f, fbH / 300.f));
+  glUniform4f(uLoc(progF, "u_g"), post.con, post.vib, post.bloom, post.expo * (postHangar ? .95f : 1.36f));
+  glUniform3f(uLoc(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), 0.f);
+  { static const char* const nm[4] = {"u_m0", "u_m1", "u_m2", "u_m3"}; for (int i = 0; i < 4; i++) glUniform4f(uLoc(progF, nm[i]), pcam.m[i][0], pcam.m[i][1], pcam.m[i][2], pcam.m[i][3]); }
+  glUniform3f(uLoc(progF, "u_mb"), pcam.blur, pcam.near, pcam.maxLen); glUniform4f(uLoc(progF, "u_hz"), pcam.hz[0], pcam.hz[1], pcam.hz[2], pcam.hz[3]); glUniform4f(uLoc(progF, "u_hp"), pcam.hAmp, pcam.hw0, pcam.hw1, postT);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtU[0].t);
   glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
@@ -658,22 +599,13 @@ static void blitFbo() {
 }
 
 static void initGfx() {
-  progW = makeProg(WVS, WFS); progSh = makeProg(SHVS, SHFS); progP = makeProg(PVS, PFS); progS = makeProg(SVS, SFS); progU = makeProg(UVS, UFS); progF = makeProg(UVS, FFS);
-  // attribute locations must be bound before linking: relink with fixed layout
-  GLuint progs[5] = {progW, progP, progS, progU, progF};
-  for (int i = 0; i < 5; i++) {
-    GLuint p = progs[i];
-    glBindAttribLocation(p, 0, "a_pos");
-    if (i == 0) { glBindAttribLocation(p, 1, "a_nrm"); glBindAttribLocation(p, 2, "a_uv"); glBindAttribLocation(p, 3, "a_col"); }
-    else if (i == 1) { glBindAttribLocation(p, 1, "a_uv"); glBindAttribLocation(p, 2, "a_col"); }
-    else if (i == 2) { glBindAttribLocation(p, 1, "a_uv"); }
-    else { glBindAttribLocation(p, 1, "a_uv"); glBindAttribLocation(p, 2, "a_col"); }
-    glLinkProgram(p);
-  }
-  glBindAttribLocation(progSh, 0, "a_pos"); glBindAttribLocation(progSh, 1, "a_nrm"); glBindAttribLocation(progSh, 2, "a_uv"); glBindAttribLocation(progSh, 3, "a_col"); glLinkProgram(progSh);
-  uLocN = 0; for (int i = 0; i < U_N; i++) wU[i] = glGetUniformLocation(progW, wNames[i]); initDiscard();
-  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffS = texPuff(true); tPuffF = texPuff(false); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail();
-  pFire.tex = tPuffF; pSmoke.tex = tPuffS; pRing.tex = tRingS; pGlow.tex = tGlow;
+  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
+  progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
+  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
+  progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
+  uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves();
+  pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
   for (int j = 0; j < SR; j++) for (int i = 0; i < SG; i++) {
@@ -691,6 +623,7 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = tPuffS = tPuffF = tGlow = tRingS = tDet = 0; tSky = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; uvbo = 0; shFbo = shTex = shDepth = 0; shN = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progW = progP = progS = progU = progF = progSh = 0;
+  tSoft = tRing = tWhite = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
+  shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }
