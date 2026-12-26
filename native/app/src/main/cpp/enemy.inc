@@ -454,8 +454,7 @@ static void drawEnemies() {
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);
       for (const EngPt& en : enJet[e.var].eng) {
         float s = en.r / .5f * .85f, len = fl * (.55f + .4f * s), cy = en.y - 1.2f * len + .06f;
-        Mat o; o.unlit = true; o.tint = c; o.alpha = .78f; o.blend = true; o.depthWrite = false; setMat(o); drawMesh(flameMesh, mul(m, mul(mTrans(en.x, cy, en.z), mScale(s, len, s))));
-        Mat k; k.unlit = true; k.tint = hot; k.alpha = .85f; k.blendAdd = true; k.depthWrite = false; setMat(k); drawMesh(flameMesh, mul(m, mul(mTrans(en.x, cy + .15f * len, en.z), mScale(s * .5f, len * .72f, s * .5f))));
+        addPlume(m, en.x, en.y - .05f, en.z, en.r * .62f, len * 2.3f, c, .25f); (void)cy; (void)hot; (void)s;
       }
     } else {
       M4 m = mul(B, mScale(1.15f, 1.15f, 1.15f)); bool blinkOn = e.state == 1 && std::fmod(e.t, .2f) < .1f;   // winding up: the whole drone blinks red
@@ -541,7 +540,6 @@ static void drawEnemyMissiles() {
     if (m.life <= 0 || !clipVisible(m.p, 8.f)) continue; V3 d = m.d; float yaw = std::atan2(-d.x, -d.z), pitch = std::asin(clampf(d.y, -1.f, 1.f));
     M4 mm = mul(mul(mTrans(m.p.x, m.p.y, m.p.z), mul(mEulerYXZ(pitch, yaw, 0), mScale(.95f, .95f, .95f))), mRotX(-PI_ / 2));
     Mat a; a.vc = true; a.metal = true; a.tint = V3(1.f, .45f, .4f); setMat(a); drawMesh(msA, mm); Mat r; r.vc = true; r.metal = true; r.emis = V3(.8f, .15f, .1f); setMat(r); drawMesh(msR, mm);
-    float fl = 1.5f + .3f * std::sin(S.t * 55.f); Mat f; f.unlit = true; f.tint = rgbV(0xff7040); f.alpha = .9f; f.blendAdd = true; f.depthWrite = false; setMat(f);
-    drawMesh(flameMesh, mul(mm, mul(mTrans(0, FL0 - (fl - 1) * 1.2f, 0), mScale(1, fl, 1))));
+    addPlume(mm, 0, -3.7f, 0, .42f, 5.2f, rgbV(0xff7040), .8f);
   }
 }
