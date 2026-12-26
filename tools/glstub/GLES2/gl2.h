@@ -70,6 +70,7 @@ GLint glGetUniformLocation(GLuint, const GLchar*); void glLinkProgram(GLuint); v
 void glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei); void glShaderSource(GLuint, GLsizei, const GLchar* const*, const GLint*); void glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*); void glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 void glTexParameteri(GLenum, GLenum, GLint); void glUniform1f(GLint, GLfloat); void glUniform1i(GLint, GLint); void glUniform2f(GLint, GLfloat, GLfloat); void glUniform3f(GLint, GLfloat, GLfloat, GLfloat);
 void glUniform4f(GLint, GLfloat, GLfloat, GLfloat, GLfloat); void glUniformMatrix4fv(GLint, GLsizei, GLboolean, const GLfloat*); void glUseProgram(GLuint);
+void glUniformMatrix3fv(GLint, GLsizei, GLboolean, const GLfloat*);
 void glVertexAttribPointer(GLuint, GLint, GLenum, GLboolean, GLsizei, const void*); void glViewport(GLint, GLint, GLsizei, GLsizei); GLenum glGetError(void); GLenum glCheckFramebufferStatus(GLenum);
 #ifdef __cplusplus
 }

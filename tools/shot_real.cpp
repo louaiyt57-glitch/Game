@@ -4,7 +4,7 @@
 #define main gfx_main
 #include "shot_gfx.cpp"
 #undef main
-static void look(V3 p, V3 at, float fov = 50) { camPos = p; camLook = at; camFwd = (at - p).norm(); camUp = V3(0, 1, 0); camFov = fov; prevOk = false; for (int i = 0; i < 40; i++) terrainUpdate(camPos); renderScene(); blitFbo(); }
+static void look(V3 p, V3 at, float fov = 50) { camPos = p; camLook = at; camFwd = (at - p).norm(); camUp = V3(0, 1, 0); camFov = fov; prevOk = false; for (int i = 0; i < 40; i++) terrainUpdate(camPos, V3()); renderScene(); blitFbo(); }
 static bool want(const std::string& n) { return only.empty() || n.compare(0, only.size(), only) == 0; }
 static void fin(const std::string& n) { save(n); GLenum e = glGetError(); if (e) printf("%s gl %x\n", n.c_str(), e); }
 int main(int argc, char** argv) {

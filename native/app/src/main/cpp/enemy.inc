@@ -458,7 +458,7 @@ static void drawEnemies() {
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
-      const bool lo = inShadow || e.p.dist(camPos) > (perf.lvl >= 2 ? 60.f : 95.f); Mat a; a.vc = true; a.metal = a.skin = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(lo ? enJet[e.var].la : enJet[e.var].a, m);
+      const bool lo = inShadow || e.p.dist(camPos) > 95.f; Mat a; a.vc = true; a.metal = a.skin = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(lo ? enJet[e.var].la : enJet[e.var].a, m);
       Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(JET_ACC[e.var]) * (.08f + e.flashT * 3.f); setMat(r); drawMesh(lo ? enJet[e.var].lr : enJet[e.var].r, m);
       if (inShadow) continue;
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);

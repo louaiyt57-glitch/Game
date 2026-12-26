@@ -40,7 +40,8 @@ static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, flo
 static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
 static void rock(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float r) {
   floraBuild(); const float sy = .75f + rnd() * .6f; V3 s(r * 2.2f * (.8f + rnd() * .5f), r * 2.2f * sy, r * 2.2f * (.8f + rnd() * .5f)); uint8_t c[4]; terrainColor(gH(x, z) + 1, 1.f, 0, x, z, c);
-  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd());
+  const int cell = G.cellId; G.setCell(100 + ((int)std::floor(x / 180.f) + 512) * 1024 + (int)std::floor(z / 180.f) + 512);   // perf: boulders are batched per 180 m square, so the ones behind you (and outside the shadow box) are skipped
+  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd()); G.setCell(cell);
 }
 // woods, meadows and boulders for the square [cx +- half, cz +- half]
 static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int mapIdx, float density) {
@@ -57,6 +58,23 @@ static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int ma
     float r = 1.4f + rnd() * rnd() * rnd() * 11; rock(G, rnd, L, x, z, r);
     int peb = 2 + (int)(rnd() * 5.f); for (int q = 0; q < peb; q++) { float a = rnd() * 6.283f, d = r * (1.0f + rnd() * 1.6f) + 1.f, px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > gTP.wl + .5f) rock(G, rnd, L, px, pz, r * (.12f + rnd() * .3f)); }
   }
+}
+
+// perf: about half of the woods' trees are taken out again, the way a forester would: where crowns stand closest together, one of the neighbours goes. The spacing follows
+// a slow noise, so some groves stay close and others open into clearings; lone trees always stay, and those near water, roads, the airbase and outposts stand closer.
+// Works on the finished list and draws nothing from the level's random numbers, so targets, boulders and enemies are placed exactly as before.
+static const float TREE_GAP = 1.f;
+static void landThin(std::vector<TInst>& T) {
+  if (T.size() < 2) return; const float CELL_ = 24.f; const uint32_t sd = 7700u + (uint32_t)SAVE.map; struct Ord { float key, gap; int i; }; std::vector<Ord> o; o.reserve(T.size());
+  for (int i = 0; i < (int)T.size(); i++) { const TInst& t = T[i]; const float x = t.pos.x, z = t.pos.z; const bool edge = t.pos.y < gTP.wl + 7.f || roadNear(x, z, 22.f) || baseNear(x, z, 45.f);
+    const float open = tsm(.40f, .66f, tnoise(x * .0085f + 7.f, z * .0085f - 3.f, sd)), h = (thash((int)std::floor(x * 8), (int)std::floor(z * 8), sd) & 0xffff) / 65535.f;
+    const float gap = std::min(CELL_, (t.kind == TR_BUSH ? 9.f : 13.5f + 9.f * open) * TREE_GAP * (edge ? .72f : 1.f)); o.push_back({(edge ? 1.f : 0.f) + h * .8f + t.h * .012f, gap, i}); }
+  std::sort(o.begin(), o.end(), [](const Ord& a, const Ord& b) { return a.key != b.key ? a.key > b.key : a.i < b.i; });
+  std::map<int64_t, std::vector<int>> grid; std::vector<char> keep(T.size(), 0); auto cell = [&](float v) { return (int64_t)std::floor(v / CELL_) + 100000; };
+  for (const Ord& q : o) { const V3 p = T[q.i].pos; const int64_t cx = cell(p.x), cz = cell(p.z); bool ok = true;
+    for (int64_t j = cz - 1; ok && j <= cz + 1; j++) for (int64_t i = cx - 1; ok && i <= cx + 1; i++) { auto it = grid.find(i << 24 | j); if (it == grid.end()) continue; for (int k : it->second) { const float dx = T[k].pos.x - p.x, dz = T[k].pos.z - p.z; if (dx * dx + dz * dz < q.gap * q.gap) { ok = false; break; } } }
+    if (ok) { keep[q.i] = 1; grid[cx << 24 | cz].push_back(q.i); } }
+  size_t w = 0; for (size_t i = 0; i < T.size(); i++) if (keep[i]) T[w++] = T[i]; T.resize(w);
 }
 
 // ---------- outposts: the mission targets (hp 2). Meshes are vertex-coloured and authored around the origin, base at y = 0.
@@ -128,7 +146,7 @@ static bool landTank(Gen& G, Rng& rnd, float x, float z) {
 }
 
 static void buildLandCampaign(Gen& G, Rng& rnd, int level) {
-  int mi = SAVE.map; terrainSetMap(mi);
+  int mi = SAVE.map; terrainSetMap(mi);   // waits for the background thread: from here to the end of the build nothing else reads the terrain
   const float X = 300 * WK, Z = 330 * WK; LandSpots sp; float x, z;
   int nT = std::min(7, 3 + level), nK = std::min(5, 1 + (level + 1) / 2);
   for (int i = 0; i < nT; i++) if (landSpot(rnd, sp, -X * .92f, X * .92f, -Z * .92f, Z * .5f, 150, x, z, false)) { int k = (int)(rnd() * 4); gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); outpost(G, rnd, x, z, k, true); }
@@ -137,12 +155,13 @@ static void buildLandCampaign(Gen& G, Rng& rnd, int level) {
   { std::vector<V3> e; for (const Pad& p : gPads) e.push_back(V3(p.x, 0, p.z)); std::sort(e.begin(), e.end(), [](const V3& a, const V3& b) { return std::hypot(a.x - gBase.x, a.z - gBase.z) < std::hypot(b.x - gBase.x, b.z - gBase.z); }); if (e.size() > 6) e.resize(6); buildRoads(e); }
   buildBase(G, rnd); terrMapDirty = true;
   for (int cj = -3; cj <= 3; cj++) for (int ci = -2; ci <= 2; ci++) landScenery(G, rnd, ci * CSIZE * .72f, cj * CSIZE * .72f, CSIZE * .36f, mi, 1.f);
+  landThin(G.trees);
 }
 static void landChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
   float ox = ci * CSIZE, oz = cj * CSIZE; float half = CSIZE * .5f; LandSpots sp; float x, z;
   if (gBase.on && std::fabs(gBase.x - ox) <= half && std::fabs(gBase.z - oz) <= half) buildBase(G, rnd);
   for (const Pad& p : gPads) if (p.x >= ox - half && p.x < ox + half && p.z >= oz - half && p.z < oz + half) outpost(G, rnd, p.x, p.z, (int)(rnd() * 4), false);
-  landScenery(G, rnd, ox, oz, half, SAVE.map, 1.f);
+  landScenery(G, rnd, ox, oz, half, SAVE.map, 1.f); landThin(G.trees);
   int nOut = mode == MD_ENDLESS ? 2 : mode == MD_FREE ? 1 : 0;
   for (int i = 0; i < nOut; i++) if (landSpot(rnd, sp, ox - half * .85f, ox + half * .85f, oz - half * .85f, oz + half * .85f, 160, x, z, true)) outpost(G, rnd, x, z, (int)(rnd() * 4), mode == MD_ENDLESS);
   if (mode == MD_HOUSES) { int n = 2 + (int)(rnd() * 3); for (int i = 0; i < n; i++) if (landSpot(rnd, sp, ox - half * .85f, ox + half * .85f, oz - half * .85f, oz + half * .85f, 110, x, z, true)) camp(G, rnd, x, z); }
@@ -150,7 +169,7 @@ static void landChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
 }
 
 static void landInfinite() {   // free flight: the airbase and three outposts at the ends of its roads; beyond them the wild goes on for ever
-  Rng rnd(515 + SAVE.map * 7); LandSpots sp; float x, z; gPads.clear(); std::vector<V3> e;
+  Rng rnd(515 + SAVE.map * 7); LandSpots sp; float x, z; bgWait(); gPads.clear(); std::vector<V3> e;
   for (int i = 0; i < 3; i++) if (landSpot(rnd, sp, -520, 520, -480, 700, 260, x, z, false)) { gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); e.push_back(V3(x, 0, z)); }
   buildRoads(e); terrMapDirty = true;
 }

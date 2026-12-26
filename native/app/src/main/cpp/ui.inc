@@ -240,7 +240,8 @@ static void drawHud() {
   if (S.warn) { hudText("LEAVING AREA - TURN BACK", SW / 2, hudY * U, 3.2f * U, 0xff7a5a, 1); hudY += 4.6f; }
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1), w = std::max(heavyW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.4f * U)) + 9 * U, h = toastS.b.empty() ? 6.2f * U : 9.6f * U, y = std::max(hudY, 17.f) * U;   // message
     smokedBar(SW / 2 - w / 2, y, w, h, .78f * a); drawText(toastS.a.c_str(), SW / 2, y + 1.2f * U, 3.4f * U, rgba(0xffffff, a), 1, false, F_HEAVY); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, y + 5.7f * U, 2.4f * U, rgba(C_AMBER, a), 1, false); }
-  if (SAVE.set.fps) { std::snprintf(ro, 96, "%d FPS  %d DC", (int)S.fps, drawCalls); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
+  if (SAVE.set.fps) { static std::string gpu; static int ep = -1; if (ep != glEpoch) { ep = glEpoch; const char* g = (const char*)glGetString(0x1F01 /* GL_RENDERER */); gpu = g ? std::string(g).substr(0, 24) : ""; }   // one line that says it all in a screenshot: speed, slowest frame of the last second, quality step, picture size, screen, GPU
+    std::snprintf(ro, 96, "%d FPS  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
   drawControls();
 }
 

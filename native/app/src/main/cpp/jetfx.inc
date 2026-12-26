@@ -15,7 +15,7 @@ static void buildJetMeshes() {
   auto lathe = [](std::initializer_list<std::pair<float, float>> pr, int seg) { std::vector<std::pair<float, float>> P(pr); std::vector<Vert> o;   // smooth normals; u around, v along
     for (size_t i = 0; i + 1 < P.size(); i++) for (int s = 0; s < seg; s++) { auto V = [&](size_t k, int q) { float a = q * 2 * PI_ / seg; size_t k0 = k ? k - 1 : 0, k1 = std::min(P.size() - 1, k + 1); float dr = P[k1].first - P[k0].first, dy = P[k1].second - P[k0].second, l = std::max(1e-5f, std::hypot(dr, dy)); Vert v;
         v.x = std::sin(a) * P[k].first; v.y = P[k].second; v.z = std::cos(a) * P[k].first; v.nx = std::sin(a) * dy / l; v.ny = -dr / l; v.nz = std::cos(a) * dy / l; v.u = q / (float)seg; v.v = P[k].second; v.r = v.g = v.b = v.a = 255; return v; };
-      Vert a = V(i, s), b = V(i + 1, s), c = V(i + 1, s + 1), d = V(i, s + 1); for (const Vert& v : {a, b, c, a, c, d}) o.push_back(v); } return makeMesh(o); };
+      Vert a = V(i, s), b = V(i + 1, s), c = V(i + 1, s + 1), d = V(i, s + 1); for (const Vert& v : {a, b, c, a, c, d}) o.push_back(v); } return makeMesh(o, false); };
   hullMesh = lathe({{0, -.05f}, {FIRE_R, -.05f}, {FIRE_R, 1.05f}, {0, 1.05f}}, 14);
   coneMesh = lathe({{.42f, 0}, {.62f, .12f}, {.8f, .3f}, {.93f, .52f}, {1.f, .76f}, {1.03f, 1.f}}, 28);
 }
@@ -28,7 +28,7 @@ static void drawPlumes() {
   glEnable(GL_CULL_FACE); glCullFace(GL_FRONT);   // one layer per plume: the far side of the hull
   for (const Plume& p : plumes) { if (!clipVisible(p.o, p.len + p.r * 3)) continue; const M4 M = axisM(p.o, p.ax, p.r, p.len); glUniformMatrix4fv(uLoc(progJ, "u_model"), 1, GL_FALSE, M.m);
     const V3 w = camPos - p.o, ax(M.m[0], M.m[1], M.m[2]), bx(M.m[8], M.m[9], M.m[10]); const float rr = p.r; glUniform3f(uLoc(progJ, "u_lc"), w.dot(ax) / (rr * rr), w.dot(p.ax) / p.len, w.dot(bx) / (rr * rr));
-    const float dist = w.len(), steps = perf.lvl >= 2 || dist > 90.f ? 5.f : perf.lvl == 1 || dist > 45.f ? 6.f : 8.f;
+    const float dist = w.len(), steps = dist > 90.f ? 5.f : dist > 45.f ? 6.f : 8.f;
     glUniform4f(uLoc(progJ, "u_j"), p.len / rr, p.heat, std::fmod(postT * 2.f, 100.f), steps); glUniform4f(uLoc(progJ, "u_c0"), p.col.x, p.col.y, p.col.z, p.seed); glUniform4f(uLoc(progJ, "u_c1"), p.tail.x, p.tail.y, p.tail.z, FIRE_R); glDrawArrays(GL_TRIANGLES, 0, hullMesh.n); drawCalls++; }
   glCullFace(GL_BACK); glDisable(GL_CULL_FACE); glBlendEquation(GL_FUNC_ADD);
 }
@@ -84,8 +84,8 @@ static M4 prevVP; static bool prevOk = false; static float frameDt = 1 / 60.f;
 static void setupPostCam(const M4& vp) {
   const V3 rt = camFwd.cross(camUp).norm(), up = rt.cross(camFwd); const float ty = std::tan(camFov * PI_ / 360.f), tx = ty * SW / SH; const V3 c[4] = {camPos, camFwd, rt * tx, up * ty};
   for (int i = 0; i < 4; i++) for (int r = 0; r < 4; r++) pcam.m[i][r] = prevVP.m[r] * c[i].x + prevVP.m[4 + r] * c[i].y + prevVP.m[8 + r] * c[i].z + (i == 0 ? prevVP.m[12 + r] : 0.f);
-  const bool on = prevOk && S.state == 1 && !S.pause && Q() >= 1 && perf.lvl < 2 && frameDt > .002f; const float shutter = .011f + .010f * clampf(vel.len() / machSpeed(), 0.f, 1.2f);
+  const bool on = prevOk && S.state == 1 && !S.pause && Q() >= 1 && frameDt > .002f; const float shutter = .011f + .010f * clampf(vel.len() / machSpeed(), 0.f, 1.2f);
   pcam.blur = on ? std::min(1.f, shutter / frameDt) : 0.f; pcam.near = (ms.on ? camPos.dist(ms.p) : camPos.dist(shipPos)) + 11.f; pcam.maxLen = .034f; prevVP = vp; prevOk = S.state == 1;
-  pcam.hAmp = 0; if (S.state == 1 && shipVisible && Q() >= 1 && perf.lvl < 2 && !ms.on && SAVE.set.cam != 2) { const float k = S.boostOn || S.warpT > 0 ? 1.f : .45f * tsm(.35f, 1.f, S.throttle); V3 a = shipLocal(shipPos, 0, -4.9f, 0), b = a - fwdV * (7.f + 7.f * k); bool h0, h1; V3 s0 = projectPt(a, h0), s1 = projectPt(b, h1); const float da = (a - camPos).dot(camFwd), db = (b - camPos).dot(camFwd);
+  pcam.hAmp = 0; if (S.state == 1 && shipVisible && Q() >= 1 && !ms.on && SAVE.set.cam != 2) { const float k = S.boostOn || S.warpT > 0 ? 1.f : .45f * tsm(.35f, 1.f, S.throttle); V3 a = shipLocal(shipPos, 0, -4.9f, 0), b = a - fwdV * (7.f + 7.f * k); bool h0, h1; V3 s0 = projectPt(a, h0), s1 = projectPt(b, h1); const float da = (a - camPos).dot(camFwd), db = (b - camPos).dot(camFwd);
     if (k > .05f && !h0 && !h1 && da > 1.5f && db > 1.5f) { pcam.hz[0] = s0.x * .5f + .5f; pcam.hz[1] = s0.y * .5f + .5f; pcam.hz[2] = s1.x * .5f + .5f; pcam.hz[3] = s1.y * .5f + .5f; pcam.hAmp = .00105f * k; pcam.hw0 = 1.6f * shipScale / (da * ty * 2.f); pcam.hw1 = std::min(.5f, 2.3f * shipScale / (db * ty * 2.f)); } }
 }
