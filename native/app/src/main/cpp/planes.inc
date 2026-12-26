@@ -92,6 +92,13 @@ static void plFinish(std::vector<Vert>& v) {
   for (size_t i = 0; i + 2 < n; i += 3) { V3 g(v[i].nx, v[i].ny, v[i].nz); const bool side = std::fabs(g.x) > std::fabs(g.z) * 1.02f; for (int k = 0; k < 3; k++) { Vert& q = v[i + k]; q.nx = out[i + k].x; q.ny = out[i + k].y; q.nz = out[i + k].z; q.u = (side ? q.z + 3.3f : q.x) * .25f + .013f; q.v = q.y * .25f + .5f; } }
 }
 
+// the same plane with a fraction of the triangles, for the distance and for shadows: points that share a small cell (and face the same way) become one
+static std::vector<Vert> plLod(const std::vector<Vert>& v, float g) {
+  auto key = [&](const Vert& q) { const float ax = std::fabs(q.nx), ay = std::fabs(q.ny), az = std::fabs(q.nz); const int s = az >= ax && az >= ay ? (q.nz > 0 ? 1 : 2) : ax > ay ? (q.nx > 0 ? 3 : 4) : 0; auto k = [&](float x) { return (uint64_t)((int64_t)std::floor(x / g) + 2048) & 0xfffff; }; return k(q.x) << 43 | k(q.y) << 23 | k(q.z) << 3 | (uint64_t)s; };
+  const size_t n = v.size() / 3 * 3; std::vector<std::pair<uint64_t, uint32_t>> ks(n); for (size_t i = 0; i < n; i++) ks[i] = {key(v[i]) & ~(uint64_t)7, (uint32_t)i}; std::vector<uint64_t> cell(n); for (size_t i = 0; i < n; i++) { cell[i] = ks[i].first; ks[i].first = key(v[i]); } std::sort(ks.begin(), ks.end());
+  std::vector<V3> p(n); for (size_t s = 0; s < n;) { size_t e = s; V3 c; while (e < n && ks[e].first == ks[s].first) { const Vert& q = v[ks[e].second]; c += V3(q.x, q.y, q.z); e++; } c = c * (1.f / (e - s)); for (; s < e; s++) p[ks[s].second] = c; }
+  std::vector<Vert> o; for (size_t i = 0; i < n; i += 3) { if (cell[i] == cell[i + 1] || cell[i + 1] == cell[i + 2] || cell[i] == cell[i + 2]) continue; for (int k = 0; k < 3; k++) { Vert q = v[i + k]; q.x = p[i + k].x; q.y = p[i + k].y; q.z = p[i + k].z; o.push_back(q); } } return o;
+}
 static void buildPlaneMesh(int af, const Look& L, std::vector<Vert>& va, std::vector<Vert>& vr, std::vector<PSurf>* moving = nullptr) {
   const Rocket& R = L.R; const float g = R.girth; const AfDef& D = AFD[af];
   const uint32_t B = R.body, A = R.acc, DK = 0x1b1f25, MD = 0x4a525c, WH = plMix(R.body, 0xe6eaee, .55f), GL = plMix(L.glass, 0x0a1016, .35f), GLOW = plShade(L.flame, 1.15f), ST = 0x8a8f96;

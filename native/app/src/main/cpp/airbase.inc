@@ -60,7 +60,7 @@ static void bTruck(Bld& b, int kind) {
 }
 static void bTank(Bld& b, float r, float h) { b.cyl(r + 1.2f, r + 1.2f, .3f, 0, 0, 0, 0x6e6c66, 24); b.cyl(r, r, h, 0, .3f, 0, 0xc4c2b8, 24); b.cyl(r * 1.01f, r * 1.01f, .25f, 0, h * .35f, 0, 0x9c9a90, 24); b.cyl(r * 1.01f, r * 1.01f, .25f, 0, h * .7f, 0, 0x9c9a90, 24); b.cyl(r, r * .25f, r * .22f, 0, h + .3f, 0, 0xb2b0a6, 24); for (int i = 0; i < 10; i++) { float a = i * .23f; b.box(1.1f, .12f, .4f, std::sin(a) * (r + .6f), .6f + i * h / 10.f, std::cos(a) * (r + .6f), 0x77796f); } b.cyl(.12f, .12f, h, r + .25f, .3f, 0, 0x8a8c84, 6); }
 static void bMast(Bld& b, float h) { b.cyl(.35f, .18f, h, 0, 0, 0, 0x8e9290, 8); b.box(3.2f, .25f, .3f, 0, h, 0, 0x5a5e5c); for (int i = -1; i <= 1; i++) b.box(.8f, .6f, .35f, i * 1.1f, h + .2f, .1f, 0xe6e2cc); }
-static Mesh parkA[2], parkR[2]; static int parkEpoch = -1;
+static Mesh parkA[2], parkR[2], parkLA[2], parkLR[2]; static int parkEpoch = -1;
 static void parkedPlane(Gen& G, Rng& rnd, float x, float y, float z, float yaw);
 static void buildBase(Gen& G, Rng& rnd) {
   if (!gBase.on) return; G.setCell(1); std::vector<Vert>& o = G.batch(K_VC); const AirBase& B = gBase; const float yr = B.dz > .5f ? 0.f : PI_ / 2, face = std::atan2(-B.rx(), -B.rz());   // face: from the apron toward the runway

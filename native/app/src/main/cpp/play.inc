@@ -68,9 +68,9 @@ static void buildShip(int ri) {
 
 // planes parked on the airbase apron: destructible scenery that shares two meshes
 static void parkedPlane(Gen& G, Rng& rnd, float x, float y, float z, float yaw) {
-  if (parkEpoch != glEpoch) { parkEpoch = glEpoch; std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ; for (int i = 0; i < 2; i++) { Look L; L.R = RK[i ? 2 : 0]; L.R.body = i ? 0x7c8474 : 0x8d949b; L.R.acc = i ? 0x565e4c : 0x5a646e; L.flame = 0x141414; std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(i ? 2 : 0, L, va, vr, &mv); for (PSurf& q : mv) va.insert(va.end(), q.v.begin(), q.v.end()); parkA[i] = makeMesh(va); parkR[i] = makeMesh(vr); } shipEng = se; mntX = a0; mntY = b0; mntZ = c0; }
+  if (parkEpoch != glEpoch) { parkEpoch = glEpoch; std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ; for (int i = 0; i < 2; i++) { Look L; L.R = RK[i ? 2 : 0]; L.R.body = i ? 0x7c8474 : 0x8d949b; L.R.acc = i ? 0x565e4c : 0x5a646e; L.flame = 0x141414; std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(i ? 2 : 0, L, va, vr, &mv); for (PSurf& q : mv) va.insert(va.end(), q.v.begin(), q.v.end()); parkA[i] = makeMesh(va); parkR[i] = makeMesh(vr); parkLA[i] = makeMesh(plLod(va, .24f)); parkLR[i] = makeMesh(plLod(vr, .24f)); } shipEng = se; mntX = a0; mntY = b0; mntZ = c0; }
   const int k = (int)(rnd() * 2) & 1; Target* t = G.newTarget(x / WK, z / WK); t->nm = "Plane"; t->deco = true; t->tilt = (rnd() - .5f) * 2; const float s = 1.55f / WK; const M4 loc = mul(mTrans(0, 1.62f * s, 0), mul(mRotY(yaw), mul(mScale(s, s, s), mRotX(-PI_ / 2))));
-  for (int q = 0; q < 2; q++) { Part p; p.mesh = q ? &parkR[k] : &parkA[k]; p.mat.vc = true; p.mat.metal = p.mat.skin = true; p.local = loc; t->parts.push_back(p); }
+  for (int q = 0; q < 2; q++) { Part p; p.mesh = q ? &parkR[k] : &parkA[k]; p.lo = q ? &parkLR[k] : &parkLA[k]; p.mat.vc = true; p.mat.metal = p.mat.skin = true; p.local = loc; t->parts.push_back(p); }
   t->h = 5 / WK; t->w = t->d = 14 / WK; t->hp = t->maxHp = 1; t->gy = y; t->b = {(x - 5) / WK, (x + 5) / WK, y / WK, (y + 4.5f) / WK, (z - 5) / WK, (z + 5) / WK}; t->center = V3(x / WK, (y + 2.2f) / WK, z / WK);
 }
 // ---------- debris + delayed actions
@@ -185,6 +185,7 @@ struct CtrlP { float yl, rate, vl, vb, cb; };
 static const CtrlP CTRL[5] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2f}, {3, 3.4f, .7f, .55f, .9f}, {3.4f, 2.5f, 5, 4, .5f}, {4.5f, 2.3f, 5, 4, .3f}};
 static float angDiff(float a) { while (a > PI_) a -= 2 * PI_; while (a < -PI_) a += 2 * PI_; return a; }
 static V3 rotAxis(V3 v, V3 k, float a) { float c = std::cos(a), s = std::sin(a); return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c)); }   // Rodrigues rotation of v about unit axis k
+static bool inShadow = false;
 #include "wreck.inc"
 static bool shipBasisOn = false; static float gRollV = 0, gPitchV = 0, gTurnW = 0;   // pilot flight: the plane's attitude is the basis (fwdV, rgtV, upV), not yaw/pitch angles
 static M4 attBasisM() { M4 r; r.m[0] = rgtV.x; r.m[1] = rgtV.y; r.m[2] = rgtV.z; r.m[4] = upV.x; r.m[5] = upV.y; r.m[6] = upV.z; r.m[8] = -fwdV.x; r.m[9] = -fwdV.y; r.m[10] = -fwdV.z; return r; }
@@ -368,7 +369,7 @@ static V3 shipLocal(V3 pos, float lx, float ly, float lz) {   // plane-local poi
 static void endRun(const char* kick, const char* title) {
   if (S.state != 1) return; S.state = 2; S.deadT = 1.2f; S.endKick = kick; S.endTitle = title; shipVisible = false; clones.clear(); ms.on = false; recordBest();
 }
-static void wreckPlayer();
+static void wreckPlayer(); static void wreckShipBuild();
 static void die() { wreckPlayer(); S.state = 2; S.deadT = 1.5f; S.endKick = "Hull breached"; S.endTitle = "Run Over"; shipVisible = false; clones.clear(); ms.on = false; explode(shipPos, 3.4f); flash(0xff3a1a, .7f); recordBest(); }
 static void hitObstacle(float nx, float ny, float nz) {
   if (SAVE.set.ctrl == 4) {   // free flight: slow touches just slide/bounce, only fast impacts hurt
@@ -810,9 +811,9 @@ static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map 
     M4 base = targetBase(t);
     if (t->tank) { if (!clipVisible(t->center, 12)) continue; Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng)))); continue; }
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
-    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
+    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : p.lo ? *p.lo : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
   }
-  drawEnemies(); if (perf.lvl < 2) drawWreck();
+  inShadow = true; drawEnemies(); if (perf.lvl < 2) drawWreck(); inShadow = false;
   if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawShipModel(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
 }
 static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& draw) {
@@ -826,10 +827,11 @@ static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& 
   useW(WV_OBJECT); gVP = keep;
 }
 static M4 shipModelM();
-static void wreckPlayer() {   // the player's own plane, with its parts and colours, torn apart at the moment it is lost
-  std::vector<EngPt> se = shipEng; const float a0 = mntX, b0 = mntY, c0 = mntZ; std::vector<Vert> va, vr; buildPlaneMesh(SAVE.rocket % RK_N, composeLook(SAVE.rocket, -1, -1), va, vr); va.insert(va.end(), vr.begin(), vr.end()); shipEng = se; mntX = a0; mntY = b0; mntZ = c0;
-  for (WreckBit& b : wreck) if (b.set == &wreckShip) b.life = 0; wreckTear(wreckShip, va); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f);
+static void wreckShipBuild() {   // the player's own plane, with its parts and colours, ready to be torn apart: made when a run starts, so losing it costs nothing
+  static int key = -1; if (wreckShip.epoch == glEpoch && key == shipLookIdx) return; key = shipLookIdx; for (WreckBit& b : wreck) if (b.set == &wreckShip) b.life = 0;
+  std::vector<EngPt> se = shipEng; const float a0 = mntX, b0 = mntY, c0 = mntZ; std::vector<Vert> va, vr; buildPlaneMesh(SAVE.rocket % RK_N, composeLook(SAVE.rocket, -1, -1), va, vr); va.insert(va.end(), vr.begin(), vr.end()); shipEng = se; mntX = a0; mntY = b0; mntZ = c0; wreckTear(wreckShip, va);
 }
+static void wreckPlayer() { wreckShipBuild(); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f); }
 static M4 shipModelM() { return mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))); }
 static void shadowPass() {
   gShadowOn = false; gShipSh = 0; const int q = shadowQuality(); const V3 L = env.sunD.norm();
@@ -885,7 +887,7 @@ static void renderScene() {
       continue;
     }
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
-    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON) continue; const Mesh& ms = p.owns ? p.own : *p.mesh; M4 loc = p.local;
+    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON) continue; const Mesh& ms = p.owns ? p.own : p.lo && t->center.dist(camPos) > 110.f ? *p.lo : *p.mesh; M4 loc = p.local;
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
   }

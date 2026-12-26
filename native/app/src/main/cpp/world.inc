@@ -121,7 +121,7 @@ static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt
 
 struct AABB { float x0, x1, y0, y1, z0, z1; };
 enum { PT_NORMAL, PT_BEACON, PT_RING };
-struct Part { Mesh* mesh = nullptr; Mesh own; bool owns = false; Mat mat; M4 local; int type = PT_NORMAL; bool visible = true; float spin = 0, ringY = 0; };
+struct Part { Mesh* mesh = nullptr; Mesh own; bool owns = false; Mat mat; M4 local; int type = PT_NORMAL; bool visible = true; float spin = 0, ringY = 0; const Mesh* lo = nullptr; };
 struct Target {
   float px = 0, pz = 0, sc = 1, ysc = 1, rotY = 0, rotZ = 0, gy = 0, pitch = 0;   // gy: ground height under the target (final units)
   std::vector<Part> parts; int roofPart = -1;

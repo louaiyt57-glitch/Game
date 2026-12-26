@@ -417,14 +417,14 @@ static void updateCombat(float dt) {
 }
 
 // ---------- meshes
-struct EnMesh { Mesh a, r; std::vector<EngPt> eng; };
+struct EnMesh { Mesh a, r, la, lr; std::vector<EngPt> eng; };
 static EnMesh enJet[3]; static Mesh enDroneBody, enDroneGlow, enRotor; static bool enBuilt = false; static GLuint shotVbo = 0;
 static void buildEnemyMeshes() {
   if (enBuilt) return; enBuilt = true;
   std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ;   // the player's loaded plane must not be disturbed
   for (int i = 0; i < 3; i++) {
     Look L; L.R = RK[JET_AF[i]]; L.R.body = JET_BODY[i]; L.R.acc = JET_ACC[i]; L.flame = JET_FLAME[i]; L.glass = JET_GLASS[i]; L.wing = 0; L.decal = 0;
-    std::vector<Vert> va, vr; buildPlaneMesh(JET_AF[i], L, va, vr); enJet[i].a = makeMesh(va); enJet[i].r = makeMesh(vr); enJet[i].eng = shipEng; va.insert(va.end(), vr.begin(), vr.end()); wreckTear(wreckJet[i], va);
+    std::vector<Vert> va, vr; buildPlaneMesh(JET_AF[i], L, va, vr); enJet[i].a = makeMesh(va); enJet[i].r = makeMesh(vr); enJet[i].eng = shipEng; enJet[i].la = makeMesh(plLod(va, .17f)); enJet[i].lr = makeMesh(plLod(vr, .17f)); va.insert(va.end(), vr.begin(), vr.end()); wreckTear(wreckJet[i], va);
   }
   shipEng = se; mntX = a0; mntY = b0; mntZ = c0;
   // drone: local frame x right, y up, nose toward -z
@@ -450,7 +450,7 @@ static void wreckEnemy(const Enemy& e) {
 }
 // ---------- drawing
 static void drawEnemies() {
-  if (enPre && S.state == 1) { enPre = false; if (hostileMode()) buildEnemyMeshes(); }   // on the first frame of a run, not in the middle of the first fight
+  if (enPre && S.state == 1) { enPre = false; wreckShipBuild(); if (hostileMode()) buildEnemyMeshes(); }   // on the first frame of a run, not in the middle of the first fight
   drawBoss(); if (S.state == 1) drawPowerUps();
   if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
   for (Enemy& e : enemies) {
@@ -458,8 +458,9 @@ static void drawEnemies() {
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
-      Mat a; a.vc = true; a.metal = a.skin = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
-      Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(JET_ACC[e.var]) * (.08f + e.flashT * 3.f); setMat(r); drawMesh(enJet[e.var].r, m);
+      const bool lo = inShadow || e.p.dist(camPos) > (perf.lvl >= 2 ? 60.f : 95.f); Mat a; a.vc = true; a.metal = a.skin = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(lo ? enJet[e.var].la : enJet[e.var].a, m);
+      Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(JET_ACC[e.var]) * (.08f + e.flashT * 3.f); setMat(r); drawMesh(lo ? enJet[e.var].lr : enJet[e.var].r, m);
+      if (inShadow) continue;
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);
       for (const EngPt& en : enJet[e.var].eng) {
         float s = en.r / .5f * .85f, len = fl * (.55f + .4f * s), cy = en.y - 1.2f * len + .06f;
@@ -482,7 +483,7 @@ static void enemyShadows(float kx, float kz, Mat& sh) {
     float al = .4f * clampf(1.f - (e.p.y - 6.f) / 260.f, 0.f, 1.f); if (al < .03f) continue;
     sh.alpha = al; setMat(sh); M4 SM; SM.m[4] = -kx; SM.m[5] = 0; SM.m[6] = -kz; SM.m[13] = .05f;
     const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(SM, mul(mTrans(e.p.x, e.p.y, e.p.z), mul(basisM(e.rgt, e.up, e.fwd), mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)))));
-    drawMesh(enJet[e.var].a, m); drawMesh(enJet[e.var].r, m);
+    drawMesh(enJet[e.var].la, m); drawMesh(enJet[e.var].lr, m);
   }
 }
 // tracers, shells and flashes. Drawn inside the particle pass (progP: per-vertex alpha, fog): a saturated alpha-blended body so they read on bright skies,
