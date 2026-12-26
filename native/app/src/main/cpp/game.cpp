@@ -12,9 +12,13 @@
 #include <initializer_list>
 #include <functional>
 #include <mutex>
+#include <atomic>
+#include <condition_variable>
+#include <thread>
 
 namespace {
 #include "base.inc"
+#include "bgwork.inc"
 #include "data.inc"
 #include "font.inc"
 #include "gfx.inc"

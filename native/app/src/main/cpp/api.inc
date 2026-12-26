@@ -1,6 +1,6 @@
 // ---- public API (game.h)
 static void forgetGl() {   // the EGL context is gone: drop every GL id without deleting
-  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.vbo = 0; for (TreeCell& q : c->trees) q.far.vbo = q.near.vbo = 0; for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.vbo = 0; }
+  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.forget(); for (TreeCell& q : c->trees) { q.far.forget(); q.near.forget(); } for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.forget(); }
   clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
   for (int t = 0; t < 3; t++) for (int l = 0; l < 2; l++) cityMesh[t][l] = Mesh(); cityBuilt = false;
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
@@ -17,7 +17,7 @@ void gameGlInit(int w, int h) {
   if (S.state == 1 || S.state == 2) { S.state = 0; S.pause = false; settingsOpen = false; }
   applyLookNow(SAVE.rocket); shipVisible = false; previewLevel(); resizeFbo();
 }
-void gameGlLost() { glReady = false; gfxLost(); forgetGl(); }
+void gameGlLost() { bgWait(); tJobOn = false; nearJobOn = false; glReady = false; gfxLost(); forgetGl(); }
 void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
 bool gameBack() {
   if (settingsOpen) { toggleSettings(false); return true; }
@@ -27,11 +27,11 @@ bool gameBack() {
   return false;
 }
 void gameTouch(int action, int id, float x, float y) { if (glReady) handleTouch(action, id, x, y); }
-void gameFrame(float rawDt) {
-  if (!glReady) return;
+void gameFrame(float rawDt, float realDt) {
+  if (!glReady) return; if (realDt <= 0) realDt = rawDt;
   float dt = std::min(.05f, rawDt);
   if (hitStop > 0 && S.state == 1) { hitStop -= dt; dt *= .06f; }   // impact frame
-  if (S.state == 1 && !S.pause) perfTick(rawDt);
+  if (S.state == 1 && !S.pause) perfTick(realDt);
   S.t += dt; frameDt = dt; postT = std::fmod(S.t, 64.f); bool paused = S.pause || settingsOpen;
   if (!paused) {
     if (S.state == 1) { throttleTick(dt); updatePlay(dt); updateClones(dt); }
@@ -45,7 +45,7 @@ void gameFrame(float rawDt) {
   bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aMusic = (SAVE.set.music && SAVE.set.sound) ? (S.state == 1 ? (S.pause ? .25f : 1.f) : .7f) : 0.f; aMusicBpm = bossActive() ? 142.f : S.state == 1 ? 120.f : 96.f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f; aBurn = on && S.boostOn ? .9f : 0.f;
   if (S.state == 0 || S.state == 4) updateCamera(dt, 0); else if (S.state == 3) updateCamera(dt, 1); else if (!paused || S.state == 1) updateCamera(dt, 2);
   static float cullT = 0; cullT += dt; if (cullT > .25f) { cullT = 0; distCull(); }
-  static int fpsN = 0; static float fpsT = 0; fpsN++; fpsT += dt; if (fpsT >= .5f) { S.fps = fpsN / fpsT; fpsN = 0; fpsT = 0; }
+  { static int n = 0; static float t = 0, top = 0; n++; t += realDt; top = std::max(top, realDt); if (t >= 1.f) { S.fps = n / t; fpsWorst = top * 1000.f; n = 0; t = top = 0; } }
   renderScene();
   drawUI();
 }

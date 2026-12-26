@@ -653,42 +653,45 @@ static int lastCull = 1;
 static void distCull() {
   V3 cp = camPos;
   for (Target* t : targets) if (t->isCity) { bool lo = cp.dist(t->center) > LODD; if (lo != t->lo) { t->lo = lo; t->parts[0].mesh = &cityMesh[t->ty][lo ? 1 : 0]; } }
-  int lvl = perf.lvl >= 1 ? 2 : SAVE.set.cull;
+  const int lvl = SAVE.set.cull;   // the player's own choice: the adaptive quality never takes anything out of the world
   { float dens = env.fogD, fb = 3.f / dens, fh = 2.4f / dens;
     for (Target* t : targets) { if (!t->alive && !(t->cT >= 0 && t->cT < 1)) continue; if (!t->deco && !t->isCity && !t->house) continue; t->visible = cp.dist(t->center) < (t->isCity ? fb : fh); } }
   if (lvl != 2) {
     if (lastCull == 2) { for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = true; for (Target* t : targets) if (t->alive || (t->cT >= 0 && t->cT < 1)) t->visible = true; }
     lastCull = lvl; return;
   }
-  lastCull = 2; float far = std::min(2.6f / env.fogD, perf.lvl >= 3 ? 450.f : 2600.f);
+  lastCull = 2; float far = std::min(2.6f / env.fogD, 2600.f);
   for (Chunk* c : chunks) for (auto& m : c->meshes) m.vis = cp.dist(m.m.c) - m.m.r < far;
   for (Target* t : targets) { if (!t->alive && !(t->cT >= 0 && t->cT < 1)) continue; t->visible = cp.dist(t->center) < far; }
 }
 static void resizeFbo();
-// Adaptive quality: when frames stay slower than ~45 fps for about two seconds, step down one level (at most 3, reset every run). Resolution is the
-// main lever on a fill-bound phone GPU, so every level renders fewer pixels; the far mountains and trees are only trimmed at the last level.
-//   1: 86% render scale (74% of the pixels), shadow map at most Normal, view-distance culling
-//   2: 75% scale (56%), no sun shadows, lighter effects
-//   3: 67% scale (44%), trees and props culled at 450 m, the two far mountain rings dropped
-static const float PERF_SLOW_MS = 22.f;
+// Adaptive quality: only the resolution of the 3D picture moves (the interface is always drawn at full resolution). Shadows, effects, trees, boulders, mountains and
+// view distance stay as they are at every step. The step is kept in the save file, so a phone settles once and starts there the next time.
+//   step 0..5: 100, 90, 82, 74, 67, 67% render scale (never below what the game used before); multisampling 4x, from step 3 on 2x, at the last step the post pass smooths edges alone
+static const int PERF_N = 6; static const float PERF_K[PERF_N] = {1.f, .90f, .82f, .74f, .67f, .67f};
 #ifdef BR_DBG
 static bool perfAdaptive = false;   // desktop harnesses feed made-up frame times (1/30, 1/20 s): keep full quality there unless a test switches this on
 #else
 static bool perfAdaptive = true;
 #endif
-static void applyPerf() { distCull(); toast("Smoothing performance", "Level " + std::to_string(perf.lvl) + " of 3", 1.1f); }   // renderScene's resizeFbo picks up the new scale
-static void perfTick(float raw) {
-  if (!perfAdaptive || raw > .25f || perf.lvl >= 3) return;
-  if (perf.warm > 0) { perf.warm -= raw; return; }
-  perf.ema += (raw * 1000 - perf.ema) * .06f;
-  if (perf.ema > PERF_SLOW_MS) { perf.slow += raw; if (perf.slow > 2.f) { perf.lvl++; perf.slow = 0; perf.ema = 16; perf.warm = 1.2f; applyPerf(); } }
-  else perf.slow = std::max(0.f, perf.slow - raw * .5f);
+static void perfTick(float raw) {   // looks at windows of 0.7 s; the two slowest frames of a window are left out, so a single hitch does not cost resolution
+  if (!perfAdaptive || raw > .25f) return;
+  if (perf.warm > 0) { perf.warm -= raw; perf.sum = perf.top = 0; perf.n = 0; return; }
+  static float top2 = 0; const float msr = raw * 1000.f; perf.sum += msr; perf.n++; perf.sinceUp += raw; if (msr > perf.top) { top2 = perf.n > 1 ? perf.top : 0; perf.top = msr; } else top2 = std::max(top2, msr);
+  if (perf.sum < 700.f || perf.n < 6) return;
+  const float ms = (perf.sum - perf.top - top2) / (perf.n - 2); perf.sum = perf.top = top2 = 0; perf.n = 0;
+  if (ms > 19.5f && perf.lvl < PERF_N - 1) {
+    if (perf.lvl >= 3 && ms < 24.f) return;   // above 40 fps the last steps are not worth their softness
+    if (perf.sinceUp < 12.f) perf.upWait = std::min(600.f, perf.upWait * 3.f);   // the step up did not hold: try again much later
+    const float want = PERF_K[perf.lvl] * std::sqrt(18.f / ms); int to = perf.lvl + 1; while (to < std::min(PERF_N - 2, perf.lvl + 2) && PERF_K[to] > want) to++;
+    perf.lvl = to; perf.warm = .5f; perf.good = 0; perf.sinceUp = 1e9f; return; }
+  if (ms < 17.4f && perf.lvl > 0) { perf.good += .7f; if (perf.good > perf.upWait) { perf.lvl--; perf.good = 0; perf.sinceUp = 0; perf.warm = .5f; } } else perf.good = 0;
 }
-static int msaaWant() { return perf.lvl == 0 ? 4 : perf.lvl == 1 ? 4 : 0; }
-static float renderScale() { static const float k[4] = {1.f, .86f, .75f, .67f}; return k[std::max(0, std::min(3, perf.lvl))]; }
+static int msaaWant() { return perf.lvl < 3 ? 4 : perf.lvl < 5 ? 2 : 0; }
+static float renderScale() { return PERF_K[std::max(0, std::min(PERF_N - 1, perf.lvl))]; }
 static int blockSize() {   // Auto: SH / 720 rounded, i.e. 540 lines on a 1080p phone, 720 on a 1440p one; smoothed + edge anti-aliasing
   int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));
-  bool smooth = SAVE.set.px == 0 || b <= 2; return b + (perf.lvl >= 3 && !smooth ? 1 : 0);   // chunky pixel sizes keep whole-pixel steps
+  bool smooth = SAVE.set.px == 0 || b <= 2; return b + (perf.lvl >= 4 && !smooth ? 1 : 0);   // chunky pixel sizes keep whole-pixel steps
 }
 static void resizeFbo() { int b = blockSize(); fbLinear = SAVE.set.px == 0 || b <= 2; const float k = fbLinear ? renderScale() / b : 1.f / b;
   setupFbo(std::max(2, (int)std::ceil(SW * k - .01f)), std::max(2, (int)std::ceil(SH * k - .01f)), msaaWant()); }
@@ -701,7 +704,7 @@ static void startRun() {
   const Rocket& R = cur(); applyLookNow(SAVE.rocket);
   S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, SAVE.stage) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
   jetFxReset(); S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
-  { const int keep = std::max(0, perf.lvl - 1); perf = Perf(); perf.lvl = keep; perf.warm = 3; }   // a phone that needed smoothing last run starts one step below it instead of stuttering through every level again
+  { const int keep = perf.lvl; perf = Perf(); perf.lvl = keep; perf.warm = 2; }   // start where the phone settled last time
   resizeFbo(); delayed.clear();
   applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
   S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0; resultsOpen = false; stageStatsReset();
@@ -732,6 +735,7 @@ static void lightSetup() {
   linSun = sq3(env.sunC) * 1.85f; linHemi = sq3(env.hemiS) * 1.12f + sq3(env.fogC) * .12f; linHemiG = sq3(env.hemiG) * .8f + linSun * (.035f * std::max(env.sunD.y, .2f)); linFogD = env.fogD * .30f; nightK = 1.f - tsm(.25f, .32f, linHemi.y);
 }
 static V3 projectPt(V3 p, bool& behind);
+static uint32_t frameNo = 0;   // counts rendered frames
 #include "clouds.inc"
 #include "jetfx.inc"
 // ---------- scene rendering
@@ -739,7 +743,7 @@ static const Mat* tankMat() { static Mat m; m.vc = true; return &m; }
 // ---------- sun shadow map: one orthographic map along the sun direction, centred ahead of the camera. Terrain, trees, outposts, tanks and aircraft all cast
 // into it, and the world shader reads it with 4-tap PCF. Planes of the shadow box are snapped to whole texels so the shadows do not crawl.
 static bool gShadowOn = false; static M4 gShVP;
-static int shadowQuality() { int q = SAVE.set.shadow; if (perf.lvl >= 2) q = 0; else if (perf.lvl >= 1) q = std::min(q, 1); return q; }
+static int shadowQuality() { return SAVE.set.shadow; }
 static M4 gSsVP; static float gShipSh = 0;   // the plane's own shadow map: matrix and strength on things far below
 static void setSceneUniforms(const M4& vp) {
   const V3 fc = sq3(env.fogC), c0 = sq3(rgbV(0xff8a30)) * (env.pi0 * 1.5f), c1 = engLightC * env.pi1, w = cloudWind(); terrTime = S.t;
@@ -790,21 +794,29 @@ static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind poin
   behind = w <= 0; float aw = std::max(1e-4f, std::fabs(w)); return V3(x / aw, y / aw, 0);
 }
 // forests: near cells get their detailed mesh (at most one new one per frame), far cells the baked pictures
-static float treeNearR() { return Q() >= 1 && perf.lvl < 2 ? 210.f : perf.lvl >= 3 ? 70.f : 130.f; }
-static void treesUpdate(bool all) {
-  const float R = treeNearR(); TreeCell* best = nullptr; float bd = 1e9f; static std::vector<Vert> v;
-  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = std::max(0.f, q.c.dist(camPos) - q.r); if (q.near.vbo) { if (d > R + 70.f) q.near.release(); } else if (d < R && (all || (d < bd))) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); } else { bd = d; best = &q; } } }
-  if (best) { v.clear(); for (const TInst& T : best->t) stampTree(v, T); best->near = makeMesh(v); }
+static const float TREE_R = 210.f;
+struct NearJob : BgJob { uint32_t gen = 0; Chunk* c = nullptr; size_t k = 0; std::vector<TInst> t; std::vector<Vert> v; MeshData d; };
+static NearJob nearJob; static bool nearJobOn = false;
+static void treesUpdate(bool all) {   // the background thread makes the detailed cells a little before they are needed; they are swapped in complete
+  static std::vector<Vert> v; float bd = 1e9f; Chunk* bc = nullptr; size_t bk = 0;
+  if (nearJobOn && nearJob.done.load(std::memory_order_acquire)) { nearJobOn = false; if (nearJob.gen == worldGen) { TreeCell& q = nearJob.c->trees[nearJob.k]; if (!q.near.vbo) q.near = uploadMesh(nearJob.d.v, nearJob.d.i); } }
+  for (Chunk* c : chunks) for (size_t k = 0; k < c->trees.size(); k++) { TreeCell& q = c->trees[k]; const float d = std::max(0.f, q.c.dist(camPos) - q.r);
+    if (q.near.vbo) { if (d > TREE_R + 130.f) q.near.release(); }
+    else if (d < TREE_R + 80.f) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); } else if (d < bd) { bd = d; bc = c; bk = k; } } }
+  if (bc && !nearJobOn) { NearJob& j = nearJob; j.gen = worldGen; j.c = bc; j.k = bk; j.t = bc->trees[bk].t; nearJobOn = true; j.run = [&j] { j.v.clear(); for (const TInst& T : j.t) stampTree(j.v, T); weldMesh(j.v, j.d); }; bgStart(j); }
 }
 static void drawTrees(bool shadow) {
-  const float R = treeNearR(), far = perf.lvl >= 3 ? 700.f : 3200.f; bool set = false;
-  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; if (!set) { set = true; Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m); } drawMesh(!shadow && q.near.vbo && d < R + 40.f ? q.near : q.far, M4()); }
+  struct Ref { float d; TreeCell* q; }; static std::vector<Ref> ord; ord.clear(); const float R = TREE_R + 20.f, far = 3200.f;
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; ord.push_back({d, &q}); }
+  if (ord.empty()) return; if (!shadow) std::sort(ord.begin(), ord.end(), [](const Ref& a, const Ref& b) { return a.d < b.d; });   // perf: nearest first, what stands behind is rejected before it is shaded
+  Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m);
+  for (const Ref& o : ord) drawMesh(!shadow && o.q->near.vbo && o.d < R ? o.q->near : o.q->far, M4());
 }
 static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
     for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
-  { for (int i = 0; i < U_N; i++) wU[i] = uLoc(progShF, wNames[i]); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); for (int i = 0; i < U_N; i++) wU[i] = uLoc(progSh, wNames[i]); glUseProgram(progSh); }
+  { drawSolid = false; std::memcpy(wU, wUSh[1], sizeof(GLint) * U_N); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N); glUseProgram(progSh); drawSolid = true; }
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
     M4 base = targetBase(t);
@@ -812,17 +824,17 @@ static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map 
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
     for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : p.lo ? *p.lo : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
   }
-  inShadow = true; drawEnemies(); if (perf.lvl < 2) drawWreck(); inShadow = false;
+  inShadow = true; drawEnemies(); drawWreck(); inShadow = false;
   if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawShipModel(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
 }
 static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& draw) {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, rt.f); glViewport(0, 0, rt.n, rt.n); glClearColor(1, 1, 1, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_CULL_FACE);
-  M4 keep = gVP; gVP = vp; for (int i = 0; i < U_N; i++) wU[i] = uLoc(progSh, wNames[i]);
+  M4 keep = gVP; gVP = vp; std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N);
   glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, vp.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
-  draw(); discardDepth();   // perf: the shadow depth buffer is not needed after the pass
+  drawSolid = true; draw(); drawSolid = false; discardDepth();   // perf: the shadow depth buffer is not needed after the pass
   useW(WV_OBJECT); gVP = keep;
 }
 static M4 shipModelM();
@@ -833,7 +845,7 @@ static void wreckShipBuild() {   // the player's own plane, with its parts and c
 static void wreckPlayer() { wreckShipBuild(); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f); }
 static M4 shipModelM() { return mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))); }
 static void shadowPass() {
-  gShadowOn = false; gShipSh = 0; const int q = shadowQuality(); const V3 L = env.sunD.norm();
+  const bool had = gShadowOn; gShadowOn = false; gShipSh = 0; const int q = shadowQuality(); const V3 L = env.sunD.norm();
   if (!SAVE.set.shadow || env.sunD.y < .12f || !terrBuilt) return;
   if (shipVisible && (S.state == 1 || S.state == 2 || S.state == 3)) {   // your plane: a tight 512 px map (a few centimetres per pixel), so fins, wings and missiles shade each other. Cheap enough for every quality level.
     shShip.setup(512); const float E = 5.6f * shipScale; const M4 V = mLookAt(shipPos + L * 60.f, shipPos, V3(0, 1, 0)); gSsVP = mul(mOrtho(-E, E, -E, E, 60.f - E, 60.f + E), V);
@@ -842,6 +854,9 @@ static void shadowPass() {
   }
   if (!q || S.state == 3) return;
   const int N = q == 2 ? 1536 : 1024; const float E = q == 2 ? 400.f : 300.f, DIST = 1300.f;
+  // perf: the wide map is refreshed every second frame (the clouds take the other one). It is fixed to the ground, so what stands still keeps its shadow exactly; only moving shadows are one frame older.
+  static uint32_t gen = 0; static int ep = -1; static V3 at, dir; const bool keep = had && shMap.n == N && gen == worldGen && ep == glEpoch && !S.snap && (frameNo & 1) && at.dist(camPos) < 14.f && dir.dot(camFwd) > .97f;
+  if (keep) { gShadowOn = true; return; } gen = worldGen; ep = glEpoch; at = camPos; dir = camFwd;
   shMap.setup(N);
   V3 C = camPos + camFwd * (E * .55f); C.y = gH(C.x, C.z);
   M4 V = mLookAt(C + L * DIST, C, V3(0, 1, 0));
@@ -850,27 +865,29 @@ static void shadowPass() {
   V = mLookAt(C + L * DIST, C, V3(0, 1, 0)); gShVP = mul(mOrtho(-E, E, -E, E, DIST - 1000.f, DIST + 600.f), V);
   const bool own = gShipSh > 0; drawIntoShadow(shMap, gShVP, [&] { drawShadowCasters(own); }); gShadowOn = true;
 }
+// perf: drivers finish compiling a shader the first time it is drawn with a given blend state, which showed as a stutter at the first explosion, the first flame or the
+// first water of a run. Every program is drawn once into a corner nobody sees, right after start-up.
+static void warmShaders() {
+  static int ep = -1; if (ep == glEpoch || !fbo) return; ep = glEpoch;
+  glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, 2, 2); glDepthMask(GL_FALSE); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tWhite);
+  static const float z[36] = {0}; GLuint vb; glGenBuffers(1, &vb); glBindBuffer(GL_ARRAY_BUFFER, vb); glBufferData(GL_ARRAY_BUFFER, sizeof z, z, GL_STREAM_DRAW); for (int i = 0; i < 4; i++) { glVertexAttribPointer(i, 2, GL_FLOAT, GL_FALSE, 0, (void*)0); glEnableVertexAttribArray(i); }
+  auto go = [&](GLuint p, int blend) { glUseProgram(p); if (blend) { glEnable(GL_BLEND); if (blend == 1) sceneBlend(false); else if (blend == 2) sceneBlend(true); else glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); } else glDisable(GL_BLEND); glDrawArrays(GL_TRIANGLES, 0, 3); };
+  for (int v = 0; v < WV_N; v++) go(progW[v], v == WV_WATER ? 1 : 0); go(progW[WV_OBJECT], 1); go(progS, 0); go(progP, 1); go(progP, 2); go(progV, 3); go(progJ, 3); go(progK, 1); go(progQ, 3); go(progWk, 1);
+  glDisable(GL_BLEND); glDepthMask(GL_TRUE); glDeleteBuffers(1, &vb); glUseProgram(0);
+}
 static void renderScene() {
-  resizeFbo(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
+  resizeFbo(); warmShaders(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
-  terrainUpdate(camPos); setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
+  frameNo++; { static V3 last; V3 cv = (camPos - last) * (1.f / std::max(.004f, frameDt)); last = camPos; if (cv.len() > 400.f) cv = V3(); terrainUpdate(camPos, cv); } setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
   const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != SAVE.map) buildClouds(SAVE.map);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   drawCalls = 0; glDisable(GL_CULL_FACE);
-  // sky (rotation-only view)
-  { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
-    glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
-    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform1f(uLoc(progS, "u_star"), nightK); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f));
-    glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
-    glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); }
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL);
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, perf.lvl >= 3 ? 4 : T_LV - 1); useW(WV_OBJECT); }
+  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, T_LV - 1); useW(WV_OBJECT); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
@@ -890,6 +907,14 @@ static void renderScene() {
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
   }
+  // sky (rotation-only view). perf: drawn after everything solid, on the far plane, so it is only shaded where it shows; the water comes after it because it lets things through
+  { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
+    glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
+    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform1f(uLoc(progS, "u_star"), nightK); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f));
+    glDepthMask(GL_FALSE); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
+    glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
   drawWater(camPos);
   drawEnemies(); drawEnemyMissiles();
   // ship, clones, debris

@@ -1,8 +1,9 @@
 // ---- rendering engine: shaders, meshes, procedural pixel textures, particles, low-res FBO
 struct Vert { float x, y, z, nx, ny, nz, u, v; uint8_t r, g, b, a; };
 struct Mesh {
-  GLuint vbo = 0; int n = 0; V3 c; float r = 0;
-  void release() { if (vbo) glDeleteBuffers(1, &vbo); vbo = 0; n = 0; }
+  GLuint vbo = 0, ibo = 0, ibs = 0; int n = 0; V3 c; float r = 0;   // n: vertices to draw (indices when ibo is set)
+  void release() { if (vbo) glDeleteBuffers(1, &vbo); if (ibo) glDeleteBuffers(1, &ibo); if (ibs) glDeleteBuffers(1, &ibs); vbo = ibo = ibs = 0; n = 0; }
+  void forget() { vbo = ibo = ibs = 0; }   // the GL context is gone
 };
 static bool glReady = false;
 static std::vector<GLuint> deadBufs;
@@ -32,15 +33,15 @@ static GLuint progW[WV_N] = {0, 0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
 // Keys are (program, name pointer): pass string literals or other static names only. Cleared in initGfx and gfxLost.
 struct ULocE { GLuint p; const char* n; GLint l; };
-static ULocE uLocT[320]; static int uLocN = 0;
+static ULocE uLocT[512]; static int uLocN = 0;
 static GLint uLoc(GLuint p, const char* n) {
   for (int i = 0; i < uLocN; i++) if (uLocT[i].p == p && uLocT[i].n == n) return uLocT[i].l;
-  GLint l = glGetUniformLocation(p, n); if (uLocN < 320) uLocT[uLocN++] = {p, n, l}; return l;
+  GLint l = glGetUniformLocation(p, n); if (uLocN < 512) uLocT[uLocN++] = {p, n, l}; return l;
 }
 static GLint wU[48];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul"};
-static GLint wUV[WV_N][U_N];
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_MOR, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul", "u_mor"};
+static GLint wUV[WV_N][U_N], wUSh[2][U_N];   // wUSh: the shadow programs, solid and foliage
 static void useW(int v) { glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
 
 // scene environment (set per map, per frame)
@@ -51,15 +52,34 @@ struct Env {
 static Env env;
 static M4 gVP; static V3 gCam, gCamF; static float gFov = 62;
 
-static Mesh makeMesh(const std::vector<Vert>& v) {
+// perf: triangles are built as loose corners, three vertices each; identical corners are merged here and drawn through an index buffer, so the GPU transforms
+// every vertex once instead of up to six times (planes, trees and boulders shrink to a third or less). Same triangles, same order, same picture.
+struct MeshData { std::vector<Vert> v; std::vector<unsigned short> i, s; };   // i empty: draw v as it is. s: the same triangles for the shadow maps, which only care about positions: corners that differ in normal or colour alone are one vertex there
+static void weldMesh(const std::vector<Vert>& s, MeshData& o) {
+  o.v.clear(); o.i.clear(); o.s.clear(); const size_t n = s.size(); size_t cap = 64; while (cap < n * 2) cap <<= 1; std::vector<int> tab(cap, -1); o.i.reserve(n);
+  for (const Vert& q : s) { uint32_t w[9], h = 2166136261u; std::memcpy(w, &q, sizeof w); for (uint32_t k : w) { h = (h ^ k) * 16777619u; h ^= h >> 15; } size_t p = h & (cap - 1);
+    while (tab[p] >= 0 && std::memcmp(&o.v[tab[p]], &q, sizeof(Vert))) p = (p + 1) & (cap - 1);
+    if (tab[p] < 0) { if (o.v.size() >= 65535) { o.v = s; o.i.clear(); return; } tab[p] = (int)o.v.size(); o.v.push_back(q); } o.i.push_back((unsigned short)tab[p]); }
+  std::fill(tab.begin(), tab.end(), -1); static thread_local std::vector<unsigned short> to; to.resize(o.v.size()); size_t uniq = 0;
+  for (size_t k = 0; k < o.v.size(); k++) { uint32_t w[3], h = 2166136261u; std::memcpy(w, &o.v[k], sizeof w); for (uint32_t q : w) { h = (h ^ q) * 16777619u; h ^= h >> 15; } size_t p = h & (cap - 1);
+    while (tab[p] >= 0 && std::memcmp(&o.v[tab[p]], &o.v[k], 12)) p = (p + 1) & (cap - 1); if (tab[p] < 0) { tab[p] = (int)k; uniq++; } to[k] = (unsigned short)tab[p]; }
+  o.s.clear(); if (uniq * 4 < o.v.size() * 3) { o.s.resize(o.i.size()); for (size_t k = 0; k < o.i.size(); k++) o.s[k] = to[o.i[k]]; }
+}
+static_assert(sizeof(Vert) == 36, "weldMesh compares vertices as nine words");
+static Mesh uploadMesh(const std::vector<Vert>& v, const std::vector<unsigned short>& ix, const std::vector<unsigned short>& sx = {}) {
   Mesh m; if (v.empty()) return m;
   glGenBuffers(1, &m.vbo); glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
   glBufferData(GL_ARRAY_BUFFER, v.size() * sizeof(Vert), v.data(), GL_STATIC_DRAW);
-  m.n = (int)v.size();
+  if (!ix.empty()) { glGenBuffers(1, &m.ibo); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, ix.size() * 2, ix.data(), GL_STATIC_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); }
+  if (!sx.empty()) { glGenBuffers(1, &m.ibs); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, m.ibs); glBufferData(GL_ELEMENT_ARRAY_BUFFER, sx.size() * 2, sx.data(), GL_STATIC_DRAW); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); }
+  m.n = (int)(ix.empty() ? v.size() : ix.size());
   V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
   for (auto& q : v) { lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); lo.z = std::min(lo.z, q.z); hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); hi.z = std::max(hi.z, q.z); }
   m.c = (lo + hi) * .5f; m.r = (hi - lo).len() * .5f;
   return m;
+}
+static Mesh makeMesh(const std::vector<Vert>& v, bool index = true) {   // index = false: for the few meshes that are drawn by hand with glDrawArrays
+  if (!index || v.size() < 36) return uploadMesh(v, {}); MeshData d; weldMesh(v, d); return uploadMesh(d.v, d.i, d.s);
 }
 
 // ---------- materials
@@ -81,7 +101,7 @@ static void setMat(const Mat& m) {
   glUniform1f(wU[U_BLEND], (m.blend || m.blendAdd) ? 1.f : 0.f);
   glDepthMask(m.depthWrite ? GL_TRUE : GL_FALSE);
 }
-static int drawCalls = 0;
+static float fpsWorst = 0; static int drawCalls = 0; static bool drawSolid = false;   // drawSolid: the solid shadow program is on
 static void drawMesh(const Mesh& m, const M4& model) {
   if (!m.vbo || !m.n) return;
   glBindBuffer(GL_ARRAY_BUFFER, m.vbo);
@@ -90,7 +110,9 @@ static void drawMesh(const Mesh& m, const M4& model) {
   glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
   glVertexAttribPointer(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vert), (void*)32);
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, model.m);
-  glDrawArrays(GL_TRIANGLES, 0, m.n); drawCalls++;
+  if (m.ibo) { glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, drawSolid && m.ibs ? m.ibs : m.ibo); glDrawElements(GL_TRIANGLES, m.n, GL_UNSIGNED_SHORT, (void*)0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); }
+  else glDrawArrays(GL_TRIANGLES, 0, m.n);
+  drawCalls++;
 }
 // frustum test of a bounding sphere (world space)
 static bool sphereVisible(V3 c, float r) {
@@ -626,10 +648,11 @@ static void blitFbo() {
 }
 
 static void initGfx() {
-  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
+  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n#define RINGS\n", "#define WATER\n#define RINGS\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
   progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
   progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
+  for (int i = 0; i < U_N; i++) { wUSh[0][i] = glGetUniformLocation(progSh, wNames[i]); wUSh[1][i] = glGetUniformLocation(progShF, wNames[i]); }
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tSkin = texSkin(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
   pRing.tex = tRingS; pGlow.tex = tGlow;
@@ -641,7 +664,7 @@ static void initGfx() {
     sv.push_back({a.x, a.y, a.z, 0, 0, 0, u0, v0, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, u1, v1, 255, 255, 255, 255}); sv.push_back({b.x, b.y, b.z, 0, 0, 0, u1, v0, 255, 255, 255, 255});
     sv.push_back({a.x, a.y, a.z, 0, 0, 0, u0, v0, 255, 255, 255, 255}); sv.push_back({d.x, d.y, d.z, 0, 0, 0, u0, v1, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, u1, v1, 255, 255, 255, 255});
   }
-  skyMesh = makeMesh(sv);
+  skyMesh = makeMesh(sv, false);
   std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
     pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
   groundMesh = makeMesh(gv);

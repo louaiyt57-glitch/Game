@@ -40,7 +40,8 @@ static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, flo
 static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
 static void rock(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float r) {
   floraBuild(); const float sy = .75f + rnd() * .6f; V3 s(r * 2.2f * (.8f + rnd() * .5f), r * 2.2f * sy, r * 2.2f * (.8f + rnd() * .5f)); uint8_t c[4]; terrainColor(gH(x, z) + 1, 1.f, 0, x, z, c);
-  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd());
+  const int cell = G.cellId; G.setCell(100 + ((int)std::floor(x / 180.f) + 512) * 1024 + (int)std::floor(z / 180.f) + 512);   // perf: boulders are batched per 180 m square, so the ones behind you (and outside the shadow box) are skipped
+  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd()); G.setCell(cell);
 }
 // woods, meadows and boulders for the square [cx +- half, cz +- half]
 static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int mapIdx, float density) {
@@ -128,7 +129,7 @@ static bool landTank(Gen& G, Rng& rnd, float x, float z) {
 }
 
 static void buildLandCampaign(Gen& G, Rng& rnd, int level) {
-  int mi = SAVE.map; terrainSetMap(mi);
+  int mi = SAVE.map; terrainSetMap(mi);   // waits for the background thread: from here to the end of the build nothing else reads the terrain
   const float X = 300 * WK, Z = 330 * WK; LandSpots sp; float x, z;
   int nT = std::min(7, 3 + level), nK = std::min(5, 1 + (level + 1) / 2);
   for (int i = 0; i < nT; i++) if (landSpot(rnd, sp, -X * .92f, X * .92f, -Z * .92f, Z * .5f, 150, x, z, false)) { int k = (int)(rnd() * 4); gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); outpost(G, rnd, x, z, k, true); }
@@ -150,7 +151,7 @@ static void landChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
 }
 
 static void landInfinite() {   // free flight: the airbase and three outposts at the ends of its roads; beyond them the wild goes on for ever
-  Rng rnd(515 + SAVE.map * 7); LandSpots sp; float x, z; gPads.clear(); std::vector<V3> e;
+  Rng rnd(515 + SAVE.map * 7); LandSpots sp; float x, z; bgWait(); gPads.clear(); std::vector<V3> e;
   for (int i = 0; i < 3; i++) if (landSpot(rnd, sp, -520, 520, -480, 700, 260, x, z, false)) { gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); e.push_back(V3(x, 0, z)); }
   buildRoads(e); terrMapDirty = true;
 }
