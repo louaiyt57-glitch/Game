@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <atomic>
 #include <condition_variable>
