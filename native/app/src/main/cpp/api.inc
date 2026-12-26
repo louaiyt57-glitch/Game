@@ -4,7 +4,7 @@ static void forgetGl() {   // the EGL context is gone: drop every GL id without 
   clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
   for (int t = 0; t < 3; t++) for (int l = 0; l < 2; l++) cityMesh[t][l] = Mesh(); cityBuilt = false;
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
-  tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); shipA = Mesh(); shipR = Mesh(); shipSurf.clear(); cubeMesh = Mesh(); shipLookIdx = -1;
+  tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); allyProp = Mesh(); shipA = Mesh(); shipR = Mesh(); shipSurf.clear(); cubeMesh = Mesh(); shipLookIdx = -1;
   for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
   curMapIdx = -1; tFlora = 0; enemyForgetGl();
 }
@@ -38,7 +38,7 @@ void gameFrame(float rawDt) {
     else if (S.state == 2) S.deadT -= dt;
     else if (S.state == 3) { shipBasisOn = false; shipScale = (wsOpen ? 1.15f : .95f) * clampf(SAVE.size / 100.f, .7f, 1.25f); shipPitch = .15f; shipYaw = S.t * .9f; shipBodyRoll = std::sin(S.t) * .15f; flameLen = (1 + .22f * std::sin(S.t * 55)) * RK[S.hSel].flame; S.boostOn = false; S.warpT = 0; }
     updateTargets(dt); if (S.state == 1) updateCombat(dt);   // after updateTargets: the tank guns own the turret angle
-    updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); updateDebris(dt);
+    updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); updateDebris(dt); updateWreck(dt);
     updateSurfaces(dt); updateJetFx(dt); S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14); ambient(dt);
     flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
   }

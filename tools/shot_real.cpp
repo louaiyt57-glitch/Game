@@ -30,6 +30,16 @@ int main(int argc, char** argv) {
   for (int k = 0; k < 9; k++) { std::string b = "far_" + std::to_string(k); land(b.c_str(), k, V3(0, 0, 300), V3(-1, .03f, .25f), 210, 40); }
   for (int k = 0; k < 5; k++) { std::string b = "boss_" + std::to_string(k); if (!want(b)) continue; launch(k); S.level = 5 * (k + 1); S.mode = MD_CAMPAIGN; hold(3, V3(0, 260, 500), V3(0, 0, -1), 48); bossReset(); bossBegin(); shipVisible = false; for (int i = 0; i < 6; i++) bossPose(.03f); look(bs.p + bs.fwd * 92.f + bs.rgt * 30.f + V3(0, 14, 0), bs.p, 50); fin(b); bossReset(); shipVisible = true; }
   if (want("bank")) { launch(8); hold(26, V3(200, 160, 500), V3(-.35f, .02f, -1), 70, .8f); fin("bank"); }
+  for (int k = 0; k < 4; k++) for (int w = 0; w < 2; w++) { std::string b = "wreck_" + std::to_string(k) + "_" + std::to_string(w); if (!want(b)) continue; srand(5 + k + w * 9); launch(k == 1 ? 1 : k == 2 ? 8 : 0); S.mode = MD_CAMPAIGN; hold(6, V3(200, k == 2 ? 120 : gH(200, 300) + 70, 400), V3(-.35f, 0, -1), 48); enemies.clear(); shipVisible = false;
+    Enemy e; e.type = k < 3 ? EN_JET : EN_DRONE; e.var = k % 3; e.p = shipPos + fwdV * 60.f + rgtV * -22.f; e.fwd = (rgtV + fwdV * .3f).norm(); e.up = V3(0, 1, 0); e.rgt = e.fwd.cross(e.up).norm(); e.v = e.fwd * 44.f; e.sp = 44; enemies.push_back(e); V3 cp = shipPos + V3(0, 8, 0); drawEnemies(); enemies.back().alive = true; V3 at = e.p; killEnemy(enemies.back(), false);
+    const float cap[3] = {.25f, .8f, 1.7f}; int q = 0; float t = 0; while (q < 3) { t += 1 / 40.f; pFire.update(1 / 40.f); pSmoke.update(1 / 40.f); pRing.update(1 / 40.f); pGlow.update(1 / 40.f); updateDebris(1 / 40.f);
+#ifdef REAL_NEW
+      updateWreck(1 / 40.f); { V3 c; int n = 0; for (auto& x : wreck) if (x.life > 0) { c += x.pos; n++; } if (n) at = c * (1.f / n); }
+#else
+      at += V3(0, -13 * t / 40, 0);
+#endif
+      for (auto& f : flares) f.life -= 1 / 40.f; if (t >= cap[q]) { look(cp, at, 40 - 8 * q); fin(b + "_t" + std::to_string(q)); q++; } } shipVisible = true; }
+  for (int k = 0; k < 2; k++) { std::string b = "ally_" + std::to_string(k); if (!want(b)) continue; launch(k ? 8 : 0); S.mode = MD_CAMPAIGN; S.level = k ? 3 : 2; missionInit(); hold(3, V3(0, 260, 500), V3(0, 0, -1), 48); shipVisible = false; enemies.clear(); V3 c = ally.p; look(c + (k ? V3(-46, 12, -40) : V3(-52, 26, 62)), c + V3(0, k ? 0 : 7, 0), 50); fin(b); shipVisible = true; }
 #ifdef REAL_NEW   // views that need the airbase (build with -DREAL_NEW on versions that have it)
   for (int k = 0; k < 9; k++) { std::string b = "base_" + std::to_string(k); if (!want(b) && !(only.size() > b.size() && only.compare(0, b.size(), b) == 0)) continue; launch(k); shipVisible = false; const AirBase& B = gBase; printf("map %d base %d at %.0f %.0f h %.0f\n", k, (int)B.on, B.x, B.z, B.h);
     auto P = [&](float u, float v, float h) { return V3(B.wx(u, v), B.h + h, B.wz(u, v)); };
