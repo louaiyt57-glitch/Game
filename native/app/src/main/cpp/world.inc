@@ -8,7 +8,7 @@ static const Rocket RK[] = {
   {"wraith", "Wraith", "Stealth crescent: tiny hitbox, dodge ready in 0.6 s. SPECIAL: 2.5 s phase warp.", 1400, 0x2e323c, 0x6f6a8c, 38, 66, 1.15f, 3, .4f, .18f, .6f, .7f, .9f, 1, 1.3f, SP_WARP, "WARP", 15, false, {4, 5, 2}},
   {"titan", "Titan", "Twin-boom bomber: hull 5, huge engines. SPECIAL: nova shockwave wipes out all close targets.", 1900, 0xa89c84, 0x5c503c, 34, 62, .85f, 5, .4f, .18f, 1.3f, 1.15f, 1, 1.2f, 1, SP_NOVA, "NOVA", 18, false, {2, 2, 5}}};
 static const int RK_N = 5;
-static const uint32_t AF_FLAME[RK_N] = {0x8cc8ff, 0xff7a24, 0xffa340, 0xffb070, 0xffa81c};   // every airframe burns in its own colour
+static const uint32_t AF_FLAME[RK_N] = {0x8cc8ff, 0xff7a24, 0xffa340, 0xb890ff, 0xffa81c};   // every airframe burns in its own colour at the nozzle; the tip cools to orange
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND, MK_LAND };   // MK_LAND: the procedural terrain worlds (every map now)

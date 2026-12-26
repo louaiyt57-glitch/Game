@@ -5,6 +5,8 @@
 extern "C" {
 #endif
 typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typedef int GLsizei; typedef float GLfloat; typedef unsigned char GLboolean; typedef unsigned int GLbitfield; typedef char GLchar; typedef ptrdiff_t GLsizeiptr; typedef unsigned char GLubyte;
+#define GL_FUNC_ADD 0x8006
+#define GL_FUNC_REVERSE_SUBTRACT 0x800B
 #define GL_FALSE 0
 #define GL_TRUE 1
 #define GL_TRIANGLES 4
@@ -58,7 +60,7 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_FRAMEBUFFER_COMPLETE 0x8CD5
 #define GL_LINEAR_MIPMAP_NEAREST 0x2701
 void glActiveTexture(GLenum); void glAttachShader(GLuint, GLuint); void glBindAttribLocation(GLuint, GLuint, const GLchar*); void glBindBuffer(GLenum, GLuint); void glBindFramebuffer(GLenum, GLuint);
-void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield); void glCullFace(GLenum); const GLubyte* glGetString(GLenum);
+void glBindRenderbuffer(GLenum, GLuint); void glBindTexture(GLenum, GLuint); void glBlendFunc(GLenum, GLenum); void glBlendEquation(GLenum); void glBlendEquationSeparate(GLenum, GLenum); void glBlendFuncSeparate(GLenum, GLenum, GLenum, GLenum); void glBufferData(GLenum, GLsizeiptr, const void*, GLenum); void glClear(GLbitfield); void glCullFace(GLenum); const GLubyte* glGetString(GLenum);
 void glClearColor(GLfloat, GLfloat, GLfloat, GLfloat); void glCompileShader(GLuint); GLuint glCreateProgram(void); GLuint glCreateShader(GLenum); void glDeleteBuffers(GLsizei, const GLuint*);
 void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GLsizei, const GLuint*); void glDeleteTextures(GLsizei, const GLuint*); void glDepthFunc(GLenum); void glPolygonOffset(GLfloat, GLfloat); void glDepthMask(GLboolean);
 void glDisable(GLenum); void glDisableVertexAttribArray(GLuint); void glDrawArrays(GLenum, GLint, GLsizei); void glDrawElements(GLenum, GLsizei, GLenum, const void*); void glEnable(GLenum); void glEnableVertexAttribArray(GLuint);

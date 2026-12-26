@@ -188,17 +188,26 @@ static const char* VFS =
   " else{float k=v_col.a;float e=smoothstep(1.0-k,1.25-k*.55,t.b*.75+t.a*.45);float a=t.a*e;if(a<.005)discard;float heat=clamp(t.r*1.25*k+e*.25,0.0,1.0);\n"
   "  vec3 c=v_col.rgb*v_col.rgb*mix(.35,2.6,heat*heat)+vec3(1.3,.75,.25)*pow(heat,5.0);gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*a*(1.0-f*.6),a*.72);}}\n";
 
-// ---------- jet exhaust: the plume is a line of glowing gas. The shader finds how close the view ray passes to that line, so it looks solid from any angle,
-// with a white-hot core, shock diamonds and a soft outer flame. Drawn on the back faces of a hull around the plume.
-static const char* JVS = "attribute vec3 a_pos;uniform mat4 u_vp;uniform mat4 u_model;varying vec3 v_pos;void main(){vec4 w=u_model*vec4(a_pos,1.0);v_pos=w.xyz;gl_Position=u_vp*w;}\n";
+// ---------- jet exhaust: burning gas, marched through in a few steps in the flame's own space (x, z in nozzle radii, y = 0 at the nozzle .. 1 at the tip).
+// Two scrolling noise reads tear the gas into tongues that open up toward the tip; the core is white-hot with shock diamonds at high thrust, the body burns in the
+// colour of the plane and cools into the tail colour. Alpha = how much of the picture behind is covered, so the fire keeps its colour in front of a bright sky.
+static const char* JVS = "attribute vec3 a_pos;uniform mat4 u_vp;uniform mat4 u_model;varying vec3 v_p;void main(){v_p=a_pos;gl_Position=u_vp*(u_model*vec4(a_pos,1.0));}\n";
 static const char* JFS =
-  GLSL_HP "uniform vec3 u_cam;uniform vec3 u_o;uniform vec3 u_ax;uniform vec4 u_j;uniform vec3 u_col;varying vec3 v_pos;\n"   // u_o nozzle, u_ax direction of the flame, u_j: radius, length, heat, time
-  "void main(){vec3 v=normalize(v_pos-u_cam),w0=u_cam-u_o;float b=dot(v,u_ax),d=dot(v,w0),e=dot(u_ax,w0);float den=max(1.0-b*b,.03);float y=clamp((e-b*d)/den,0.0,u_j.y);\n"
-  " vec3 q=u_o+u_ax*y-u_cam;q-=v*dot(q,v);float rho=length(q);float x=y/u_j.y;\n"
-  " float fl=.92+.08*sin(u_j.w*61.0+y*2.3)+.05*sin(u_j.w*97.0-y*5.1);float r=u_j.x*(1.0+.35*sin(x*3.1)-.75*x);\n"
-  " float glow=exp(-rho*rho/(r*r)*2.2),core=exp(-rho*rho/(r*r)*9.0);float fall=pow(1.0-x,1.4);float dia=pow(abs(cos(y/u_j.x*1.15)),8.0)*exp(-x*2.6)*u_j.z;\n"
-  " float th=min(.55/sqrt(den),1.9);vec3 c=u_col*(glow*fall*.75*(1.0+u_j.z))+mix(u_col,vec3(1.0,.96,.9),.55)*(core*(fall*fall*(1.1+1.6*u_j.z)+dia*1.6));c*=th*fl;\n"
-  " c=min(sqrt(c*.4),1.0);gl_FragColor=vec4(c,1.0);}\n";
+  GLSL_HP "uniform sampler2D u_det;uniform vec3 u_lc;uniform vec4 u_j;uniform vec4 u_c0;uniform vec4 u_c1;varying vec3 v_p;\n"   // u_lc: camera in flame space. u_j: length / radius, heat, scroll, steps. u_c0: root colour + seed. u_c1: tail colour + hull radius
+  "void main(){vec3 d=v_p-u_lc;float R=u_c1.w;float a=max(dot(d.xz,d.xz),1e-6),b=dot(u_lc.xz,d.xz),q=sqrt(max(b*b-a*(dot(u_lc.xz,u_lc.xz)-R*R),0.0));float t0=(-b-q)/a,t1=(-b+q)/a;\n"
+  " float iy=1.0/(abs(d.y)<1e-5?1e-5:d.y);float y0=(-.05-u_lc.y)*iy,y1=(1.05-u_lc.y)*iy;t0=max(max(t0,min(y0,y1)),0.0);t1=min(t1,max(y0,y1));if(t1<=t0)discard;\n"
+  " float h=u_j.y,dt=(t1-t0)/u_j.w;float ds=dt*length(d*vec3(1.0,u_j.x,1.0));float T=1.0;vec3 L=vec3(0.0);\n"
+  " vec3 p=u_lc+d*(t0+dt*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))));vec3 sp=d*dt;\n"
+  " for(int i=0;i<10;i++){if(float(i)>=u_j.w||T<.03)break;float y=clamp(p.y,0.0,1.0),Y=y*u_j.x;\n"
+  "  float w=mix(.76,1.10,smoothstep(0.0,.20,y))*(1.0-.58*y*y),rr=length(p.xz)/w,tb=.16+1.15*y;if(rr<1.05+tb){\n"   // outside the reach of the tongues: nothing to look up
+  "  vec3 n1=texture2D(u_det,vec2(p.x*.115+u_c0.w,Y*.036-u_j.z)).rgb,n2=texture2D(u_det,vec2(p.z*.150-u_c0.w,Y*.064-u_j.z*1.45)).rgb;float n=(n1.b*.55+n2.b*.45-.5)*1.8,fn=(n1.r+n2.r-1.0);n+=fn*.5;float r=rr+n*tb;\n"
+  "  float den=smoothstep(1.05,.50,r)*smoothstep(-.05,.02,p.y)*clamp((1.0-y)*2.4+n*2.4*y,0.0,1.0);\n"
+  "  if(den>.004){float core=smoothstep(.80,.05,r);float dia=pow(.5+.5*cos(Y*1.9),4.0)*exp(-y*2.6)*smoothstep(.5,1.0,h)*smoothstep(.62,.08,rr);\n"
+  "   float m=smoothstep(.04,.44,y+n*.20+(1.0-core)*.10);vec3 c=u_c0.rgb*((1.0-m)*(1.0-m)*(1.0-m))+u_c1.rgb*m;c*=(.72+.28*h)*(1.0-.15*y)*(.75+.45*core)*(1.0+n*.8);\n"    // filaments: hotter and cooler strands
+  "   float hot=smoothstep(.55,.0,r)*(1.0-smoothstep(.05,.24+.36*h,y));c+=mix(u_c0.rgb,vec3(1.0,.82,.50),.25+.6*m)*(hot*(.50+.80*h)+dia*1.4);\n"
+  "   float al=1.0-exp(-den*ds*(.50+.8*core+dia)*(.50+.75*h));L+=max(c,vec3(0.0))*(T*al);T*=1.0-al;}}\n"
+  "  p+=sp;}\n"
+  " float A=1.0-T;if(A<.006)discard;gl_FragColor=vec4(sqrt(clamp(L/A*.4,0.0,1.0))*A,A*(.30+.70*A));}\n";
 // ---------- condensation cone around the plane near the speed of sound
 static const char* KVS = "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;uniform mat4 u_vp;uniform mat4 u_model;varying vec3 v_pos;varying vec3 v_n;varying vec2 v_uv;void main(){vec4 w=u_model*vec4(a_pos,1.0);v_pos=w.xyz;v_n=mat3(u_model)*a_nrm;v_uv=a_uv;gl_Position=u_vp*w;}\n";
 static const char* KFS =
@@ -250,7 +259,7 @@ static const char* UFS = "precision mediump float;uniform sampler2D u_tex;unifor
 // ---------- bloom chain: bright parts of the picture, shrunk step by step and blended back up into one wide, soft glow. All in the same sqrt encoding as the scene.
 static const char* BVS = "attribute vec2 a_pos;varying vec2 v_uv;void main(){v_uv=a_pos*.5+.5;gl_Position=vec4(a_pos,0.0,1.0);}\n";
 static const char* BFS = GLSL_HP "uniform sampler2D u_tex;uniform sampler2D u_t2;uniform vec4 u_t;uniform float u_mode;varying vec2 v_uv;\n"
-  "vec3 bp(vec2 o){vec3 c=texture2D(u_tex,v_uv+o*u_t.xy).rgb;c*=c*2.5;float m=max(c.r,max(c.g,c.b));return c*(max(m-u_t.z,0.0)/(m+.6));}\n"
+  "vec3 bp(vec2 o){vec4 t=texture2D(u_tex,v_uv+o*u_t.xy);vec3 c=t.rgb*t.rgb*2.5;float f=1.0-smoothstep(.03,.13,t.a);float m=max(c.r,max(c.g,c.b));return c*(max(m-u_t.z*(1.0-.85*f),0.0)/(m+.6)*(1.0+u_t.w*f));}\n"   // engine fire leaves (almost) no distance in alpha: it glows at any brightness, in its own colour
   "void main(){vec2 o=u_t.xy;\n"
   " if(u_mode<.5){vec3 c=bp(vec2(-1.0,-1.0))+bp(vec2(1.0,-1.0))+bp(vec2(-1.0,1.0))+bp(vec2(1.0,1.0));gl_FragColor=vec4(sqrt(min(c*.1,1.0)),1.0);}\n"
   " else{vec3 c=(texture2D(u_tex,v_uv+o).rgb+texture2D(u_tex,v_uv-o).rgb+texture2D(u_tex,v_uv+vec2(o.x,-o.y)).rgb+texture2D(u_tex,v_uv+vec2(-o.x,o.y)).rgb)*.25;if(u_mode>1.5)c=mix(c,texture2D(u_t2,v_uv).rgb,u_t.w);gl_FragColor=vec4(c,1.0);}}\n";
@@ -279,7 +288,7 @@ static const char* FFS =
   " if(dot(vel/u_texel,vel/u_texel)>2.2){c=texture2D(u_tex,uv).rgb;float ws=1.0;float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n"
   "  for(int i=0;i<6;i++){vec2 o=uv+vel*((float(i)+.5+jt*.8)/6.0-.5);vec4 s=texture2D(u_tex,o);float w=step(u_mb.y,dist(s.a));c+=s.rgb*w;ws+=w;}c/=ws;}\n"                       // streak the background only: your plane stays sharp
   " else c=fx(uv);\n"
-  " c*=c*2.5;vec3 b=texture2D(u_bl,uv).rgb;c+=b*b*(10.0*u_g.z);c*=u_g.w;c=sqrt(aces(c));\n"
+  " c*=c*2.5;vec3 b=texture2D(u_bl,uv).rgb;c+=b*b*(10.0*u_g.z*mix(.30,1.0,smoothstep(.0,.50,texture2D(u_tex,uv).a)));c*=u_g.w;c=sqrt(aces(c));\n"   // the fire itself (alpha near 0) takes little of its own bloom: the halo stands around it and its strands stay readable
   " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
   " c=mix(c,c*c*(3.0-2.0*c),u_g.x);l=dot(c,vec3(.299,.587,.114));c*=mix(vec3(1.0),u_shT*1.9,.16*(1.0-smoothstep(0.0,.55,l)));c*=mix(vec3(1.0),u_hiT*1.45,.10*smoothstep(.35,1.0,l));\n"
   " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"

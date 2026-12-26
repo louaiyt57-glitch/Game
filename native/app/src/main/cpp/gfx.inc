@@ -491,7 +491,7 @@ struct Rt { GLuint f = 0, t = 0; int w = 0, h = 0;
   void setup(int W, int H) { W = std::max(4, W); H = std::max(4, H); if (f && W == w && H == h) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); } w = W; h = H;
     t = makeTex(w, h, nullptr, false, false, true); glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); }
   void bind() { glBindFramebuffer(GL_FRAMEBUFFER, f); glViewport(0, 0, w, h); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } };
-static Rt rtB[3], rtU[2], rtCloud; static GLuint triVbo = 0;
+static const int BLOOM_N = 4; static Rt rtB[BLOOM_N], rtU[BLOOM_N - 1], rtCloud; static GLuint triVbo = 0;
 static void fullTri() {   // one triangle that covers the target
   static const float v[6] = {-1, -1, 3, -1, -1, 3}; if (!triVbo) { glGenBuffers(1, &triVbo); glBindBuffer(GL_ARRAY_BUFFER, triVbo); glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW); }
   glBindBuffer(GL_ARRAY_BUFFER, triVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, (void*)0); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -586,14 +586,15 @@ static void uiLayer() {
 struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; };
 static PostCam pcam; static float postT = 0; static bool postHangar = false;   // the hangar looks into bright haze: expose a little darker
    // postT: game clock, wrapped
-static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16, then back up; each target is small, the whole chain costs less than one full-size pass
+static const float FIRE_BLOOM = 7.f;   // extra glow of the engine flames
+static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16 -> 1/32, then back up; each target is small, the whole chain costs less than one full-size pass
   glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glUseProgram(progB); glUniform1i(uLoc(progB, "u_tex"), 0); glUniform1i(uLoc(progB, "u_t2"), 1); GLint ut = uLoc(progB, "u_t"), um = uLoc(progB, "u_mode");
-  int w = fbW / 4, h = fbH / 4; for (int i = 0; i < 3; i++) { rtB[i].setup(w >> i, h >> i); if (i < 2) rtU[i].setup(w >> i, h >> i); }
+  int w = fbW / 4, h = fbH / 4; for (int i = 0; i < BLOOM_N; i++) { rtB[i].setup(std::max(1, w >> i), std::max(1, h >> i)); if (i < BLOOM_N - 1) rtU[i].setup(std::max(1, w >> i), std::max(1, h >> i)); }
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  rtB[0].bind(); glUniform1f(um, 0.f); glUniform4f(ut, 1.f / fbW, 1.f / fbH, post.thr, 0.f); fullTri();
-  for (int i = 1; i < 3; i++) { rtB[i].bind(); glBindTexture(GL_TEXTURE_2D, rtB[i - 1].t); glUniform1f(um, 1.f); glUniform4f(ut, 1.f / rtB[i - 1].w, 1.f / rtB[i - 1].h, 0, 0); fullTri(); }
-  for (int i = 1; i >= 0; i--) { rtU[i].bind(); const Rt& lo = i == 1 ? rtB[2] : rtU[1]; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtB[i].t); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, lo.t);
-    glUniform1f(um, 2.f); glUniform4f(ut, .75f / lo.w, .75f / lo.h, 0, i == 1 ? .45f : .4f); fullTri(); }
+  rtB[0].bind(); glUniform1f(um, 0.f); glUniform4f(ut, 1.f / fbW, 1.f / fbH, post.thr, FIRE_BLOOM); fullTri();
+  for (int i = 1; i < BLOOM_N; i++) { rtB[i].bind(); glBindTexture(GL_TEXTURE_2D, rtB[i - 1].t); glUniform1f(um, 1.f); glUniform4f(ut, 1.f / rtB[i - 1].w, 1.f / rtB[i - 1].h, 0, 0); fullTri(); }
+  for (int i = BLOOM_N - 2; i >= 0; i--) { rtU[i].bind(); const Rt& lo = i == BLOOM_N - 2 ? rtB[BLOOM_N - 1] : rtU[i + 1]; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtB[i].t); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, lo.t);
+    glUniform1f(um, 2.f); glUniform4f(ut, .75f / lo.w, .75f / lo.h, 0, i ? .45f : .4f); fullTri(); }
 }
 static void blitFbo() {
   bloomPass();
