@@ -45,7 +45,7 @@ static const char* WFS =
   " vec2 cuv=(v_pos.xz+u_sunD.xz*(max(u_wxp.z-v_pos.y,0.0)/max(u_sunD.y,.3))+u_wxp.xy)/4096.0;return sh*(1.0-u_wxp.w*texture2D(u_wx,cuv).g);}\n"          // drifting cloud shadows
   "vec3 envc(vec3 r){return texture2D(u_env,vec2(atan(r.z,r.x)*.1591549,acos(clamp(r.y,-1.0,1.0))*.3183099)).rgb;}\n"
   "vec3 plights(vec3 n){vec3 d0=u_pl0.xyz-v_pos;float a0=clamp(1.0-length(d0)/u_pl0.w,0.0,1.0);vec3 d1=u_pl1.xyz-v_pos;float a1=clamp(1.0-length(d1)/u_pl1.w,0.0,1.0);\n"
-  " return u_plc0*(a0*a0*a0*(max(dot(n,normalize(d0)),0.0)*.85+.15))+u_plc1*(a1*a1*a1*(max(dot(n,normalize(d1)),0.0)*.85+.15));}\n"
+  " return u_plc0*(a0*a0*a0*(max(dot(n,normalize(d0)),0.0)*.85+.15))+u_plc1*(a1*a1*a1*max(dot(n,normalize(d1))*.68+.32,0.0));}\n"   // light 1 = the engine fire: a long source, so it wraps round what it lights
   "void put(vec3 col,float al,vec3 vd,float dist){\n"                                                       // aerial perspective: near haze takes the colour of the sky, far haze that of the horizon, brighter toward the sun; thinner up high
   " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float f=1.0-exp(-dist*u_fogD*(.45+.75*exp(-hy*.010)));if(u_unlit>1.5)f=0.0;\n"
   " vec3 fc=mix(u_hemiS*.55+u_fogC*.25,u_fogC,f)+u_sunC*pow(max(dot(vd,u_sunD),0.0),6.0)*.16;\n"
@@ -101,6 +101,7 @@ static const char* WFS =
   " vec3 col=mix(body,sky,F)+u_sunC*gl*sv*(.25+.75*F)*mix(1.0,.35,ice);\n"
   " float fz=w3.a*.55+w2.a*.45;float roll=sin(dd*1.15-t*1.25+w1.b*7.0)*.5+.5;float foam=smoothstep(900.0,250.0,dist)*smoothstep(3.4,.1,dd)*smoothstep(.36,.62,fz+roll*.28-dd*.06)+smoothstep(.45,0.0,dd)*.8*fr1;\n"
   " foam+=smoothstep(.73,.92,hgt)*smoothstep(.5,.72,fz)*.55*fr1*smoothstep(5.0,14.0,dd);foam=clamp(foam,0.0,1.0)*(1.0-ice)*(1.0-lava);col=mix(col,vec3(.82,.88,.9)*(lit*.42),foam);\n"
+  " if(u_plc1.r+u_plc1.g+u_plc1.b>.01){vec3 fd=u_pl1.xyz-v_pos;float fl=length(fd);float fc=max(dot(normalize(vec3(r.x,abs(r.y),r.z)),fd/fl),0.0);float fr=clamp(1.0-fl/110.0,0.0,1.0);float fg=(pow(fc,14.0)*.16+pow(fc,70.0)*.95)*fr*fr*(.30+.70*F);float pa=clamp(1.0-fl/(u_pl1.w*1.25),0.0,1.0);fg+=pa*pa*(.04+.90*smoothstep(.42,.80,hgt+(w3.b-.5)*.35*fr2));col+=u_plc1*fg*(1.0-lava);gl+=fg;}\n"   // engine fire mirrored in the waves: a broken streak that tightens as you come down
   " float al=clamp(max(max(ab*u_alpha+.04,F),foam)+gl*.3,0.0,1.0);\n"
   " if(ice>.5){float ck=1.0-smoothstep(0.0,.045,abs(w1.b-w2.b));vec3 ic=mix(vec3(.30,.47,.60),vec3(.62,.74,.82),smoothstep(.35,.65,w1.a*.5+w2.a*.5));col=mix(ic*lit*.55+vec3(.35)*ck*lit*.3,sky,F*.7+.05)+u_sunC*gl*sv*.25;al=.96;}\n"      // frozen lakes: clouded ice with pale cracks
   " if(lava>.5){float c=abs(w1.b-w2.b*.9-.02);float k=1.0-smoothstep(0.0,.2,c+.05*w3.b);vec3 hot=mix(vec3(.05,.008,.002),vec3(2.4,.42,.03),k*k)+vec3(1.6,1.0,.25)*pow(k,9.0);col=hot*(.85+.15*sin(t*1.3+w1.b*9.0))+u_hemiS*.02;al=1.0;}\n"       // lava: dark crust, glowing cracks
@@ -121,7 +122,8 @@ static const char* WFS =
   "  float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);float F=pow(1.0-ndv,5.0);vec3 e=envc(reflect(vd,n));e=e*e*2.5;\n"
   "  float kd=.80-.46*bare;vec3 sp=mix(vec3(.04),alb,.20+.72*bare);float re=(.35+.75*gls)*(1.0-.85*matt),tight=(.15+1.5*gls*gls)*(1.0-matt);\n"
   "  if(glass>.5){float up=clamp(n.y*.5+.5,0.0,1.0);kd=.35+.25*up;sp=vec3(.12)+alb*.25;re=1.0;tight=3.2;al=clamp(max(u_alpha,.38+.55*F),0.0,1.0);}\n"      // the cockpit shows darkly through the tint; sky and sun lie on top
-  "  col=alb*l*kd+e*(sp*.85+F*mix(.30,.95,glass)*re)*mix(.65,1.0,sv)*(1.0-.85*matt)+u_sunC*sv*(sp+F*.5)*(pow(nh,22.0)*.5*re+pow(nh,mix(90.0,240.0,max(gls,glass)))*3.4*tight)*step(.001,ndl)+u_emis*u_emis*1.6;}\n"
+  "  col=alb*l*kd+e*(sp*.85+F*mix(.30,.95,glass)*re)*mix(.65,1.0,sv)*(1.0-.85*matt)+u_sunC*sv*(sp+F*.5)*(pow(nh,22.0)*.5*re+pow(nh,mix(90.0,240.0,max(gls,glass)))*3.4*tight)*step(.001,ndl)+u_emis*u_emis*1.6;\n"
+  "  vec3 fd=u_pl1.xyz-v_pos;float fl=length(fd);float fa=clamp(1.0-fl/u_pl1.w,0.0,1.0);float fs=max(dot(reflect(vd,n),fd/fl),0.0);col+=u_plc1*(sp*.6+.10+F*.5)*(fa*fa*(pow(fs,5.0)*.55+pow(fs,30.0)*1.6)*(1.0-.8*matt));}\n"   // the fire mirrored in paint and glass
   " else{vec3 an=abs(n);vec2 q=an.y>.6?v_pos.xz:an.x>an.z?v_pos.zy:v_pos.xy;vec4 d1=texture2D(u_det,q*.031),d2=texture2D(u_det,q*vec2(.11,.017)+.37);\n"       // concrete, painted steel, soil: weathered with stains and streaks
   "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);alb*=(.62+.76*d1.b)*(.80+.40*d2.b)*(.9+.2*d1.r);\n"
   "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);col=alb*l+u_emis*u_emis*1.6+u_sunC*pow(max(dot(n,h),0.0),24.0)*.04*sv*ndl;}\n"
@@ -214,6 +216,23 @@ static const char* KFS =
   GLSL_HP "uniform vec3 u_cam;uniform vec3 u_col;uniform vec2 u_k;uniform sampler2D u_det;varying vec3 v_pos;varying vec3 v_n;varying vec2 v_uv;\n"    // u_k: strength, time
   "void main(){float y=v_uv.y;float nz=texture2D(u_det,vec2(v_uv.x*2.0,y*.6-u_k.y*1.7)).b*.6+texture2D(u_det,vec2(v_uv.x*5.0,y*1.3-u_k.y*3.1)).b*.4;\n"
   " float rim=1.0-abs(dot(normalize(v_n),normalize(v_pos-u_cam)));float a=smoothstep(0.0,.05,y)*pow(max(1.0-y,0.0),1.15)*(.55+1.5*rim*rim)*smoothstep(.12,.62,nz+.25*(1.0-y));a*=u_k.x;if(a<.004)discard;gl_FragColor=vec4(sqrt(clamp(u_col*.4,0.0,1.0)),min(a,.85));}\n";
+
+// ---------- wake on the water behind a low plane (lowfly.inc). v_w: metres sideways, metres flown, strength, age
+static const char* WKVS = "attribute vec3 a_pos;attribute vec4 a_w;uniform mat4 u_vp;varying vec3 v_pos;varying vec4 v_w;void main(){v_pos=a_pos;v_w=a_w;gl_Position=u_vp*vec4(a_pos,1.0);}\n";
+static const char* WKFS =
+  GLSL_HP "uniform sampler2D u_wav;uniform vec3 u_cam;uniform float u_time;uniform float u_fogD;uniform vec3 u_lit;uniform vec3 u_sky;uniform vec4 u_pl;uniform vec3 u_plc;varying vec3 v_pos;varying vec4 v_w;\n"
+  "void main(){float s=max(v_w.z,0.0),g=v_w.w,x=abs(v_w.x);if(s<.006)discard;float half_=2.6+(4.0+9.0*s)*pow(g,.75)+1.6*s;\n"
+  " vec4 n1=texture2D(u_wav,v_pos.xz*.043+vec2(u_time*.01,0.0)),n2=texture2D(u_wav,v_pos.zx*.131-vec2(0.0,u_time*.017));float nz=n1.a*.55+n2.a*.45;\n"
+  " float d=length(v_pos-u_cam);vec3 fd=u_pl.xyz-v_pos;float fa=clamp(1.0-length(fd)/u_pl.w,0.0,1.0);\n"
+  " if(v_w.x>900.0){float t=v_w.x-1000.0;vec4 s1=texture2D(u_wav,vec2(v_w.y*.050,t*.22-g*.42)),s2=texture2D(u_wav,vec2(v_w.y*.170+.3,t*.60-g*1.05));float n=s1.a*.6+s2.a*.4;\n"      // a curtain of spray: dense at the foot, torn into threads at the top
+  "  float al=smoothstep(t*.95-.12,t*.95+.42,n+.10)*(1.0-t)*smoothstep(-.02,.30,t)*1.25*smoothstep(0.0,.10,g)*smoothstep(1.25,.45,g)*min(1.0,s*1.5)*.80*exp(-u_fogD*.6*d);if(al<.005)discard;\n"
+  "  vec3 c=u_lit*(.72+.5*n)+u_plc*(fa*fa*.7);gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0)),al);return;}\n"
+  " float arm=half_*.74+(n1.b-.5)*2.4;float a1=exp(-pow((x-arm)/(.60+.45*s+.5*g),2.0));float mid=exp(-pow(x/(1.0+1.2*s+1.6*g),2.0));\n"
+  " vec4 st=texture2D(u_wav,vec2(v_w.y*.022,v_w.x*.16));float lace=nz*.62+st.a*.38;\n"                                               // foam laces: streaks drawn out along the path
+  " float th=.70-.25*s+.10*g;float foam=mid*smoothstep(th,th+.30,lace+.16*exp(-g*2.2))*.95+a1*smoothstep(.60-.30*s,.95-.25*s,nz)*exp(-g*.5)*.9;\n"
+  " float rp=sin(v_w.x*sign(v_w.x)*1.15-v_w.y*.62+n1.b*3.0)*smoothstep(half_*1.0,half_*.55,x)*smoothstep(.0,.35,g);\n"       // ripples fan out between the arms
+  " float fo=clamp(foam*min(1.0,s*1.9)*smoothstep(0.0,.07,g),0.0,.88);float ra=abs(rp)*.34*min(1.0,s*1.8);float a=clamp(fo+ra*(1.0-fo),0.0,1.0)*exp(-u_fogD*.6*d);if(a<.005)discard;\n"
+  " vec3 c=mix(rp>0.0?u_sky*.9:u_sky*.10,u_lit*(.7+.45*n2.b)+u_plc*(fa*fa*.55),fo/max(fo+ra*(1.0-fo),.001));gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0)),a);}\n";
 
 // ---------- sky dome: painted gradient, high clouds, stars and far ranges from a texture; the sun (or moon) disc and its glow are added here in HDR. Texture alpha = open sky.
 static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;varying vec3 v_d;void main(){v_uv=a_uv;v_d=a_pos;gl_Position=u_vp*vec4(a_pos,1.0);}\n";

@@ -10,7 +10,7 @@ static V3 camPos, camLook, camFwd, camUp(0, 1, 0); static float camFov = 62;
 static const float ZERO3[3] = {0, 0, 0};
 
 // ---------- ship meshes
-static void addPlume(const M4& m, float x, float y, float z, float r, float len, V3 col, float heat, const V3* tail = nullptr); static void jetFxReset(); static float fovKick = 0;   // jetfx.inc
+static void addPlume(const M4& m, float x, float y, float z, float r, float len, V3 col, float heat, const V3* tail = nullptr); static void jetFxReset(); static V3 fireCol(V3 c); static V3 fireTail(V3 c); static V3 engLightC(1.f, .28f, .04f); static float fovKick = 0;   // jetfx.inc
 static const float CL_BASE = 312.f, CL_TOP = 505.f;   // the cloud layer (clouds.inc)
 static V3 shipTip(3.9f, -2.3f, 0);   // wingtip in the plane's own frame
 static Mesh shipA, shipR, msA, msR; struct ShipSurf { int type; float side; V3 o, ax; Mesh m; }; static std::vector<ShipSurf> shipSurf; static float surfRoll = 0, surfPitch = 0, surfYaw = 0, gearK = 0;   // hinged surfaces of the player's plane and where they stand (-1..1), landing gear 0 up .. 1 down
@@ -343,7 +343,7 @@ static void updateMissile(float dt) {
     { PEmit g; g.life = .06f; g.s0 = 3.6f; g.s1 = 4.2f; g.c0 = 0xffe8b8; g.c1 = 0xff6a20; g.a = .8f; pGlow.emit(tp, 0, 0, 0, g); }   // glowing motor
     if (frand() < .8f * q) { PEmit sm; sm.life = 1.2f; sm.s0 = 1.1f; sm.s1 = 4; sm.c0 = 0x8a8480; sm.c1 = 0x2a2826; sm.a = .4f; sm.drag = 1.2f; pSmoke.emit(tp, -ms.d.x * 3, .6f, -ms.d.z * 3, sm); }
   }
-  env.pl1 = ms.p; env.pi1 = 1.4f;
+  env.pl1 = ms.p; env.pi1 = 1.6f; env.pr1 = 34; engLightC = V3(1.f, .32f, .06f);
   if (dead) { if (hitT) damageTarget(hitT, 6, ms.p); endMissile(ms.p, hitT); }
 }
 
@@ -544,7 +544,8 @@ static void updatePlay(float dt) {
     if (frand() < (bst ? .8f : .45f) * q) { PEmit s; s.life = 1.1f; s.s0 = .9f; s.s1 = 3.8f; s.c0 = 0xb8b4b0; s.c1 = 0x9a9896; s.a = bst ? .10f : .07f; s.drag = 1.2f; pSmoke.emit(tp, -fwdV.x * 4, -fwdV.y * 4 + .5f, -fwdV.z * 4, s); }
     if (warping) for (int i = 0; i < 6; i++) { V3 t2 = p + fwdV * (10 + frand() * 40); t2.x += (frand() - .5f) * 14; t2.y += (frand() - .5f) * 10; t2.z += (frand() - .5f) * 14; PEmit w; w.life = .22f; w.s0 = .6f; w.s1 = .2f; w.c0 = 0xffffff; w.c1 = 0x2aa8ff; w.a = .9f; pFire.emit(t2, -fwdV.x * 170, -fwdV.y * 170, -fwdV.z * 170, w); }
   }
-  if (!ms.on) { env.pl1 = tp; env.pi1 = (.15f + 1.7f * burnK) * (.9f + .2f * frand()); }
+  if (!ms.on) { env.pl1 = tp - fwdV * (shipFlameK * 1.1f * burnK * sk); env.pi1 = (.25f + 2.6f * burnK) * (.92f + .16f * frand()); env.pr1 = 30.f + 14.f * burnK;
+    const V3 a = fireCol(rgbV(shipFlameC)), b = shipFlameOwn ? fireCol(rgbV(0xffa030)) : fireTail(a); engLightC = warping ? V3(.6f, .8f, 1.f) : a * .38f + b * .62f; }   // the fire lights the plane, the ground and the water in its own colour
   if (S.clearT > 0) { S.clearT -= dt; if (S.clearT <= 0) { if (S.mode == MD_CAMPAIGN) openResults(); else nextLevel(); } }
 }
 
@@ -740,7 +741,7 @@ static bool gShadowOn = false; static M4 gShVP;
 static int shadowQuality() { int q = SAVE.set.shadow; if (perf.lvl >= 2) q = 0; else if (perf.lvl >= 1) q = std::min(q, 1); return q; }
 static M4 gSsVP; static float gShipSh = 0;   // the plane's own shadow map: matrix and strength on things far below
 static void setSceneUniforms(const M4& vp) {
-  const V3 fc = sq3(env.fogC), c0 = sq3(rgbV(0xff8a30)) * (env.pi0 * 1.5f), c1 = sq3(rgbV(0xff7a2a)) * (env.pi1 * 1.2f), w = cloudWind(); terrTime = S.t;
+  const V3 fc = sq3(env.fogC), c0 = sq3(rgbV(0xff8a30)) * (env.pi0 * 1.5f), c1 = engLightC * env.pi1, w = cloudWind(); terrTime = S.t;
   for (int v = 0; v < WV_N; v++) { useW(v);
     glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, vp.m); glUniform1i(wU[U_TEX], 0);
     glUniform3f(wU[U_HEMIS], linHemi.x, linHemi.y, linHemi.z); glUniform3f(wU[U_HEMIG], linHemiG.x, linHemiG.y, linHemiG.z);
@@ -780,7 +781,7 @@ static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   if (flameOn) {   // every engine burns: the plane's own colour at the root, cooling to orange fire at the tip (a flame colour bought in the workshop keeps its hue all the way)
     const bool ab = S.boostOn || S.warpT > 0, own = shipFlameOwn; const float th = S.state == 1 && SAVE.set.ctrl == 4 ? S.throttle : .6f; const V3 c = S.warpT > 0 ? V3(.62f, .78f, 1.f) : rgbV(shipFlameC), orange = rgbV(0xffa030);
     burnK += ((ab ? 1.f : .12f + .50f * th) - burnK) * (1.f - std::exp(-frameDt * 10.f)); const float flick = 1.f + .05f * std::sin(S.t * 37.f) + .04f * std::sin(S.t * 23.f + 1.f);
-    for (const EngPt& e : shipEng) addPlume(m, e.x, e.y - .02f, e.z, e.r * .84f, shipFlameK * flick * (1.1f + 2.6f * std::min(1.f, burnK / .62f) + 11.f * std::max(0.f, burnK - .62f) + (S.warpT > 0 ? 4.f : 0.f)) * (.55f + .45f * e.r / .5f), c, burnK, own && S.warpT <= 0 ? &orange : nullptr);   // jetfx.inc draws them after the opaque scene
+    for (const EngPt& e : shipEng) addPlume(m, e.x, e.y - .02f, e.z, e.r * .84f, shipFlameK * flick * (.8f + 1.5f * std::min(1.f, burnK / .62f) + 4.2f * std::max(0.f, burnK - .62f) + (S.warpT > 0 ? 2.5f : 0.f)) * (.55f + .45f * e.r / .5f), c, burnK, own && S.warpT <= 0 ? &orange : nullptr);   // jetfx.inc draws them after the opaque scene
   }
 }
 static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind points keep their screen side), z=depth sign
@@ -904,7 +905,7 @@ static void renderScene() {
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
     Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(msR, m);
-    addPlume(m, 0, -3.7f, 0, .46f, btnBoost ? 9.f : 6.5f, rgbV(0xffb060), 1.f);
+    addPlume(m, 0, -3.7f, 0, .46f, btnBoost ? 5.8f : 4.2f, rgbV(0xffb060), 1.f);
   }
   for (auto& c : clones) {
     V3 d = c.d, z(0, 0, -1), ax = z.cross(d); float s = ax.len(), cs = z.dot(d); M4 rot;
@@ -958,7 +959,7 @@ static void renderScene() {
   }
   // smoke and fire (sorted), then plumes and vapour, then glows
   { glEnable(GL_BLEND); glDepthMask(GL_FALSE); V3 right(view.m[0], view.m[4], view.m[8]), up(view.m[1], view.m[5], view.m[9]); pCam = camPos; const V3 fc = sq3(env.fogC); glActiveTexture(GL_TEXTURE0);
-    glUseProgram(progV); glUniformMatrix4fv(uLoc(progV, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progV, "u_tex"), 0); glUniform3f(uLoc(progV, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(progV, "u_fogC"), fc.x, fc.y, fc.z); glUniform1f(uLoc(progV, "u_fogD"), linFogD);
+    drawWake(); glUseProgram(progV); glUniformMatrix4fv(uLoc(progV, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progV, "u_tex"), 0); glUniform3f(uLoc(progV, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(progV, "u_fogC"), fc.x, fc.y, fc.z); glUniform1f(uLoc(progV, "u_fogD"), linFogD);
     glUniform3f(uLoc(progV, "u_sunC"), linSun.x, linSun.y, linSun.z); glUniform3f(uLoc(progV, "u_hemiS"), linHemi.x, linHemi.y, linHemi.z); glUniform3f(uLoc(progV, "u_hemiG"), linHemiG.x, linHemiG.y, linHemiG.z);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); drawVolumePuffs(right, up, env.sunD);
     drawVaporCone(); drawPlumes();

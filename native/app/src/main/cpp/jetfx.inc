@@ -47,8 +47,10 @@ static void drawFireGlow() {   // the wide part of the bloom: one soft halo per 
 struct TrailPt { V3 p; float a, age; };
 static std::vector<TrailPt> tipTrail[2]; static float vaporK = 0, machK = 0; static bool wasSuper = false;
 static float machSpeed() { return cur().boost * PL_SPD * upBoostK() * upSpeedK() * 1.16f; }   // "Mach 1": a little above what the plane reaches in level boost, so you break it at full throttle
-static void jetFxReset() { tipTrail[0].clear(); tipTrail[1].clear(); vaporK = machK = fovKick = 0; wasSuper = false; pcam.blur = 0; }
+#include "lowfly.inc"
+static void jetFxReset() { tipTrail[0].clear(); tipTrail[1].clear(); vaporK = machK = fovKick = 0; wasSuper = false; pcam.blur = 0; lowFlyReset(); }
 static void updateJetFx(float dt) {
+  if (!S.pause) updateLowFly(dt);
   const float TL = 1.7f; for (auto& T : tipTrail) { size_t w = 0; for (size_t i = 0; i < T.size(); i++) { T[i].age += dt; if (T[i].age < TL) T[w++] = T[i]; } T.resize(w); }
   if (S.state != 1 || S.pause) return;
   const float sp = vel.len(), m1 = machSpeed(), g = gTurnW * sp, q = Q(), m = sp / m1;

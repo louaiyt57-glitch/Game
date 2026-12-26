@@ -26,7 +26,7 @@ struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con =
 static PostFx post; static bool fbLinear = true;
 static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0;
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0;
 enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_N };   // variants of the world shader
 static GLuint progW[WV_N] = {0, 0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
@@ -628,7 +628,7 @@ static void blitFbo() {
 static void initGfx() {
   for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
   progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
-  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
+  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tSkin = texSkin(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
@@ -652,5 +652,5 @@ static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }
