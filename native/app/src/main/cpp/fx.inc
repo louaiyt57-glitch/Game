@@ -12,11 +12,11 @@ static const MapFx MAPFX[] = {
   /*0 Highlands: soft golden hour  */ {V3(-.6f, .5f, -.62f), 0x3a4a86, 0xffd0a0, .22f, 1.25f, .9f, 1.05f, .36f, .42f, 1.f, 0xfff2e2, 0xa094b8, 0.f, 1, 0x5c6490, .075f, 0xfff0d0, .05f, .75f, 0.78f, false},
   /*1 Sahara: bright noon             */ {V3(-.45f, .78f, .2f), 0x5a4c88, 0xfff0c8, .2f, 1.2f, .7f, 1.05f, .3f, .25f, 1.f, 0xffffff, 0xb8c0d0, 0.f, 3, 0xc9a064, .06f, 0xffffff, .05f, .8f, 0.8f, false},
   /*2 Arctic: low cold sun            */ {V3(.5f, .38f, -.7f), 0x2e4a96, 0xfff4e6, .22f, 1.15f, 1.0f, 1.f, .32f, .5f, 1.f, 0xffeedd, 0x8aa4c8, 0.f, 1, 0xa8c0da, .13f, 0xfffaf0, .05f, .85f, 0.8f, false},
-  /*3 Neon: synth night               */ {V3(-.25f, .62f, .55f), 0x1a1070, 0xff70d0, .3f, 1.35f, 1.35f, 1.f, .45f, .35f, .8f, 0x8a4aa0, 0x1a0a30, 1.f, 1, 0x0c0620, .11f, 0xcfd8ff, .05f, .75f, 0.6f, false},
-  /*4 Ember: furnace dusk             */ {V3(.35f, .28f, .75f), 0x20082a, 0xffa060, .3f, 1.3f, 1.05f, 1.f, .5f, .7f, .8f, 0x8a4a30, 0x1a0e0c, .3f, 4, 0x120808, .14f, 0xffa060, .06f, .8f, 0.6f, false},
-  /*5 Metropolis: sunset              */ {V3(.55f, .22f, -.8f), 0x2a2488, 0xffa870, .26f, 1.3f, 1.3f, 1.05f, .4f, .55f, 1.f, 0xff9a70, 0x4a3068, .25f, 1, 0x120c26, .17f, 0xffd8a0, .06f, .85f, 0.62f, false},
-  /*6 Gauntlet: cold steel night      */ {V3(-.35f, .7f, .5f), 0x0a2a44, 0xa0fff0, .28f, 1.25f, .95f, 1.f, .45f, .3f, .7f, 0x4a9a98, 0x082024, .6f, 5, 0x06161a, .13f, 0xe0fff8, .04f, .75f, 0.62f, false},
-  /*7 Razor Maze: blood storm         */ {V3(.55f, .45f, .7f), 0x280a30, 0xff9a8a, .3f, 1.25f, 1.0f, 1.f, .5f, .6f, .8f, 0xa83048, 0x1a0610, .2f, 5, 0x14040a, .15f, 0xff6070, .05f, .75f, 0.6f, false},
+  /*3 Midnight: moonlight */ {V3(-.25f, .62f, .55f), 0x1c2c56, 0xdce6ff, .24f, 1.1f, 1.0f, 1.12f, .4f, .35f, .8f, 0x8e9cb6, 0x1a2230, 1.f, 1, 0x121a28, .11f, 0xdfe6ff, .035f, .7f, 0.7f, false},
+  /*4 Ember: ash-darkened dusk */ {V3(.35f, .28f, .75f), 0x2a2430, 0xffc498, .26f, 1.15f, 1.0f, 1.04f, .45f, .6f, .85f, 0xb09482, 0x2c2422, 0.f, 4, 0x2a2220, .14f, 0xffc090, .05f, .8f, 0.65f, false},
+  /*5 Sunset */ {V3(.55f, .22f, -.8f), 0x2c3c68, 0xffc894, .22f, 1.15f, 1.15f, 1.04f, .34f, .5f, 1.f, 0xffd0a8, 0x6a6276, 0.f, 1, 0x4c4a5a, .10f, 0xffe0b4, .05f, .8f, 0.68f, false},
+  /*6 Gauntlet: cold overcast morning */ {V3(-.35f, .7f, .5f), 0x2c4258, 0xf2f2ea, .24f, 1.08f, .8f, 1.03f, .36f, .75f, .95f, 0xdce0e0, 0x66707a, 0.f, 1, 0x566068, .10f, 0xffffff, .045f, .85f, 0.8f, false},
+  /*7 Badlands: hot dusty afternoon */ {V3(.55f, .45f, .7f), 0x4a3a5c, 0xfff0d4, .2f, 1.12f, .8f, 1.03f, .3f, .3f, 1.f, 0xfff4e6, 0xb0a09c, 0.f, 1, 0x9a6a54, .07f, 0xffffff, .045f, .75f, 0.8f, false},
   /*8 Sea Island: clear day           */ {V3(-.55f, .62f, .45f), 0x2c52a0, 0xfff2dc, .18f, 1.2f, .8f, 1.03f, .28f, .62f, 1.f, 0xffffff, 0x9db4d0, 0.f, 1, 0x5a7a9c, .06f, 0xfffbe8, .04f, .8f, 0.8f, false}};
 
 static float fxHash(int x, int y) { uint32_t h = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u; h = (h ^ (h >> 13)) * 1274126177u; return ((h ^ (h >> 16)) & 0xffffffu) / 16777216.f; }
@@ -31,7 +31,8 @@ static float fxSmooth(float a, float b, float x) { float t = clampf((x - a) / (b
 static float fxRidge(int type, float H, float th, int layer, float* lit) {
   *lit = 0; const float T = 6.2831853f; float u = th / T; float lay = layer ? 1.f : .62f;
   switch (type) {
-    case 1: { float s = .5f * std::sin(th * 3 + 1.3f + layer * 2.1f) + .3f * std::sin(th * 7 + .4f + layer) + .16f * std::sin(th * 13 + 2.2f - layer) + .05f * std::sin(th * 29 + .7f) + .012f * std::sin(th * 61 + layer);   // calm painted ranges: big shapes, little jitter
+    case 1: { float a = 0, am = .5f, fr = 5; for (int o = 0; o < 6; o++) { int P = (int)fr; float x = u * P, n = 0; { int xi = (int)std::floor(x); float t = x - xi; t = t * t * (3 - 2 * t); n = lerpf(fxHash(((xi % P) + P) % P, 40 + o * 7 + layer * 91), fxHash((((xi + 1) % P) + P) % P, 40 + o * 7 + layer * 91), t); } n = o < 4 ? 1.f - std::fabs(n * 2 - 1) : n; a += am * n; am *= .52f; fr *= 2.17f; } return H * lay * (.18f + 1.05f * std::pow(a, 1.5f)); }   // real ranges: ridged noise, sharp summits and broken shoulders
+    case 9: { float s = .5f * std::sin(th * 3 + 1.3f + layer * 2.1f) + .3f * std::sin(th * 7 + .4f + layer) + .16f * std::sin(th * 13 + 2.2f - layer) + .05f * std::sin(th * 29 + .7f) + .012f * std::sin(th * 61 + layer);   // calm painted ranges: big shapes, little jitter
       return H * lay * (1.15f - std::fabs(s) * 1.2f + .05f); }
     case 2: { int N = layer ? 150 : 96; float f = u * N; int c = (int)std::floor(f); float fr = f - c, r = fxHash(c, 7 + layer * 31), r2 = fxHash(c, 91 + layer);
       float h = H * lay * (.22f + .78f * r * r); if (r2 > .93f) h *= 1.5f;   // a few towers
@@ -77,7 +78,7 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
         cov = std::pow(fxSmooth(t0, t0 + .34f, d), 1.3f) * fxSmooth(.03f, .30f, ey) * .62f;
         if (cov > .002f) { float lit = .62f + .38f * fxSmooth(t0 + .3f, t0, d), rim = std::pow(std::max(sdot, 0.f), 5.f) * .45f; for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], std::min(1.2f, lerpf(cd[q], cl[q], lit) * F.cloudH + disc[q] * rim), cov); }
       }
-      if (F.stars > 0 && ey > .02f) { float r = fxHash(x >> 1, y >> 1), th_ = 1.f - .0045f * F.stars; if (r > th_) { float b = (r - th_) / (.0045f * F.stars); b = (.3f + .7f * b) * fxSmooth(.02f, .3f, ey) * (1 - cov) * (.6f + .4f * fxHash(x >> 1, (y >> 1) + 999)); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
+      if (F.stars > 0 && ey > .02f) { float r = fxHash(x, y), th_ = 1.f - .0040f * F.stars; if (r > th_) { float b = (r - th_) / (.0040f * F.stars); b = (.12f + .75f * b * b * b) * fxSmooth(.02f, .3f, ey) * (1 - cov); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
       // (the sun disc and its glow are added by the sky shader, in HDR)
       float land = 0;
       // far + near silhouette layers
@@ -88,7 +89,9 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
           float base = layer ? .0f : .5f; float m[3]; for (int q = 0; q < 3; q++) m[q] = lerpf(mc[q], fogc[q], layer ? .42f : .68f);
           float edge = fxSmooth(0, h * .9f, ey);   // fades into the haze at the horizon
           float c0[3] = {c[0], c[1], c[2]};
-          for (int q = 0; q < 3; q++) { float col = lerpf(fogc[q] * .92f, m[q], edge * (layer ? 1.f : .85f)); c[q] = col; }
+          { // light and shade on gullies and faces, snow high up, everything sinking into haze toward its foot
+            const float nx = u * 90.f, ny = (h - ey) * 150.f; auto gul = [&](float a) { return std::fabs(fxFbm(a + ny * .35f, ny * .55f + layer * 9.f, 4) - .5f) * 2.f; }; const float g0 = gul(nx - .35f), g1 = gul(nx + .35f), sunSide = std::sin(th) * sd.x - std::cos(th) * sd.z, sh = clampf(.62f + (g1 - g0) * 2.4f * (sunSide > 0 ? 1.f : -1.f) + .18f * clampf(-dir.x * sd.x - dir.z * sd.z, -1.f, 1.f), .28f, 1.15f);
+            const float snow = F.mount == 1 ? fxSmooth(.42f, .75f, ey / F.mountH + (g0 - .3f) * .5f) * .8f : 0.f; for (int q = 0; q < 3; q++) { float col = m[q] * (.60f + .55f * sh); col = lerpf(col, std::min(1.f, (.62f + .38f * sh) * lerpf(sunc[q], 1.f, .5f) * (.35f + .65f * fogc[q] / std::max(.2f, std::max(fogc[0], std::max(fogc[1], fogc[2]))) )) * (F.stars > .5f ? .4f : 1.f), snow * (layer ? .75f : .5f)); c[q] = lerpf(fogc[q] * .95f, col, edge * (layer ? .80f : .52f)); } }
           (void)edge;
           if (F.mount == 2 && F.win && layer && ey > .004f) { int N = 150; float f = u * N; int cc2 = (int)std::floor(f); float fr = f - cc2; float cx = std::floor(fr * 6.f), cy = std::floor(ey * 2400.f);
             if (fxHash((int)cx + cc2 * 13, (int)cy) > .62f && fr > .12f && fr < .88f && std::fmod(fr * 6.f, 1.f) > .25f && std::fmod(ey * 2400.f, 1.f) > .3f) { float wb = .55f + .45f * fxHash((int)cx + cc2, (int)cy + 5); c[0] = lerpf(c[0], 1.f, wb * .8f); c[1] = lerpf(c[1], .86f, wb * .7f); c[2] = lerpf(c[2], .55f, wb * .5f); } }
