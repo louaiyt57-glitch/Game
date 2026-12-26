@@ -328,7 +328,7 @@ static void buildPlaneMesh(int af, const Look& L, std::vector<Vert>& va, std::ve
 }
 
 // ---- little top-view icons for the hangar cards: the real model projected onto a coarse grid (nose up), so they always match the plane
-static const int IC_W = 26, IC_H = 28; static uint32_t ICON[5][IC_H][IC_W]; static int ICON_KEY[5] = {-1, -1, -1, -1, -1};
+static const int IC_W = 132, IC_H = 142; static uint32_t ICON[5][IC_H][IC_W]; static int ICON_KEY[5] = {-1, -1, -1, -1, -1};
 static void rasterIcon(int af) {
   std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ;
   std::vector<Vert> va, vr; buildPlaneMesh(af, composeLook(af), va, vr);

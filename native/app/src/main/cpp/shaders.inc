@@ -245,7 +245,7 @@ static const char* QFS = GLSL_HP "uniform sampler2D u_tex;uniform vec4 u_t;void 
 static const char* UVS = "attribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform vec2 u_scr;varying vec2 v_uv;varying vec4 v_col;\n"
   "void main(){v_uv=a_uv;v_col=a_col;gl_Position=vec4(a_pos.x/u_scr.x*2.0-1.0,1.0-a_pos.y/u_scr.y*2.0,0.0,1.0);}\n";
 static const char* UFS = "precision mediump float;uniform sampler2D u_tex;uniform float u_mode;varying vec2 v_uv;varying vec4 v_col;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*vec4(1.0,1.0,1.0,t.a);else gl_FragColor=vec4(t.rgb,1.0);}\n";
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(u_mode<.5)gl_FragColor=v_col*t;else gl_FragColor=vec4(t.rgb,1.0);}\n";
 
 // ---------- bloom chain: bright parts of the picture, shrunk step by step and blended back up into one wide, soft glow. All in the same sqrt encoding as the scene.
 static const char* BVS = "attribute vec2 a_pos;varying vec2 v_uv;void main(){v_uv=a_pos*.5+.5;gl_Position=vec4(a_pos,0.0,1.0);}\n";

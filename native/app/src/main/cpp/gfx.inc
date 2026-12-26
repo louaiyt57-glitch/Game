@@ -298,16 +298,17 @@ static GLuint texRing() {
   return makeTex(32, 32, px, false, false);
 }
 static GLuint texWhite() { uint8_t px[4] = {255, 255, 255, 255}; return makeTex(1, 1, px, false, false); }
-static GLuint texFont() {   // Poppins atlas (font.inc, base64 alpha), smooth: linear filtering + mipmaps
+static GLuint texFont() {   // Saira Condensed atlas (font.inc, base64, 4-bit alpha), smooth: linear filtering + mipmaps
   static const char* T = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"; int dv[256]; for (int i = 0; i < 256; i++) dv[i] = -1; for (int i = 0; i < 64; i++) dv[(unsigned char)T[i]] = i;
-  const int W = FNT_CW * FNT_COLS, H = FNT_CH * 6; std::vector<uint8_t> a; a.reserve(W * H); int acc = 0, bits = 0;
-  for (int k = 0; FNT_B64[k]; k++) for (const char* p = FNT_B64[k]; *p; p++) { int v = dv[(unsigned char)*p]; if (v < 0) continue; acc = (acc << 6) | v; bits += 6; if (bits >= 8) { bits -= 8; a.push_back((uint8_t)((acc >> bits) & 255)); } }
+  const int W = FNT_CW * FNT_COLS, H = FNT_CH * FNT_ROWS * 2; std::vector<uint8_t> a; a.reserve(W * H); int acc = 0, bits = 0;
+  for (int k = 0; FNT_B64[k]; k++) for (const char* p = FNT_B64[k]; *p; p++) { int v = dv[(unsigned char)*p]; if (v < 0) continue; acc = ((acc << 6) | v) & 0xffff; bits += 6; if (bits >= 8) { bits -= 8; uint8_t b2 = (uint8_t)((acc >> bits) & 255); a.push_back((b2 >> 4) * 17); a.push_back((b2 & 15) * 17); } }
   a.resize(W * H, 0); std::vector<uint8_t> px((size_t)W * H * 4);
   for (int i = 0; i < W * H; i++) { px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255; px[i * 4 + 3] = a[i]; }
   GLuint t = makeTex(W, H, px.data(), false, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
+static GLuint tSkin = 0, texSkin();   // interface atlas, drawn in code (skin.inc)
 static GLuint tSoft, tRing, tWhite, tFont, tPuffs, tGlow, tRingS, tDet, tWav, tHull;
 static GLuint tSky = 0, tEnv = 0;   // tEnv: small blurred copy of the sky, for reflections
 
@@ -537,27 +538,27 @@ static void pushQ(std::vector<UVert>& o, float x0, float y0, float x1, float y1,
   o.push_back({x0, y0, u0, v0, r, g, b, a}); o.push_back({x1, y0, u1, v0, r, g, b, a}); o.push_back({x1, y1, u1, v1, r, g, b, a});
   o.push_back({x0, y0, u0, v0, r, g, b, a}); o.push_back({x1, y1, u1, v1, r, g, b, a}); o.push_back({x0, y1, u0, v1, r, g, b, a});
 }
-static void fillRect(float x, float y, float w, float h, uint32_t c) { pushQ(uvRect, x, y, x + w, y + h, 0, 0, 1, 1, c); }
+static void fillRect(float x, float y, float w, float h, uint32_t c) { pushQ(uvRect, x, y, x + w, y + h, 0, 0, 0, 0, c); }
 static void fillQuad(V3 a, V3 b, V3 c, V3 d, uint32_t col) {
   uint8_t r = (col >> 16) & 255, g = (col >> 8) & 255, bb = col & 255, al = (col >> 24) & 255;
   uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({b.x, b.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al});
   uvRect.push_back({a.x, a.y, 0, 0, r, g, bb, al}); uvRect.push_back({c.x, c.y, 0, 0, r, g, bb, al}); uvRect.push_back({d.x, d.y, 0, 0, r, g, bb, al});
 }
-static const float FNT_SCALE = 1.42f;   // Poppins capitals fill ~60% of a cell: scale so caps are about as tall as px suggests
-static float textW(const char* s, float px) {   // px = text size in screen pixels (about the capital height + a little)
-  float k = px * FNT_SCALE / FNT_CH, w = 0; for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = 63; w += FNT_ADV[c - 32] * k; } return w;
+static const float FNT_SCALE = 1.50f; enum { F_TEXT, F_HEAVY };   // two faces: running text, and the heavy one for numbers, titles and buttons. Capitals fill ~55% of a cell: scale so caps are about as tall as px suggests
+static float textW(const char* s, float px, int face = F_TEXT) {   // px = text size in screen pixels (about the capital height + a little)
+  float k = px * FNT_SCALE / FNT_CH, w = 0; for (; *s; s++) { int c = (unsigned char)*s; if (c < 32 || c > 126) c = 63; w += FNT_ADV[face][c - 32] * k; } return w;
 }
 // align: 0 left, 1 centre, 2 right
-static void drawText(const char* s, float x, float y, float px, uint32_t col, int align = 0, bool shadow = true) {
-  float w = textW(s, px); if (align == 1) x -= w / 2; else if (align == 2) x -= w;
-  const float k = px * FNT_SCALE / FNT_CH, tw = (float)(FNT_CW * FNT_COLS), th = (float)(FNT_CH * 6), y0 = y - px * .24f;
+static void drawText(const char* s, float x, float y, float px, uint32_t col, int align = 0, bool shadow = true, int face = F_TEXT) {
+  float w = textW(s, px, face); if (align == 1) x -= w / 2; else if (align == 2) x -= w;
+  const float k = px * FNT_SCALE / FNT_CH, tw = (float)(FNT_CW * FNT_COLS), th = (float)(FNT_CH * FNT_ROWS * 2), y0 = y - px * .213f;
   for (int pass = shadow ? 0 : 1; pass < 2; pass++) {
     float off = pass == 0 ? std::max(1.f, px * .07f) : 0.f, cx = x + off, cy = y0 + off; uint32_t c = pass == 0 ? (((uint32_t)(((col >> 24) & 255) * .55f)) << 24) : col;   // soft drop shadow
     for (const char* p = s; *p; p++) {
       int ch = (unsigned char)*p; if (ch < 32 || ch > 126) ch = 63; int i = ch - 32;
-      float tx = (i % FNT_COLS) * (float)FNT_CW, ty = (i / FNT_COLS) * (float)FNT_CH;
+      float tx = (i % FNT_COLS) * (float)FNT_CW, ty = (i / FNT_COLS + face * FNT_ROWS) * (float)FNT_CH;
       pushQ(uvText, cx, cy, cx + FNT_CW * k, cy + FNT_CH * k, tx / tw, ty / th, (tx + FNT_CW) / tw, (ty + FNT_CH) / th, c);
-      cx += FNT_ADV[i] * k;
+      cx += FNT_ADV[face][i] * k;
     }
   }
 }
@@ -579,7 +580,7 @@ static void uiLayer() {
   glDisable(GL_DEPTH_TEST); glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
   glUniform1f(sm, 0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
-  flushBatch(uvRect, tWhite); flushBatch(uvText, tFont);
+  flushBatch(uvRect, tSkin); flushBatch(uvText, tFont);
 }
 // post effects that depend on the camera, filled in by renderScene
 struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; };
@@ -629,7 +630,7 @@ static void initGfx() {
   progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
-  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tSkin = texSkin(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
   pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
@@ -648,7 +649,7 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
+  tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
   pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }

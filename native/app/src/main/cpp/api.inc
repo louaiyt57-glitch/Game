@@ -34,7 +34,7 @@ void gameFrame(float rawDt) {
   if (S.state == 1 && !S.pause) perfTick(rawDt);
   S.t += dt; frameDt = dt; postT = std::fmod(S.t, 64.f); bool paused = S.pause || settingsOpen;
   if (!paused) {
-    if (S.state == 1) { updatePlay(dt); updateClones(dt); }
+    if (S.state == 1) { throttleTick(dt); updatePlay(dt); updateClones(dt); }
     else if (S.state == 2) S.deadT -= dt;
     else if (S.state == 3) { shipBasisOn = false; shipScale = (wsOpen ? 1.15f : .95f) * clampf(SAVE.size / 100.f, .7f, 1.25f); shipPitch = .15f; shipYaw = S.t * .9f; shipBodyRoll = std::sin(S.t) * .15f; flameLen = (1 + .22f * std::sin(S.t * 55)) * RK[S.hSel].flame; S.boostOn = false; S.warpT = 0; }
     updateTargets(dt); if (S.state == 1) updateCombat(dt);   // after updateTargets: the tank guns own the turret angle
