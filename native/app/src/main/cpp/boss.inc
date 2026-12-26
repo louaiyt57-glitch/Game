@@ -41,6 +41,7 @@ static std::vector<uint8_t> orbDecode(const char* const* parts) {
 }
 template <class T> static T rdv(const uint8_t*& p) { T v; std::memcpy(&v, p, sizeof(T)); p += sizeof(T); return v; }
 static float bsHash(int i) { uint32_t x = (uint32_t)i * 2654435761u; x ^= x >> 15; x *= 2246822519u; x ^= x >> 13; return (x & 0xffff) / 65535.f; }
+static void bossSkin(std::vector<Vert>& v);
 static void buildBossMesh(int id) {
   OrbModel& m = OM[id]; if (m.ok) return; m.ok = true;
   static const char* const* SRC[ORB_N] = {ORB_B64_0, ORB_B64_1, ORB_B64_2, ORB_B64_3, ORB_B64_4};
@@ -61,7 +62,7 @@ static void buildBossMesh(int id) {
   for (int b = 0; b < nB; b++) {
     std::vector<Vert> vb, vg; for (int k = 0; k < nbody[b] * 3; k++) vb.push_back(vert(I[t0 * 3 + k])); t0 += nbody[b];
     for (int k = 0; k < nglow[b] * 3; k++) vg.push_back(vert(I[t0 * 3 + k])); t0 += nglow[b];
-    m.b[b].body = makeMesh(vb); m.b[b].glow = makeMesh(vg);
+    bossSkin(vb); m.b[b].body = makeMesh(vb); m.b[b].glow = makeMesh(vg);
   }
   (void)nT;
   for (int s = 0; s < 2; s++) { float bs_ = 0; int bi = -1; for (int b = 0; b < nB; b++) { const OrbBone& B = m.b[b]; if (B.kind != OK_ARM || B.ctr.len() < .22f || B.size < .1f || (s == 1 && b == m.pod[0])) continue; if (B.size > bs_) { bs_ = B.size; bi = b; } } m.pod[s] = bi; }
@@ -159,29 +160,34 @@ static void bossKill() {
 }
 
 // ---------- drawing
+static Mesh lensBody, lensDisc, lensGlass; static int lensEpoch = -1;
+static void buildLens() {   // looks along -z (the nose direction of basisM)
+  if (lensEpoch == glEpoch) return; lensEpoch = glEpoch; std::vector<Vert> v; const M4 X = mRotX(-PI_ / 2);   // built along +y, then turned
+  { Finish m(PF_BARE); plEll(v, plSmooth(Poly{{1.05f, -.9f}, {1.18f, -.3f}, {1.22f, .3f}, {1.16f, .62f}, {1.02f, .74f}}, 3), 36, 0x565b62, 1, 1, 0, 0, 0); plEll(v, Poly{{.80f, .30f}, {.92f, .60f}, {1.02f, .74f}}, 36, 0x3a3e44, 1, 1, 0, 0, 0); for (int k = 0; k < 8; k++) { float a = k * PI_ / 4; emitCyl(v, .07f, .07f, .1f, 8, 0xa8acb0, true, mTrans(std::sin(a) * 1.10f, .70f, std::cos(a) * 1.10f)); } }
+  { Finish m(PF_MATT); emitCyl(v, .84f, .84f, .04f, 36, 0x0a0b0d, true, mTrans(0, .55f, 0)); for (int k = 0; k < 9; k++) { size_t s0 = v.size(); plBox(v, .66f, .57f, -.10f, .83f, .60f, .10f, 0x24272b); plXform(v, s0, mRotY(k * PI_ * 2 / 9)); } } plXform(v, 0, X); plFinish(v); lensBody = makeMesh(v);
+  v.clear(); emitCyl(v, 1, 1, .01f, 32, 0xffffff, true, X); lensDisc = makeMesh(v); v.clear(); { Finish m(PF_GLASS); Poly p; for (int k = 0; k <= 7; k++) { float a = k / 7.f * PI_ / 2; p.push_back({.93f * std::cos(a), .62f + .26f * std::sin(a)}); } plEll(v, p, 30, 0x1a2028, 1, 1, 0, 0, 0); } plXform(v, 0, X); plFinish(v); lensGlass = makeMesh(v);
+}
+static void bossSkin(std::vector<Vert>& v) { for (size_t i = 0; i + 2 < v.size(); i += 3) { V3 n(v[i].nx + v[i + 1].nx + v[i + 2].nx, v[i].ny + v[i + 1].ny + v[i + 2].ny, v[i].nz + v[i + 1].nz + v[i + 2].nz); const float ax = std::fabs(n.x), ay = std::fabs(n.y), az = std::fabs(n.z); for (int k = 0; k < 3; k++) { Vert& q = v[i + k]; const float K = 2.6f; if (ax > ay && ax > az) { q.u = q.z * K; q.v = q.y * K; } else if (ay > az) { q.u = q.x * K; q.v = q.z * K; } else { q.u = q.x * K; q.v = q.y * K; } } } }   // armour joints and wear over the model, projected from its main sides
 static void drawBoss() {
   if (!bs.on || (S.state != 1 && S.state != 2)) return;
   const BossDef& D = BOSSD[bs.id]; if (!clipVisible(bs.p, D.R * 1.7f)) return;
   buildBossMesh(bs.id); OrbModel& m = OM[bs.id]; float S_ = bsS(), pulse = 1.f + .015f * std::sin(bs.t * 2.4f) + .03f * bs.chg;
   M4 B = mul(mTrans(bs.p.x, bs.p.y, bs.p.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mScale(S_ * pulse, S_ * pulse, S_ * pulse)));
   float fl = std::min(1.f, bs.flashT * 8.f); V3 tint = bs.tier == 0 ? V3(1, 1, 1) : bs.tier == 1 ? V3(1.2f, .9f, .85f) : V3(.9f, .95f, 1.2f); V3 bc = rgbV(D.col);
-  Mat a; a.vc = true; a.metal = true; a.tint = tint; a.emis = V3(.7f, .16f, .1f) * fl + bc * (.06f * bs.chg) + (bs.stun ? V3(.35f, .05f, .0f) : V3()) + (bs.god > 0 ? bc * .25f : V3());
+  Mat a; a.vc = true; a.metal = a.skin = true; a.tint = tint; a.emis = V3(.7f, .16f, .1f) * fl + bc * (.06f * bs.chg) + (bs.stun ? V3(.35f, .05f, .0f) : V3()) + (bs.god > 0 ? bc * .25f : V3());
   if (bs.fade < .999f) { a.blend = true; a.alpha = clampf(bs.fade, .08f, 1.f); }
   setMat(a); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].body, mul(B, bs.bm[b]));
   Mat g; g.vc = true; g.metal = true; g.tint = tint; g.emis = bc * (.42f + bs.chg * .7f + fl * .6f + (bs.dead ? .4f : 0.f) + .08f * std::sin(S.t * 5.f)); if (bs.fade < .999f) { g.blend = true; g.alpha = clampf(bs.fade + .1f, .1f, 1.f); }
   setMat(g); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].glow, mul(B, bs.bm[b]));
   if (!bs.dead) { addFlare(bs.p, S_ * (.22f + .35f * bs.chg), D.col, .05f); if (bs.god > 0) addFlare(bs.p, S_ * 1.5f, D.col, .05f); }
-  if (!bs.dead && bs.fade > .5f) {   // one big cartoon eye on the heart: glares at you, squints while charging, goes dizzy when stunned, bulges in horror at your missile
-    static float shock = 0; bool scared = ms.on && ms.p.dist(bs.p) < 420.f && ms.d.dot((bs.p - ms.p).norm()) > .8f; shock += ((scared ? 1.f : 0.f) - shock) * .15f;
-    buildEyeMesh(); float r = S_ * (.13f + .07f * shock), sq = bs.chg > .5f ? .45f : (std::fmod(bs.t, 4.f) < .12f ? .15f : 1.f);
-    V3 c = bs.p + bs.fwd * (S_ * (.36f + .12f * shock));
-    Mat w; w.vc = true; w.unlit = true; w.tint = V3(.97f, .96f, .92f); setMat(w); drawMesh(eyeMesh, mul(mTrans(c.x, c.y, c.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mScale(r, r * sq, r))));
-    if (sq > .3f) { V3 look = (camPos - c).norm(); if (bs.stun) { float a = S.t * 10.f; look = (look + bs.rgt * std::cos(a) * .6f + bs.up * std::sin(a) * .6f).norm(); }
-      float pr = r * (.42f - .27f * shock); V3 pc = c + look * (r * .8f);
-      Mat k; k.vc = true; k.tint = V3(.04f, .03f, .06f) * .65f + bc * .17f; setMat(k); drawMesh(eyeMesh, mul(mTrans(pc.x, pc.y, pc.z), mScale(pr, pr, pr))); }
-    V3 brc = c + bs.up * (r * (1.1f + .6f * shock)); float tilt = bs.stun ? .5f * std::sin(S.t * 8.f) : 0.f;
-    Mat br; br.tint = V3(.08f, .06f, .1f); setMat(br);
-    for (int sd = -1; sd <= 1; sd += 2) { V3 bc2 = brc + bs.rgt * (sd * r * .55f); drawMesh(cubeMesh, mul(mTrans(bc2.x, bc2.y, bc2.z), mul(basisM(bs.rgt, bs.up, bs.fwd), mul(mRotZ(sd * (.38f * (1.f - shock) - .4f * shock) + tilt), mScale(r * 1.05f, r * .24f, r * .3f))))); }
+  if (!bs.dead && bs.fade > .5f) {   // its sensor: a dark lens in a steel barrel that turns to follow you. The iris narrows while it charges, flickers when it is stunned, opens wide when your missile is close
+    static float wide = 0; bool alarm = ms.on && ms.p.dist(bs.p) < 420.f && ms.d.dot((bs.p - ms.p).norm()) > .8f; wide += ((alarm ? 1.f : 0.f) - wide) * .15f;
+    buildEyeMesh(); buildLens(); const float r = S_ * .085f; V3 c = bs.p + bs.fwd * (S_ * .40f), look = (camPos - c).norm(); { float k = look.dot(bs.fwd); if (k < .35f) look = (look + bs.fwd * (.75f - k)).norm(); }
+    if (bs.stun) look = (look + bs.rgt * (std::sin(S.t * 31.f) * .12f) + bs.up * (std::sin(S.t * 23.f) * .12f)).norm(); V3 rt = look.cross(V3(0, 1, 0)).norm(), up = rt.cross(look); const float flick = bs.stun ? (bsHash((int)(S.t * 18.f)) > .45f ? .25f : 1.f) : 1.f;
+    M4 M = mul(mTrans(c.x, c.y, c.z), mul(basisM(rt, up, look), mScale(r, r, r))); Mat hs; hs.vc = true; hs.metal = hs.skin = true; setMat(hs); drawMesh(lensBody, M);
+    const float ir = lerpf(bs.chg > .5f ? .30f : .46f, .66f, wide); auto disc = [&](float z, float rad, V3 col, float gain) { Mat d; d.unlit = true; d.vc = true; d.tint = col * gain; setMat(d); drawMesh(lensDisc, mul(M, mul(mTrans(0, 0, z), mScale(rad, rad, 1)))); };
+    disc(-.60f, ir, bc * .75f + V3(.12f, .12f, .12f), (.75f + .5f * bs.chg) * flick); disc(-.63f, ir * .52f, V3(.95f, .97f, 1.f), 1.05f * flick);
+    Mat gl; gl.vc = true; gl.metal = gl.skin = true; gl.alpha = .22f; gl.blend = true; setMat(gl); drawMesh(lensGlass, M); setMat(a);
   }
 }
 static void bossShadow(float kx, float kz, Mat& sh) {

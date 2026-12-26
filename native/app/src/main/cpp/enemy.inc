@@ -2,6 +2,7 @@
 // Included from play.inc (after updateTargets). Enemies exist in Campaign and Endless only; the cannon works in every mode.
 
 enum { EN_JET, EN_DRONE };
+static bool enPre = false;
 struct Enemy {
   int type = EN_JET, var = 0; bool alive = true;
   V3 p, fwd = V3(0, 0, -1), rgt = V3(1, 0, 0), up = V3(0, 1, 0), v, brkDir;
@@ -68,9 +69,10 @@ static void damagePlayer(float dmg, bool heavy) {
   S.dmgAcc += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f); flash(0xe23b2e, heavy ? .35f : .12f); hurtT = heavy ? .8f : .45f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + (heavy ? .9f : .3f)); sThud();
   while (S.dmgAcc >= .999f) { S.dmgAcc -= 1.f; S.hull--; S.invuln = 1.1f; if (S.hull <= 0) { S.dmgAcc = 0; die(); return; } }
 }
+static void wreckEnemy(const Enemy& e);
 static void killEnemy(Enemy& e, bool byPlayer = true) {
   if (!e.alive) return; e.alive = false; bool jet = e.type == EN_JET;
-  explode(e.p, jet ? (e.var == 2 ? 4.2f : 3.1f) : 1.7f); spawnDebris(e.p, jet ? 12 : 6, 30);
+  explode(e.p, jet ? (e.var == 2 ? 3.6f : 2.7f) : 1.5f); wreckEnemy(e);
   if (byPlayer) { stopTime(jet ? .07f : .04f); dropPowerUp(e.p, jet ? .38f : .2f); }
   if (jet) for (int i = 1; i <= 2; i++) delayed.push_back({.12f * i, 1, nullptr, e.p + V3(frand() * 8 - 4, frand() * 4 - 2, frand() * 8 - 4), 1.6f});
   if (!byPlayer) return;
@@ -165,7 +167,7 @@ static void updateWaves(float dt) {
 }
 static void resetCombat() {
   clearPowerUps();
-  enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); bolts.clear(); zapCharge = 0; zapCd = 0; btnZap = false; zapId = -1; waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
+  wreckClear(); enPre = true; enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); bolts.clear(); zapCharge = 0; zapCd = 0; btnZap = false; zapId = -1; waveT = 6; waveN = 0; gunHeat = 0; gunHot = false; gunCd = 0; lockOn = false; mslWarn = false; alarmT = 0; btnGun = false; gunId = -1; S.dmgAcc = 0; bossReset();
 }
 
 // ---------- jets
@@ -415,14 +417,14 @@ static void updateCombat(float dt) {
 }
 
 // ---------- meshes
-struct EnMesh { Mesh a, r; std::vector<EngPt> eng; };
+struct EnMesh { Mesh a, r, la, lr; std::vector<EngPt> eng; };
 static EnMesh enJet[3]; static Mesh enDroneBody, enDroneGlow, enRotor; static bool enBuilt = false; static GLuint shotVbo = 0;
 static void buildEnemyMeshes() {
   if (enBuilt) return; enBuilt = true;
   std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ;   // the player's loaded plane must not be disturbed
   for (int i = 0; i < 3; i++) {
     Look L; L.R = RK[JET_AF[i]]; L.R.body = JET_BODY[i]; L.R.acc = JET_ACC[i]; L.flame = JET_FLAME[i]; L.glass = JET_GLASS[i]; L.wing = 0; L.decal = 0;
-    std::vector<Vert> va, vr; buildPlaneMesh(JET_AF[i], L, va, vr); enJet[i].a = makeMesh(va); enJet[i].r = makeMesh(vr); enJet[i].eng = shipEng;
+    std::vector<Vert> va, vr; buildPlaneMesh(JET_AF[i], L, va, vr); enJet[i].a = makeMesh(va); enJet[i].r = makeMesh(vr); enJet[i].eng = shipEng; enJet[i].la = makeMesh(plLod(va, .17f)); enJet[i].lr = makeMesh(plLod(vr, .17f)); va.insert(va.end(), vr.begin(), vr.end()); wreckTear(wreckJet[i], va);
   }
   shipEng = se; mntX = a0; mntY = b0; mntZ = c0;
   // drone: local frame x right, y up, nose toward -z
@@ -436,12 +438,19 @@ static void buildEnemyMeshes() {
   }
   emitCol(vg, V3(-.5f, -.15f, -2.12f), V3(.5f, .22f, -2.0f), RD); emitCyl(vg, .34f, .3f, 1.f, 8, OR, true, mul(mTrans(0, -.85f, 0), mRotX(PI_ / 2)));
   emitCol(vt, V3(-1.9f, -.03f, -.18f), V3(1.9f, .03f, .18f), 0x20242a); emitCol(vt, V3(-.18f, -.03f, -1.9f), V3(.18f, .03f, 1.9f), 0x20242a);
+  { WreckSet& W = wreckDrone; W.epoch = glEpoch; auto turn = [](std::vector<Vert> v) { for (Vert& q : v) { float y = q.y, n = q.ny; q.y = -q.z; q.z = y; q.ny = -q.nz; q.nz = n; q.r /= 2; q.g /= 2; q.b /= 2; } return v; };   // the drone's frame as a plane's: y forward, z up
+    W.m[WP_MID] = makeMesh(turn(vb)); W.c[WP_MID] = V3(); static const int id[4] = {WP_NOSE, WP_TAIL, WP_WL, WP_WR}; for (int k = 0; k < 4; k++) { const float sx = (k & 1) ? 2.4f : -2.4f, sz = (k & 2) ? 2.4f : -2.4f; std::vector<Vert> v; for (Vert q : vt) { q.x += sx; q.y += .68f; q.z += sz; v.push_back(q); } emitCyl(v, .34f, .34f, .5f, 8, SK, true, mTrans(sx, .4f, sz)); emitBoxXf(v, .38f, .26f, 1.5f, mul(mTrans(sx * .72f, .15f, sz * .72f), mRotY(std::atan2(sx, sz))), MD); W.m[id[k]] = makeMesh(turn(v)); W.c[id[k]] = V3(sx, -sz, .5f); } }
   enDroneBody = makeMesh(vb); enDroneGlow = makeMesh(vg); enRotor = makeMesh(vt);
 }
-static void enemyForgetGl() { for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
+static void enemyForgetGl() { wreckForgetGl(); for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
 
+static void wreckEnemy(const Enemy& e) {
+  buildEnemyMeshes(); const bool jet = e.type == EN_JET; const float sc = jet ? SHIP_S * (e.var == 2 ? 1.2f : .95f) : 1.15f; const M4 m = mul(mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd)), mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
+  wreckSpawn(jet ? wreckJet[e.var] : wreckDrone, m, e.v.len2() > 1 ? e.v : e.fwd * e.sp, jet && frand() < .45f && e.p.y - gH(e.p.x, e.p.z) > 25.f, jet ? 1.f : .7f);
+}
 // ---------- drawing
 static void drawEnemies() {
+  if (enPre && S.state == 1) { enPre = false; wreckShipBuild(); if (hostileMode()) buildEnemyMeshes(); }   // on the first frame of a run, not in the middle of the first fight
   drawBoss(); if (S.state == 1) drawPowerUps();
   if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
   for (Enemy& e : enemies) {
@@ -449,8 +458,9 @@ static void drawEnemies() {
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
-      Mat a; a.vc = true; a.metal = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(enJet[e.var].a, m);
-      Mat r; r.vc = true; r.metal = true; r.emis = rgbV(JET_ACC[e.var]) * (.3f + e.flashT * 3.f); setMat(r); drawMesh(enJet[e.var].r, m);
+      const bool lo = inShadow || e.p.dist(camPos) > (perf.lvl >= 2 ? 60.f : 95.f); Mat a; a.vc = true; a.metal = a.skin = true; a.emis = V3(.6f, .12f, .08f) * (e.flashT * 5.f); setMat(a); drawMesh(lo ? enJet[e.var].la : enJet[e.var].a, m);
+      Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(JET_ACC[e.var]) * (.08f + e.flashT * 3.f); setMat(r); drawMesh(lo ? enJet[e.var].lr : enJet[e.var].r, m);
+      if (inShadow) continue;
       float fl = .95f + .25f * std::sin(S.t * 50.f + e.ph); V3 c = rgbV(JET_FLAME[e.var]), hot = c * .45f + V3(.55f, .55f, .55f);
       for (const EngPt& en : enJet[e.var].eng) {
         float s = en.r / .5f * .85f, len = fl * (.55f + .4f * s), cy = en.y - 1.2f * len + .06f;
@@ -473,7 +483,7 @@ static void enemyShadows(float kx, float kz, Mat& sh) {
     float al = .4f * clampf(1.f - (e.p.y - 6.f) / 260.f, 0.f, 1.f); if (al < .03f) continue;
     sh.alpha = al; setMat(sh); M4 SM; SM.m[4] = -kx; SM.m[5] = 0; SM.m[6] = -kz; SM.m[13] = .05f;
     const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(SM, mul(mTrans(e.p.x, e.p.y, e.p.z), mul(basisM(e.rgt, e.up, e.fwd), mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)))));
-    drawMesh(enJet[e.var].a, m); drawMesh(enJet[e.var].r, m);
+    drawMesh(enJet[e.var].la, m); drawMesh(enJet[e.var].lr, m);
   }
 }
 // tracers, shells and flashes. Drawn inside the particle pass (progP: per-vertex alpha, fog): a saturated alpha-blended body so they read on bright skies,
@@ -539,7 +549,7 @@ static void drawEnemyMissiles() {
   for (const EMsl& m : emsls) {
     if (m.life <= 0 || !clipVisible(m.p, 8.f)) continue; V3 d = m.d; float yaw = std::atan2(-d.x, -d.z), pitch = std::asin(clampf(d.y, -1.f, 1.f));
     M4 mm = mul(mul(mTrans(m.p.x, m.p.y, m.p.z), mul(mEulerYXZ(pitch, yaw, 0), mScale(.95f, .95f, .95f))), mRotX(-PI_ / 2));
-    Mat a; a.vc = true; a.metal = true; a.tint = V3(1.f, .45f, .4f); setMat(a); drawMesh(msA, mm); Mat r; r.vc = true; r.metal = true; r.emis = V3(.8f, .15f, .1f); setMat(r); drawMesh(msR, mm);
+    Mat a; a.vc = true; a.metal = a.skin = true; a.tint = V3(1.f, .6f, .55f); setMat(a); drawMesh(msA, mm); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = V3(.45f, .08f, .05f); setMat(r); drawMesh(msR, mm);
     addPlume(mm, 0, -3.7f, 0, .42f, 5.2f, rgbV(0xff7040), .8f);
   }
 }

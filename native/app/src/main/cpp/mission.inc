@@ -13,21 +13,42 @@ static void allyDamage(float d) {
   if (!ally.on || !ally.alive || ally.done) return; ally.hp -= d * (.6f + .4f * earlyK()); ally.flash = .18f;   // gentler on the first stages
   if (ally.hp <= 0) { ally.alive = false; explode(ally.p, ally.kind == 0 ? 6.f : 4.5f); spawnDebris(ally.p, 18, 40); flash(0xff3a1a, .5f); endRun(ally.kind == 0 ? "Base destroyed" : "Transport lost", "Mission Failed"); sFail(); }
 }
+static Mesh allyProp; static const float PROP_X[4] = {-15.2f, -8.2f, 8.2f, 15.2f};
 static void buildAllyMeshes() {
   if (allyMesh[0].vbo) return; std::vector<Vert> o;
-  auto bx = [&](float w, float h, float d, float x, float y, float z, uint32_t c) { emitBoxXf(o, w, h, d, mTrans(x, y, z), c); };
-  bx(46, 3, 46, 0, 1.5f, 0, 0x2b4450); bx(30, 9, 20, 0, 7.5f, 0, 0x5da9c0); bx(31, 1.4f, 21, 0, 12.7f, 0, 0x8fd3e6); bx(6, 22, 6, 11, 14, -8, 0x8fd3e6); bx(8, 2, 8, 11, 26, -8, 0x38e8ff);
-  bx(1.2f, 9, 1.2f, -12, 16.5f, 5, 0x9aa0a6); bx(14, 1.2f, 14, -12, 22, 5, 0xdfeef3); bx(18, .4f, 12, -4, 3.2f, 16, 0xffb21e); bx(10, .4f, 3, -4, 3.3f, 16, 0x2b4450);
+  {   // a forward operating base: command post, tower, radar, fuel, trucks and a helipad behind sandbags, on a concrete slab
+    auto put = [&](float x, float z, float yaw, std::function<void(Bld&)> f) { Bld b(x, 0, z, yaw); f(b); size_t s0 = o.size(); b.to(o); for (size_t i = s0; i < o.size(); i++) { o[i].x *= WK; o[i].y *= WK; o[i].z *= WK; } };
+    put(0, 0, 0, [&](Bld& b) { b.box(48, 3.6f, 48, 0, -3, 0, 0x7e7c75); b.box(47, .08f, 47, 0, .6f, 0, 0x918f87); for (int k = -2; k <= 2; k++) { b.box(47, .03f, .16f, 0, .68f, k * 9.4f, 0x64625c); b.box(.16f, .03f, 47, k * 9.4f, .68f, 0, 0x64625c); }
+      for (int k = 0; k < 28; k++) { float a = k * 2 * PI_ / 28, x = 12 + std::sin(a) * 6.6f, z = 13 + std::cos(a) * 6.6f; b.box(1.1f, .05f, 1.1f, x, .7f, z, 0xd9d6ca); } b.box(.9f, .05f, 6, 10, .7f, 13, 0xd9d6ca); b.box(.9f, .05f, 6, 14, .7f, 13, 0xd9d6ca); b.box(4, .05f, .9f, 12, .7f, 13, 0xd9d6ca);
+      for (int s = 0; s < 4; s++) for (int k = 0; k < 15; k++) for (int r = 0; r < 3; r++) { if (s == 0 && k > 5 && k < 10) continue; float t = -21.7f + k * 3.1f + (r & 1) * .7f, w = 22.8f; const uint32_t c = ((k * 7 + r * 3 + s) % 3 == 0) ? 0x8c7d5e : ((k + r) & 1) ? 0x9a8a69 : 0x82745a; if (s < 2) b.box(2.9f, .62f, 1.2f - r * .2f, t, .6f + r * .6f, s ? -w : w, c); else b.box(1.2f - r * .2f, .62f, 2.9f, s == 2 ? w : -w, .6f + r * .6f, t, c); } });
+    put(-9, -9, 0, [&](Bld& b) { b.box(22, 5.6f, 13, 0, .6f, 0, 0x8e8a7c); b.box(23, .7f, 14, 0, 6.2f, 0, 0x5c5d57); b.box(9, 3.2f, 8, -4, 6.9f, 0, 0x847f72); b.box(9.6f, .5f, 8.6f, -4, 10.1f, 0, 0x55564f); for (int k = 0; k < 5; k++) { b.box(2.2f, 1.5f, .16f, -8.4f + k * 4.2f, 2.9f, 6.5f, 0x1b242b); b.box(2.6f, .2f, .5f, -8.4f + k * 4.2f, 4.5f, 6.6f, 0x6c6a60); } b.box(2.4f, 3.2f, .2f, 8.8f, .6f, 6.52f, 0x3c4038); for (int k = 0; k < 3; k++) { b.box(2.2f, 1.3f, 2.2f, 3.4f + k * 3.f, 6.9f, -3, 0x9a9c96); b.cyl(.75f, .75f, .2f, 3.4f + k * 3.f, 8.2f, -3, 0x33363a, 12); }
+      b.cyl(.13f, .07f, 9, -7.5f, 10.5f, 2, 0xc8c8c0, 6); b.cyl(.1f, .06f, 6, -6, 10.5f, -2.5f, 0xc8c8c0, 6); b.box(23, .5f, .2f, 0, 5.2f, 6.62f, 0x6a5e2c); });
+    put(12, -13, -.35f, [&](Bld& b) { b.cyl(2.6f, 1.7f, 7, 0, .6f, 0, 0x878a86, 12); b.cyl(1.9f, 1.9f, 1.2f, 0, 7.6f, 0, 0x4e524f, 12); std::vector<Vert> d; const int N = 22; for (int r = 0; r < 4; r++) for (int k = 0; k < N; k++) { auto P = [&](int q, int n) { float R = q * 1.6f, a = n * 2 * PI_ / N; return V3(std::sin(a) * R, std::cos(a) * R, R * R * .055f); }; pushTri(d, P(r, k), P(r + 1, k), P(r + 1, k + 1), 0xc3c5bf); pushTri(d, P(r, k), P(r + 1, k + 1), P(r, k + 1), 0xc3c5bf); } for (int k = 0; k < 3; k++) emitCyl(d, .07f, .07f, 5.6f, 6, 0x5a5d5a, true, mul(mRotZ(k * 2.1f), mul(mTrans(0, 2.2f, 2.8f), mRotX(1.05f)))); emitCyl(d, .4f, .3f, .9f, 10, 0x3a3d3b, true, mul(mTrans(0, 0, 4.6f), mRotX(PI_ / 2))); plXform(d, 0, mul(mTrans(0, 11.8f, .8f), mRotX(-.45f))); b.v.insert(b.v.end(), d.begin(), d.end()); });
+    put(-17, 13, 0, [&](Bld& b) { bTank(b, 3.4f, 5); }); put(-9, 14.5f, 0, [&](Bld& b) { bTank(b, 3.4f, 5); }); put(1.5f, 12, .2f, [&](Bld& b) { bTruck(b, 0); }); put(1, 2.5f, 1.4f, [&](Bld& b) { bTruck(b, 1); }); put(20, 1, 0, [&](Bld& b) { bMast(b, 11); }); put(-20, 2, 1.57f, [&](Bld& b) { bMast(b, 11); }); for (Vert& q : o) q.a = 255;
+  }
   allyMesh[0] = makeMesh(o); o.clear();
-  bx(6, 5, 34, 0, 0, 0, 0x7ac3d6); bx(5, 4, 5, 0, -.4f, 19.5f, 0x38e8ff); bx(48, 1, 9, 0, -.6f, 2, 0x5da9c0); bx(15, 1, 5, 0, 1.2f, -15, 0x5da9c0); bx(1, 7, 6, 0, 5, -15, 0x8fd3e6);
-  for (int k = -1; k <= 1; k += 2) for (int j = 1; j <= 2; j++) bx(3.4f, 3.2f, 8, k * (j == 1 ? 10.f : 18.f), -2.4f, 4, 0x2b4450);
-  bx(7, 1.4f, 14, 0, 2.9f, 6, 0xffb21e);
-  allyMesh[1] = makeMesh(o);
+  {   // a four-engined turboprop transport, built like the jets: y forward, z up
+    const uint32_t C = 0x8c949a, D = 0x747c82, L = 0xa9b0b4; { Finish f(PF_PAINT);
+      plLoft(o, {{20.6f, .25f, .22f, 0, -.7f}, {19.9f, 1.1f, 1.0f, 0, -.55f}, {18.4f, 1.9f, 1.75f, 0, -.25f}, {16.2f, 2.5f, 2.45f, 0, .05f}, {13.5f, 2.75f, 2.75f, 0, .15f}, {-4, 2.75f, 2.75f, 0, .15f}, {-9, 2.5f, 2.3f, 0, .65f}, {-14, 1.75f, 1.55f, 0, 1.45f}, {-18.5f, .8f, .8f, 0, 2.2f}, {-20.4f, .2f, .3f, 0, 2.5f}}, 32, 2.25f, C);
+      for (int s = -1; s <= 1; s += 2) plLoft(o, {{5.2f, .05f, .1f, s * 2.6f, -1.7f}, {4, .75f, .9f, s * 2.7f, -1.8f}, {-1.5f, .75f, .95f, s * 2.7f, -1.8f}, {-3.6f, .05f, .1f, s * 2.6f, -1.7f}}, 14, 2.5f, C);   // main-gear fairings
+      auto wing = [&](float y0, float c0, float y1, float c1, float span, float z0, float z1, float th, uint32_t col, bool vert) { std::vector<Vert> w; std::vector<Sect> S; (void)S; const int N = 16, M = 6; auto P = [&](int k, int n) { float t = k / (float)M, c = lerpf(c0, c1, t), y = lerpf(y0, y1, t), a = n * 2 * PI_ / N, x = .5f + .5f * std::cos(a), yt = th * c * (1.48f * std::sqrt(x) - .63f * x - 1.76f * x * x + 1.42f * x * x * x - .51f * x * x * x * x); return V3(span * t, y - x * c, lerpf(z0, z1, t) + (a < PI_ ? yt : -yt)); }; for (int k = 0; k < M; k++) for (int n = 0; n < N; n++) { V3 a = P(k, n), b = P(k + 1, n), c = P(k + 1, n + 1), d = P(k, n + 1); pushTri(w, a, b, c, col); pushTri(w, a, c, d, col); } for (int n = 1; n + 1 < N; n++) pushTri(w, P(M, 0), P(M, n), P(M, n + 1), col);
+        if (vert) for (Vert& q : w) { std::swap(q.x, q.z); std::swap(q.nx, q.nz); q.z += 0; } o.insert(o.end(), w.begin(), w.end()); };
+      for (int s = -1; s <= 1; s += 2) { size_t s0 = o.size(); wing(4.6f, 6.2f, 3.4f, 3.0f, 25, 2.75f, 3.5f, .135f, C, false); wing(-14.4f, 4.4f, -15.6f, 2.4f, 9.4f, 2.6f, 2.9f, .11f, C, false); if (s < 0) for (size_t i = s0; i < o.size(); i++) { o[i].x = -o[i].x; o[i].nx = -o[i].nx; } }
+      { std::vector<Vert> sv; sv.swap(o); wing(-11.6f, 7.0f, -15.4f, 3.4f, 9.6f, 0, 0, .10f, D, true); for (Vert& q : o) q.z += 2.2f; sv.insert(sv.end(), o.begin(), o.end()); o.swap(sv); }
+      for (float x : PROP_X) { const float zc = 2.45f + std::fabs(x) * .03f; plLoft(o, {{9.2f, .42f, .42f, x, zc}, {8.8f, .72f, .78f, x, zc - .05f}, {7, .82f, .98f, x, zc - .1f}, {2.5f, .78f, .85f, x, zc}, {-1.6f, .3f, .3f, x, zc + .15f}}, 18, 2.2f, L); } }
+    { Finish f(PF_MATT); for (float x : PROP_X) { const float zc = 2.45f + std::fabs(x) * .03f; plBox(o, x - .45f, 8.6f, zc - 1.12f, x + .45f, 9.0f, zc - .6f, 0x15171a); plBox(o, x - .84f, -.6f, zc + .1f, x - .7f, 1.4f, zc + .5f, 0x1c1a18); } }
+    { Finish f(PF_GLASS); for (int k = -3; k <= 3; k++) { float a = k * .36f; emitBoxXf(o, .84f, .10f, .85f, mul(mTrans(std::sin(a) * 2.0f, 16.4f + std::cos(a) * 1.05f, 1.75f), mul(mRotZ(-a * .9f), mRotX(-.62f))), 0x121a20); } for (int s = -1; s <= 1; s += 2) for (int k = 0; k < 4; k++) plBox(o, s * 2.74f - .05f, 10.f - k * 4.2f, .9f, s * 2.74f + .05f, 10.5f - k * 4.2f, 1.45f, 0x11171c); }
+    plBox(o, -.12f, 3, 2.85f, .12f, 3.5f, 4.1f, D); for (int s = -1; s <= 1; s += 2) { plBox(o, s * 2.77f - .02f, 11.8f, -1.9f, s * 2.77f + .02f, 13.4f, .9f, plShade(C, .8f)); plBox(o, s * 2.78f - .02f, -3.2f, -.2f, s * 2.78f + .02f, -1.6f, 1.2f, 0x3f6f8c); plBox(o, s * 2.80f - .02f, -2.7f, .25f, s * 2.80f + .02f, -2.1f, .75f, 0xe6e8e6); }
+    plFinish(o); for (Vert& q : o) { q.x = -q.x; q.nx = -q.nx; std::swap(q.y, q.z); std::swap(q.ny, q.nz); }
+  }
+  allyMesh[1] = makeMesh(o); o.clear();
+  { Finish f(PF_MATT); for (int k = 0; k < 6; k++) { std::vector<Vert> b; plBox(b, -.17f, -.03f, .3f, .17f, .03f, 2.85f, 0x26282a); plBox(b, -.17f, -.035f, 2.6f, .17f, .035f, 2.87f, 0xc9a43a); plXform(b, 0, mul(mRotY(k * PI_ / 3), mRotZ(.5f))); o.insert(o.end(), b.begin(), b.end()); } emitCyl(o, .42f, .1f, .9f, 14, 0x3a3d40, true, mTrans(0, .35f, 0)); plXform(o, 0, mRotX(PI_ / 2)); }   // propeller, turning about z
+  allyProp = makeMesh(o);
 }
 static void drawAlly() {
-  if (!ally.on) return; buildAllyMeshes(); Mat m; m.vc = true; if (ally.flash > 0) m.emis = rgbV(0xff4020) * .6f; setMat(m);
+  if (!ally.on || (!ally.alive && ally.kind == 1)) return; buildAllyMeshes(); Mat m; m.vc = true; if (ally.kind == 1) m.metal = m.skin = true; if (ally.flash > 0) m.emis = rgbV(0xff4020) * .6f; if (!ally.alive) m.tint = V3(.22f, .20f, .19f); setMat(m);
   float yaw = std::atan2(ally.fwd.x, ally.fwd.z); float pitch = ally.kind == 1 ? -std::asin(clampf(ally.fwd.y, -1.f, 1.f)) : 0.f;
-  drawMesh(allyMesh[ally.kind], mul(mTrans(ally.p.x, ally.p.y, ally.p.z), mul(mRotY(yaw), mRotX(pitch))));
+  const M4 M = mul(mTrans(ally.p.x, ally.p.y - (ally.kind ? 0.f : 1.2f), ally.p.z), mul(mRotY(yaw), mRotX(pitch))); drawMesh(allyMesh[ally.kind], M); if (ally.kind == 1) for (float x : PROP_X) drawMesh(allyProp, mul(M, mul(mTrans(x, 2.45f + std::fabs(x) * .03f, 9.2f), mRotZ(S.t * 43.f + x))));
 }
 static void paintCampaignRings();
 static void missionInit() {

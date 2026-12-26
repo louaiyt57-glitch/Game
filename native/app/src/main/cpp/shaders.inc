@@ -7,11 +7,13 @@
 // ---------- world shader, compiled in three variants so each surface only pays for what it uses: GROUND, WATER, OBJECT (planes, trees, props)
 static const char* WVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
-  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;uniform vec3 u_cam;\n"   // u_vx: x = time, y = water level (water pass), z = 1 on frozen lakes
+  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;uniform vec3 u_cam;uniform vec3 u_sunD;\n"   // u_vx: x = time, y = water level (water pass), z = 1 on frozen lakes
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
   "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_wd=0.0;\n"
-  "#ifdef OBJECT\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"   // vertex alpha < .75 marks foliage: wind sway weighted by uv.x
+  "#ifdef FOLIAGE\n"
+  "vec3 fn=a_nrm;\n"
+  " if(a_nrm.y<-1.5){vec3 f=w.xyz-u_cam;vec3 rt=normalize(vec3(-f.z,0.0,f.x));vec3 uv=normalize(cross(rt,normalize(f)));uv=normalize(mix(vec3(0.0,1.0,0.0),uv.y<0.0?-uv:uv,.6));w.xyz+=rt*a_nrm.x+uv*a_nrm.z;fn=normalize(rt*sign(a_nrm.x)*.75+vec3(0.0,.25+.35*step(.01,a_nrm.z),0.0)-normalize(f)*.45);}\n"             // far tree: one picture turned toward you (and leaning back when you look down on it)
+  " {float sw=a_col.a*a_col.a*1.9;float g=sin(u_vx.x*.35+dot(w.xz,vec2(.011,.007)))*.5+.6;w.x+=(sin(u_vx.x*1.5+dot(w.xz,vec2(.13,.07)))+.35*sin(u_vx.x*4.1+w.x*.9+w.y))*sw*g;w.z+=cos(u_vx.x*1.2+dot(w.xz,vec2(.06,.15)))*sw*g*.8;}\n"   // wind: gusts wander over the forest; vertex alpha = how freely this part moves
   "#endif\n"
   "#ifdef WATER\n"                                                                                 // the terrain grid flattened to the water level; depth below it kept for shore shading
   " v_wd=u_vx.y-a_pos.y;w.y=u_vx.y;\n"
@@ -19,7 +21,11 @@ static const char* WVS =
   "  float h=sin(dot(w.xz,vec2(.071,.043))+t*1.05)*.55+sin(dot(w.xz,vec2(-.052,.092))+t*1.3)*.4+sin(dot(w.xz,vec2(.148,-.071))+t*1.75)*.22;w.y+=h*k;}\n"
   "#endif\n"
   " v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;\n"
-  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);}\n";
+  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);\n"
+  "#ifdef FOLIAGE\n"
+  " v_nrm=fn;v_sh=u_shVP*vec4(w.xyz+u_sunD*7.0,1.0);\n"                                                       // look for shade a little toward the sun: hills and neighbours shade a crown, its own leaves are shaded by the baked depth
+  "#endif\n"
+  "}\n";
 static const char* WFS =
   GLSL_HP
   "uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
@@ -46,25 +52,37 @@ static const char* WFS =
   " gl_FragColor=vec4(sqrt(clamp(mix(col,fc,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n"
 
   "#ifdef GROUND\n"
-  "uniform sampler2D u_detN;\n"
+  "uniform sampler2D u_detN;uniform sampler2D u_road;uniform vec4 u_rwp;uniform vec4 u_rws;\n"
+  "float bx1(float x,float a,float w){return 1.0-smoothstep(a-w,a+w,abs(x));}\n"
   "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);vec2 g=v_pos.xz;\n"
   " float nr=1.0-smoothstep(60.0,420.0,dist);float mid=1.0-smoothstep(500.0,2200.0,dist);\n"
   " vec4 dA=texture2D(u_det,g*.083),dB=texture2D(u_det,g*.0191+vec2(.37,.11));float m1=texture2D(u_det,g*.0023).b,m2=texture2D(u_det,g*.0071+vec2(.21,.63)).b;\n"
   " vec4 nA=texture2D(u_detN,g*.083)*2.0-1.0,nB=texture2D(u_detN,g*.0191+vec2(.37,.11))*2.0-1.0;\n"
   " float gr=mix(dB.r,dA.r,.6*nr);\n"
-  " float rw=v_col.a;vec2 ux=v_pos.zy,uz=v_pos.xy;float bx=smoothstep(.35,.65,abs(n.x)/(abs(n.x)+abs(n.z)+.001));float rh=dB.g;vec3 rn=vec3(0.0);\n"
-  " if(rw>.04){vec4 rx=mix(texture2D(u_det,uz*.021),texture2D(u_det,ux*.021),bx),ry=mix(texture2D(u_det,uz*.09),texture2D(u_det,ux*.09),bx);vec4 qn=mix(texture2D(u_detN,uz*.021),texture2D(u_detN,ux*.021),bx)*2.0-1.0;\n"   // cliffs: rock projected from the side, so it never smears
-  "  rh=mix(rx.g,rx.g*.6+ry.g*.4,nr);rn=mix(vec3(qn.z,qn.w,0.0),vec3(0.0,qn.w,qn.z),bx);}\n"
+  " float rw=v_col.a;float rh=dB.g;vec3 rn=vec3(0.0);float fr=smoothstep(140.0,700.0,dist);\n"
+  " if(rw>.04){float sx=step(.5,abs(n.x)/(abs(n.x)+abs(n.z)+.001)+(m2-.5)*.25);vec2 q=mix(v_pos.xy,v_pos.zy,sx);q.x+=m1*22.0;vec4 r1=texture2D(u_det,q*.021),r2=nr>.02?texture2D(u_det,q*.093+.31):vec4(.5),r3=texture2D(u_det,q.yx*vec2(.0083,.0061)+.17);vec4 q1=texture2D(u_detN,q*.021)*2.0-1.0,q3=texture2D(u_detN,q*.0063+.4)*2.0-1.0;\n"   // cliffs: rock projected from the side, so it never smears; three scales, the biggest takes over far away so no pattern repeats
+  "  rh=mix(r1.g*.62+r2.g*.38*nr+.19*(1.0-nr),r3.g,.35+.45*fr);vec2 k=q1.zw*(1.0-.6*fr)+q3.zw*(.5+.9*fr);rn=mix(vec3(k.x,k.y,0.0),vec3(0.0,k.y,k.x),sx);}\n"
   " float rk=smoothstep(.32,.62,rw+(rh-.5)*.7*step(.04,rw));\n"
   " vec3 soil=v_col.rgb*v_col.rgb;float sw=smoothstep(.30,.62,min(soil.r,soil.b));soil=mix(vec3(dot(soil,vec3(.3,.6,.1))),soil,.86);soil*=mix(mix(vec3(1.2,1.03,.72),vec3(.82,.98,.92),smoothstep(.3,.7,m2))*(.66+.72*m1),vec3(.94+.12*m1),sw);soil*=1.0+((gr-.5)*1.0*mid+(dB.b-.5)*.35*mid)*(1.0-.78*sw);\n"
   " float strata=texture2D(u_det,vec2(v_pos.y*.0125+m1*.35,m2*.12)).b;vec3 rock=u_tint*u_tint*(.42+1.05*rh)*(.72+.56*strata);\n"
   " vec3 alb=mix(soil,rock,rk);\n"
+  " vec4 nC=vec4(0.0);if(fr>.01&&rw<.9)nC=texture2D(u_detN,g*.0037+.6)*2.0-1.0;vec3 gn=vec3(nA.x*nr*.85+nB.x*.75*mid+nC.x*.55*fr,0.0,nA.y*nr*.85+nB.y*.75*mid+nC.y*.55*fr);\n"
+  " float lamp=0.0;float rd=texture2D(u_road,(g-vec2(-700.0,-640.0))/1400.0).r*14.0;if(rd<9.0){float e=rd+(gr-.5)*2.2;float ro=(1.0-smoothstep(3.1,4.3,e))*(1.0-smoothstep(.55,.95,rw));float tr=bx1(rd-1.55,.45,.35);vec3 grv=mix(vec3(.20,.17,.13),vec3(.30,.27,.22),dA.b)*(.8+.4*m2);grv=mix(grv,grv*.66,tr);grv=mix(grv,soil*.8,.45*(1.0-smoothstep(.1,.7,rd))*step(.45,gr));\n"      // gravel road: two worn wheel tracks, grass between, ragged edges
+  "  alb=mix(alb,grv,ro);alb*=1.0-.25*bx1(rd-4.8,.6,.9)*(1.0-ro);rk*=1.0-ro;gn*=1.0-.55*ro;}\n"
+  " vec2 pl=g-u_rwp.xy;float ru=dot(pl,u_rwp.zw),rv2=dot(pl,vec2(u_rwp.w,-u_rwp.z))*u_rws.w;if(abs(ru)<u_rws.x+30.0&&rv2>-40.0&&rv2<u_rws.z+20.0){float af=max(dist*.0016,.04);\n"      // airbase: runway, taxiways, apron
+  "  float rwy=bx1(ru,u_rws.x,af)*bx1(rv2,u_rws.y,af);float tx=max(max(bx1(ru+u_rws.x-12.0,6.0,af),bx1(ru-u_rws.x+12.0,6.0,af)),bx1(ru+20.0,6.0,af))*step(0.0,rv2)*bx1(rv2-22.0,24.0,af);tx=max(tx,bx1(rv2-40.0,6.5,af)*bx1(ru,u_rws.x-6.0,af));float ap=bx1(ru,u_rws.x-14.0,af)*bx1(rv2-74.0,30.0,af);float pv=max(rwy,max(tx,ap));\n"
+  "  vec2 sl=abs(fract(vec2(ru,rv2)/vec2(9.0,8.5))-.5);float jn=max(smoothstep(.488,.497,sl.x),smoothstep(.487,.497,sl.y))*nr;vec3 asp=vec3(.052,.054,.058)*(.72+.6*dB.b)*(.85+.3*dA.g),con=vec3(.27,.262,.245)*(.74+.52*dB.b)*(.9+.2*m2)*(1.0-.5*jn);\n"
+  "  vec3 pc=mix(con,asp,max(rwy,tx*.85));float sk=rwy*bx1(rv2,5.0,4.5)*smoothstep(u_rws.x-20.0,u_rws.x-70.0,abs(ru))*smoothstep(u_rws.x-150.0,u_rws.x-90.0,abs(ru));pc*=1.0-.45*sk*(.5+gr);\n"           // tyre marks where they touch down
+  "  float ln=rwy*bx1(rv2,.42,af)*step(fract(ru/22.0),.55)*step(abs(ru),u_rws.x-34.0);ln=max(ln,rwy*bx1(abs(rv2)-u_rws.y+1.3,.35,af));float en=u_rws.x-abs(ru);ln=max(ln,rwy*step(5.0,en)*step(en,24.0)*bx1(fract(rv2/3.0)-.5,.28,af*.3)*step(abs(rv2),u_rws.y-2.0));ln=max(ln,rwy*bx1(en-52.0,8.0,af)*bx1(abs(rv2)-5.0,1.4,af));\n"
+  "  float yl=max(bx1(rv2-40.0,.18,af)*bx1(ru,u_rws.x-12.0,af),bx1(ru+20.0,.18,af)*bx1(rv2-22.0,18.0,af));yl=max(yl,ap*bx1(rv2-47.0,.12,af));float wr=.55+.45*smoothstep(.3,.6,dA.r*.5+dB.r*.5);pc=mix(pc,vec3(.62),ln*wr);pc=mix(pc,vec3(.55,.36,.05),yl*wr);\n"
+  "  float ls=bx1(fract(ru/24.0)-.5,.02+.0006*dist*.04,.012)*bx1(abs(rv2)-u_rws.y-1.2,.45,.3)*step(abs(ru),u_rws.x+1.0);lamp=ls;float ed=smoothstep(0.0,1.0,pv);alb=mix(alb*(1.0-.28*max(bx1(ru,u_rws.x+6.0,6.0)*bx1(rv2,u_rws.y+4.0,4.0),0.0)),pc,ed);rk*=1.0-ed;gn*=1.0-.88*ed;}\n"
+  " n=normalize(n+mix(gn,rn*1.25*max(mid,.55*fr),rk));\n"
   " float wl=v_pos.y-u_shi.w;float wet=(1.0-smoothstep(.2,3.2,wl+(m2-.5)*1.5));alb*=mix(1.0,.5,wet);\n"                    // wet shoreline
-  " vec3 gn=vec3(nA.x*nr*.85+nB.x*.75*mid,0.0,nA.y*nr*.85+nB.y*.75*mid);n=normalize(n+mix(gn,rn*1.25*mid,rk));\n"
+  " \n"
   " float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);float ao=mix(1.0,(.45+.75*mix(gr,rh,rk)),mid*.8);\n"
   " vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*ao;vec3 l=u_sunC*(ndl*sv)+amb+plights(n);\n"
   " if(wl<0.0){float c1=texture2D(u_det,g*.045+vec2(u_time*.018,u_time*.011)).b,c2=texture2D(u_det,g*.052-vec2(u_time*.014,u_time*.02)).b;l+=u_sunC*pow(1.0-abs(c1-c2),14.0)*.7*smoothstep(-14.0,-.5,wl)*sv;}\n"   // sunlight dancing on the lake bed
-  " vec3 col=alb*l;vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),40.0)*ndl*sv*(wet*.5+rk*.05+sw*.25);\n"
+  " vec3 col=alb*l;vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),40.0)*ndl*sv*(wet*.5+rk*.05+sw*.25);col+=lamp*vec3(1.6,1.45,1.0);\n"
   " put(col,1.0,vd,dist);}\n"
   "#endif\n"
 
@@ -90,33 +108,61 @@ static const char* WFS =
   "#endif\n"
 
   "#ifdef OBJECT\n"
-  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;\n"
+  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;uniform sampler2D u_hul;uniform mat4 u_model;\n"
   "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
   " if(u_unlit>.5){vec3 q=alb+u_emis;put(q*q*1.35,u_alpha,vd,dist);return;}\n"
-  " alb*=alb;float met=step(2.5,u_macro);float fol=1.0-step(.75,v_col.a);\n"
-  " vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;if(fol>.5)n=normalize(n*.75+vec3(0.0,.4,0.0));\n"
-  " float raw=dot(n,u_sunD);float ndl=max(raw,0.0);if(fol>.5)ndl=clamp(raw*.65+.35,0.0,1.0);float sv=sunVis(ndl);\n"
-  " vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);if(fol>.5){amb*=.75;alb*=.8+.5*fract(v_uv.y*7.31);}\n"
-  " vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);vec3 col=alb*l+u_emis*u_emis*1.6;\n"
-  " if(fol>.5)col+=alb*vec3(1.1,1.25,.5)*u_sunC*(pow(max(dot(vd,u_sunD),0.0),4.0)*.55+.10*max(-raw,0.0))*sv;\n"               // sunlight shining through leaves
-  " vec3 h=normalize(u_sunD-vd);float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);\n"
-  " if(met>.5){float F=pow(1.0-ndv,5.0);vec3 r=reflect(vd,n);vec3 e=envc(r);e=e*e*2.5;vec3 sp=mix(vec3(.05),alb,.55);col=alb*l*.62+e*(sp*.8+F*.55)*mix(.65,1.0,sv)+u_sunC*sv*(sp+F*.5)*(pow(nh,28.0)*.55+pow(nh,220.0)*4.5)*step(.001,ndl)+u_emis*u_emis*1.6;}\n"   // painted metal: sky reflection, a broad sheen and a tight sun glint
-  " else col+=u_sunC*pow(nh,24.0)*.05*sv*ndl*(1.0-fol);\n"
-  " put(col,u_alpha,vd,dist);}\n"
+  " alb*=alb;vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;vec3 h=normalize(u_sunD-vd);vec3 col;float al=u_alpha;\n"
+  " if(u_macro>2.5){float gls=.55,tone=.5;float glass=0.0,bare=0.0,matt=0.0;\n"                                    // painted metal. Vertex alpha = finish: 1 paint, .94 canopy glass, .88 bare metal, .82 matt black
+  "  if(u_macro>3.5){float a=v_col.a;glass=step(.91,a)*step(a,.97);bare=step(.85,a)*step(a,.91);matt=step(a,.85);vec4 t=texture2D(u_hul,v_uv);tone=t.b;gls=t.a;\n"
+  "   vec3 ty=normalize(u_model[1].xyz);vec3 tx=normalize(cross(ty,n)+vec3(1e-4));n=normalize(n+(tx*(t.r*2.0-1.0)+ty*(t.g*2.0-1.0))*(1.0-glass)*.75);}\n"
+  "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl)*smoothstep(.01,.17,ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);\n"
+  "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);alb*=mix(1.0,tone*tone*4.0,(1.0-glass)*.9);\n"
+  "  float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);float F=pow(1.0-ndv,5.0);vec3 e=envc(reflect(vd,n));e=e*e*2.5;\n"
+  "  float kd=.80-.46*bare;vec3 sp=mix(vec3(.04),alb,.20+.72*bare);float re=(.35+.75*gls)*(1.0-.85*matt),tight=(.15+1.5*gls*gls)*(1.0-matt);\n"
+  "  if(glass>.5){float up=clamp(n.y*.5+.5,0.0,1.0);kd=.35+.25*up;sp=vec3(.12)+alb*.25;re=1.0;tight=3.2;al=clamp(max(u_alpha,.38+.55*F),0.0,1.0);}\n"      // the cockpit shows darkly through the tint; sky and sun lie on top
+  "  col=alb*l*kd+e*(sp*.85+F*mix(.30,.95,glass)*re)*mix(.65,1.0,sv)*(1.0-.85*matt)+u_sunC*sv*(sp+F*.5)*(pow(nh,22.0)*.5*re+pow(nh,mix(90.0,240.0,max(gls,glass)))*3.4*tight)*step(.001,ndl)+u_emis*u_emis*1.6;}\n"
+  " else{vec3 an=abs(n);vec2 q=an.y>.6?v_pos.xz:an.x>an.z?v_pos.zy:v_pos.xy;vec4 d1=texture2D(u_det,q*.031),d2=texture2D(u_det,q*vec2(.11,.017)+.37);\n"       // concrete, painted steel, soil: weathered with stains and streaks
+  "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);alb*=(.62+.76*d1.b)*(.80+.40*d2.b)*(.9+.2*d1.r);\n"
+  "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);col=alb*l+u_emis*u_emis*1.6+u_sunC*pow(max(dot(n,h),0.0),24.0)*.04*sv*ndl;}\n"
+  " put(col,al,vd,dist);}\n"
+  "#endif\n"
+
+  "#ifdef FOLIAGE\n"
+  "uniform sampler2D u_tex;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(t.a<.5)discard;vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);\n"
+  " vec3 leaf=v_col.rgb*v_col.rgb*(.25+1.55*t.r*t.r+.35*t.r);vec3 alb=mix(leaf,u_tint*u_tint*(.25+1.3*t.r*t.r),t.g);float raw=dot(n,u_sunD);float sv=.22+.78*sunVis(1.0);\n"
+  " if(u_emis.r>.01)alb=mix(alb,vec3(.62,.68,.78),u_emis.r*(1.0-t.g)*smoothstep(.30,.72,t.r)*smoothstep(-.25,.45,n.y+t.r*.3));\n"     // snow lies on the bright, upper parts
+  " float ndl=clamp(raw*.72+.28,0.0,1.0);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*.80;vec3 col=alb*(u_sunC*(ndl*ndl*.55+ndl*.45)*sv+amb+plights(n));\n"
+  " col+=leaf*vec3(1.15,1.2,.45)*u_sunC*t.b*(1.0-t.g)*sv*(pow(max(dot(vd,u_sunD),0.0),5.0)*.75+.16*max(-raw,0.0));\n"               // leaves glow when the sun stands behind them
+  " vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),18.0)*.035*sv*(1.0-t.g);\n"                                     // waxy sheen
+  " put(col,1.0,vd,dist);}\n"
   "#endif\n";
 
 // ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
 // while a shadow pass runs, so the ordinary draw code works unchanged (glUniform on a missing uniform is a no-op).
 static const char* SHVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;\n"
+  "#ifdef FOLIAGE\n"
+  "varying vec2 v_uv;uniform vec3 u_cam;\n"
+  "#endif\n"
   "void main(){vec4 w=u_model*vec4(a_pos,1.0);\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"
+  "#ifdef FOLIAGE\n"
+  " v_uv=a_uv;\n"
+  " if(a_nrm.y<-1.5){vec3 f=w.xyz-u_cam;vec3 rt=normalize(vec3(-f.z,0.0,f.x));vec3 uv=normalize(cross(rt,normalize(f)));uv=normalize(mix(vec3(0.0,1.0,0.0),uv.y<0.0?-uv:uv,.6));w.xyz+=rt*a_nrm.x+uv*a_nrm.z;}\n"
+  "#endif\n"
   " gl_Position=u_vp*w;}\n";
 static const char* SHFS =
   GLSL_HP
   "uniform float u_alpha;uniform float u_unlit;\n"
-  "void main(){if(u_alpha<.99||u_unlit>.5)discard;vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
+  "#ifdef FOLIAGE\n"
+  "uniform sampler2D u_tex;varying vec2 v_uv;\n"
+  "#endif\n"
+  "void main(){if(u_alpha<.99||u_unlit>.5)discard;\n"
+  "#ifdef FOLIAGE\n"
+  " if(texture2D(u_tex,v_uv).a<.5)discard;\n"
+  "#endif\n"
+  " vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
 
 // ---------- plain billboards and ribbons: tracers, glows, rings, vapour trails. u_gain > 1 pushes them past white so they bloom.
 static const char* PVS =

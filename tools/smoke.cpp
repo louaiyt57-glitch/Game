@@ -1,4 +1,4 @@
-// Stress/smoke test: every map x mode, random input, specials, context loss. Run with ASan/UBSan.
+// Stress/smoke test: every map x mode, random input, specials, context loss. Run with ASan/UBSan.   usage: smoke [frames] [first map] [end map]
 #include "../native/app/src/main/cpp/game.cpp"
 #include <EGL/egl.h>
 int main(int argc, char** argv) {
@@ -8,10 +8,10 @@ int main(int argc, char** argv) {
   EGLConfig cfg; EGLint n; eglChooseConfig(d, ca, &cfg, 1, &n);
   EGLint pa[] = {EGL_WIDTH, W, EGL_HEIGHT, H, EGL_NONE}; EGLSurface s = eglCreatePbufferSurface(d, cfg, pa);
   EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
-  gameSetSavePath("/tmp/br_smoke_save.dat"); gameGlInit(W, H);
+  gameSetSavePath(("/tmp/br_smoke_save" + std::string(argc > 2 ? argv[2] : "") + ".dat").c_str()); gameGlInit(W, H);
   SAVE.owned = 127; SAVE.coins = 99999; uint32_t rs = 99; auto R = [&]() { return (mulberry(rs) % 10000) / 10000.f; };
   int inWall = 0, total = 0, kills = 0, deaths = 0;
-  for (int map = 0; map < MAPS_N; map++) for (int mode = 0; mode < MODES_N; mode++) {
+  for (int map = argc > 2 ? atoi(argv[2]) : 0; map < (argc > 3 ? atoi(argv[3]) : MAPS_N); map++) for (int mode = 0; mode < MODES_N; mode++) {
     SAVE.map = map; SAVE.mode = mode; SAVE.rocket = (map + mode) % RK_N; S.state = 0; settingsOpen = false; S.pause = false; setMap(map);
     startRun();
     for (int f = 0; f < frames; f++) {

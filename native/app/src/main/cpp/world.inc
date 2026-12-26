@@ -20,11 +20,11 @@ static const MapDef MAPS[] = {
   {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x1f5cb0, 0x74acE2, 0xe6e2d6, 0xc9bda8, 0x7a6858}, 0xccccc8, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffca92, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
-  {"Midnight Peaks", "Night ridges · glowing lakes", MK_LAND, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0034f, 0x7a78c8, 0x2a2a46, .9f, 0xc4d0ff, .85f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
-  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x0a0505, 0x3a1a14, 0xff7a28, 0x7a2810, 0x1a0a08}, 0x6a2e12, .0038f, 0xa88a80, 0x8a3c16, 1.1f, 0xff9050, 1.5f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
-  {"Sunset Valley", "Soft hills · wide lakes · sunset", MK_LAND, {0x161c58, 0x9a5a98, 0xff9a58, 0xa8486a, 0x28203a}, 0x84608c, .0040f, 0x9aa0e8, 0x4a3048, .95f, 0xffa868, 1.2f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
-  {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x040e14, 0x0e3640, 0x3ad0c0, 0x143a40, 0x040a0c}, 0x143e46, .0036f, 0x78d8d0, 0x1c3030, .95f, 0xb8fff0, .85f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
-  {"Razor Badlands", "Crimson needles · cliffs", MK_LAND, {0x0c0414, 0x3a0c3a, 0xff3050, 0x701428, 0x0c0206}, 0x2c0c26, .0036f, 0x9aa6ff, 0x3a2028, 1.0f, 0xffb0b8, 1.1f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
+  {"Midnight Peaks", "Moonlit ridges · dark lakes", MK_LAND, {0x070b18, 0x12203a, 0x34486a, 0x1c2a3c, 0x080c14}, 0x222f42, .0030f, 0x7486a8, 0x2a3038, 1.05f, 0xc8d8f8, .92f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_DUST, 10},
+  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x1c1c22, 0x443a38, 0xb87e56, 0x5e4030, 0x181010}, 0x64493a, .0036f, 0xa89a92, 0x6a4432, 1.05f, 0xffbc8c, 1.3f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 22},
+  {"Sunset Valley", "Autumn woods · wide lakes · sunset", MK_LAND, {0x2e4a72, 0x8296ae, 0xf2bc8a, 0xb48c78, 0x3c3636}, 0xb69a8c, .0032f, 0xa6b0cc, 0x4c4038, .95f, 0xffb87c, 1.32f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_LEAF, 12},
+  {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x34495a, 0x6a7f8e, 0xbcc8ca, 0x7e8a8e, 0x2c3436}, 0x98a4a8, .0036f, 0xaabac6, 0x3e4440, .95f, 0xffeedc, 1.02f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_DUST, 16},
+  {"Razor Badlands", "Red needles · cliffs", MK_LAND, {0x2c5e9c, 0x84acd0, 0xeacfb0, 0xc29c7c, 0x704c3a}, 0xd2b496, .0032f, 0xaac0e0, 0x7e543e, .75f, 0xffe0b6, 1.15f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SAND, 20},
   {"Archipelago", "Open sea · islands · coral", MK_LAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
 #include "terrain.inc"
@@ -114,14 +114,14 @@ static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CE
 static const float CSIZE = CELL * WK * CHK;
 
 // ---- materials per generation key
-enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_N };
+enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_ROCK, K_N };
 static Mat matK[K_N], matHaz, matTower, matHouseT, matRoofT, matGround, matCityTint[5];
 static GLuint texWallT[4] = {0, 0, 0, 0}, texConcT = 0, texHazT = 0, texGroundT = 0, texDarkT = 0, texRustT = 0; static int curMapIdx = -1;
 static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt = false;
 
 struct AABB { float x0, x1, y0, y1, z0, z1; };
 enum { PT_NORMAL, PT_BEACON, PT_RING };
-struct Part { Mesh* mesh = nullptr; Mesh own; bool owns = false; Mat mat; M4 local; int type = PT_NORMAL; bool visible = true; float spin = 0, ringY = 0; };
+struct Part { Mesh* mesh = nullptr; Mesh own; bool owns = false; Mat mat; M4 local; int type = PT_NORMAL; bool visible = true; float spin = 0, ringY = 0; const Mesh* lo = nullptr; };
 struct Target {
   float px = 0, pz = 0, sc = 1, ysc = 1, rotY = 0, rotZ = 0, gy = 0, pitch = 0;   // gy: ground height under the target (final units)
   std::vector<Part> parts; int roofPart = -1;
@@ -135,7 +135,8 @@ struct Target {
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<AABB> ob; std::vector<Target*> tg; };
+#include "flora.inc"
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; };
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -301,7 +302,7 @@ static uint32_t satColor(uint32_t c, float k) {
 #include "fx.inc"
 static void applyMap(int mi) {
   const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared(); terrainSetMap(mi);
-  static const float MSAT[MAPS_N] = {1.05f, 1.02f, 1.05f, 1.15f, 1.1f, 1.08f, 1.12f, 1.12f, 1.1f};   // close to the palettes: real light adds the contrast
+  static const float MSAT[MAPS_N] = {1.f, 1.f, 1.02f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};   // close to the palettes: real light adds the contrast
   const float SATK = MSAT[mi];
   env.sat = SATK;
   freeTex(tSky); tSky = texSkyDome(M, FX, SATK);
@@ -318,7 +319,7 @@ static void applyMap(int mi) {
     for (int i = 0; i < 4; i++) { texWallT[i] = texWall(M.walls[i], 11 + i * 13, M.lit, M.wdark); matK[K_W0 + i].tex = texWallT[i]; }
     texConcT = texConc(M.conc); matK[K_CONC].tex = texConcT; matK[K_DARK].tint = rgbV(M.dark); matK[K_RUST].tint = rgbV(M.rust);
   }
-  matK[K_VC].vc = true;
+  matK[K_VC].vc = true; matK[K_ROCK].vc = true;
   matK[K_TLEAF].tint = rgbV(0x4f9a3c); matK[K_TTRUNK].tint = rgbV(0x7a5230);
   matK[K_RMARK].tint = rgbV(0xece2b0); matK[K_RMARK].emis = rgbV(0x22200e); matK[K_ROOFC].tint = rgbV(0x5a5d62);
   matHaz = Mat(); matHaz.tex = texHazT; matHaz.emis = rgbV(0x3a2200);
@@ -335,7 +336,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg;
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees;
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;
@@ -404,7 +405,7 @@ struct Gen {
     for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), sc = 16 * (.8f + rnd() * .6f), rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * 64, cz + (b - .5f) * 64, sc, rot, key); }
   }
   void scatter(float cx, float cz) { treeCluster(cx, cz, 1 + (int)(rnd() * 2)); }
-  void trees(float cx, float cz, int n, float sp, float sm, float yo) { for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), s = 16 * (.8f + rnd() * .6f) * sm, rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * sp, cz + (b - .5f) * sp, s, rot, key, yo); } }
+  void oldTrees(float cx, float cz, int n, float sp, float sm, float yo) { for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), s = 16 * (.8f + rnd() * .6f) * sm, rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * sp, cz + (b - .5f) * sp, s, rot, key, yo); } }
   void forest(float cx, float cz) {
     if (blocky) { treeCluster(cx, cz, 3 + (int)(rnd() * 4)); return; }
     int n = 3 + (int)(rnd() * 3);
@@ -505,7 +506,7 @@ struct Gen {
   void flush(Chunk& ch) {
     for (auto& e : acc) { StaticMesh sm; sm.key = e.first % 16; sm.m = makeMesh(e.second); sm.m.c = sm.m.c * WK; sm.m.r *= WK; ch.meshes.push_back(sm); }
     for (auto& o : ob) { o.x0 *= WK; o.x1 *= WK; o.y0 *= WK; o.y1 *= WK; o.z0 *= WK; o.z1 *= WK; }
-    ch.ob = ob;
+    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob;
     for (Target* t : tg) {
       if (!t->tank) { t->px *= WK; t->pz *= WK; t->sc = WK; t->center = t->center * WK; t->b.x0 *= WK; t->b.x1 *= WK; t->b.y0 *= WK; t->b.y1 *= WK; t->b.z0 *= WK; t->b.z1 *= WK; t->h *= WK; t->w *= WK; t->d *= WK; }
       for (auto& p : t->parts) if (p.owns) p.mesh = &p.own;
@@ -687,11 +688,11 @@ static void islandLayout(Gen& G, Rng& rnd, const Isl& isl) {
     b.cyl(7, 10, 46, 10, lx, 24, lz, 0xeeeeee).cyl(8, 8, 4, 10, lx, 48, lz, 0xd9402e).box(10, 8, 10, lx, 53, lz, 0xffe9a0).cyl(0, 8, 6, 10, lx, 60, lz, 0xd9402e);
     obFinal(G, lx - 9, lx + 9, 0, 62, lz - 9, lz + 9); }
   const float gy = ISL_GRASS / WK;
-  for (int k = 0; k < 95; k++) { float a = rnd() * 6.283f, r = std::sqrt(rnd()) * 140, x = -150 + std::cos(a) * r, z = 110 + std::sin(a) * r * .9f; if (onLand(isl, x, z, 60) && hillLevel(isl, x, z) == 0) G.trees(u(x), u(z), 1, 0, 1, gy); }
+  for (int k = 0; k < 95; k++) { float a = rnd() * 6.283f, r = std::sqrt(rnd()) * 140, x = -150 + std::cos(a) * r, z = 110 + std::sin(a) * r * .9f; if (onLand(isl, x, z, 60) && hillLevel(isl, x, z) == 0) G.oldTrees(u(x), u(z), 1, 0, 1, gy); }
   for (int k = 0; k < 45; k++) { float x = isl.cx + (rnd() - .5f) * 560, z = isl.cz + (rnd() - .5f) * 560;
-    if (onLand(isl, x, z, 70) && hillLevel(isl, x, z) == 0 && std::hypot(x - 110, z + 60) > 150 && !(z > 85 && z < 215 && x > -30 && x < 250) && std::hypot(x, z) > 70) G.trees(u(x), u(z), 1, 0, 1, gy); }
+    if (onLand(isl, x, z, 70) && hillLevel(isl, x, z) == 0 && std::hypot(x - 110, z + 60) > 150 && !(z > 85 && z < 215 && x > -30 && x < 250) && std::hypot(x, z) > 70) G.oldTrees(u(x), u(z), 1, 0, 1, gy); }
   for (int k = 0; k < 38; k++) { const Hill& hx = isl.hills[k % isl.hills.size()]; float a = rnd() * 6.283f, r = std::sqrt(rnd()) * hx.r * .8f, x = hx.x + std::cos(a) * r, z = hx.z + std::sin(a) * r; int l = hillLevel(isl, x, z);
-    if (l == 1 || l == 2) G.trees(u(x), u(z), 1, 0, .7f, l * 14.f / WK); }
+    if (l == 1 || l == 2) G.oldTrees(u(x), u(z), 1, 0, .7f, l * 14.f / WK); }
 }
 static void seaShips(Gen& G, Rng& rnd, const Isl& isl, int count, int missionN, float avx, float avz) {   // ships anchored in the open water
   std::vector<std::pair<float, float>> pts;
@@ -718,7 +719,7 @@ static void islandChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
   if (rnd() < .45f && std::hypot(ix, iz) > 640) {
     Isl isl = islMake(ix, iz, 70 + rnd() * 40, rnd, false); islandTerrain(G, rnd, isl);
     int nh = 2 + (int)(rnd() * 2); for (int k = 0; k < nh; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .45f; G.house((isl.cx + std::cos(a) * r) / WK, (isl.cz + std::sin(a) * r) / WK, (int)(rnd() * 3), mode == MD_HOUSES); }
-    for (int k = 0; k < 10; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .7f, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r; if (onLand(isl, x, z, 25)) G.trees(x / WK, z / WK, 1, 0, 1, ISL_GRASS / WK); }
+    for (int k = 0; k < 10; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .7f, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r; if (onLand(isl, x, z, 25)) G.oldTrees(x / WK, z / WK, 1, 0, 1, ISL_GRASS / WK); }
   }
   int ns = 1 + (int)(rnd() * 3);
   for (int k = 0; k < ns; k++) { int kind = (int)(rnd() * 3); float x = ox + (rnd() - .5f) * CSIZE * .8f, z = oz + (rnd() - .5f) * CSIZE * .8f; if (std::hypot(x, z) < 480) continue;
@@ -742,14 +743,14 @@ static State S;
 static V3 shipPos, vel, knockV, fwdV, rgtV, upV(0, 1, 0);
 
 static void clearWorld() {
-  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (Target* t : c->tg) { t->release(); delete t; } delete c; }
+  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; } delete c; }
   chunks.clear(); targets.clear(); raceRings.clear(); course.clear();
 }
 static void rebuildTargets() { targets.clear(); for (Chunk* c : chunks) for (Target* t : c->tg) targets.push_back(t); }
 static Chunk* newChunk(const char* id, int ci, int cj) { Chunk* c = new Chunk(); c->id = id; c->ci = ci; c->cj = cj; chunks.push_back(c); return c; }
 
 static void buildLevel() {
-  const MapDef& M = MAPS[SAVE.map]; clearWorld(); infActive = false;
+  const MapDef& M = MAPS[SAVE.map]; clearWorld(); infActive = false; treesFresh = true;
   Rng rnd(1337 + S.level * 97 + SAVE.map * 1009); Gen G(rnd, M, S.level);
   std::vector<std::pair<int, int>> lanes;
   for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) { if (i == OFFC && j >= 5) continue; lanes.push_back({i, j}); }
@@ -825,7 +826,7 @@ static bool jobStep() {   // returns true when the job is finished
   return true;
 }
 static void unloadChunk(Chunk* c) {
-  for (auto& m : c->meshes) m.m.release(); for (Target* t : c->tg) { t->release(); delete t; }
+  for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; }
   chunks.erase(std::find(chunks.begin(), chunks.end(), c)); delete c;
 }
 static double nowMs();
@@ -858,7 +859,7 @@ static void paintRings() {
   for (size_t i = 0; i < raceRings.size(); i++) { RaceRing& r = raceRings[i]; r.vis = (int)i >= S.ringI && (int)i < S.ringI + 4; bool cur_ = (int)i == S.ringI; r.col = cur_ ? 0xffb21e : 0x2ad0ff; r.alpha = cur_ ? 1.f : .5f; }
 }
 static void initInfinite() {
-  clearWorld(); infActive = true; lastCI = lastCJ = 1000000; delete job; job = nullptr; needQ.clear();
+  clearWorld(); infActive = true; treesFresh = true; lastCI = lastCJ = 1000000; delete job; job = nullptr; needQ.clear();
   if (SAVE.mode == MD_RACE) {
     makeCourse();
     for (size_t k = 1; k < course.size(); k++) {
@@ -866,5 +867,6 @@ static void initInfinite() {
     }
     S.ringI = 0; S.hasPrev = false; paintRings();
   }
+  if (MAPS[SAVE.map].kind == MK_LAND) landInfinite();
   updateChunks(true);
 }

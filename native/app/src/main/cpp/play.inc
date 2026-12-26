@@ -13,7 +13,9 @@ static const float ZERO3[3] = {0, 0, 0};
 static void addPlume(const M4& m, float x, float y, float z, float r, float len, V3 col, float heat); static void jetFxReset(); static float fovKick = 0;   // jetfx.inc
 static const float CL_BASE = 312.f, CL_TOP = 505.f;   // the cloud layer (clouds.inc)
 static V3 shipTip(3.9f, -2.3f, 0);   // wingtip in the plane's own frame
-static Mesh shipA, shipR, msA, msR; static bool shipBuilt = false; static int shipLookIdx = -1;
+static Mesh shipA, shipR, msA, msR; struct ShipSurf { int type; float side; V3 o, ax; Mesh m; }; static std::vector<ShipSurf> shipSurf; static float surfRoll = 0, surfPitch = 0, surfYaw = 0, gearK = 0;   // hinged surfaces of the player's plane and where they stand (-1..1), landing gear 0 up .. 1 down
+static void shipSurfFree() { for (ShipSurf& s : shipSurf) s.m.release(); shipSurf.clear(); }
+static bool shipBuilt = false; static int shipLookIdx = -1;
 static bool wsOpen = false;   // workshop screen open (hangar sub-screen)
 static int pvCat = -1, pvId = -1; static uint32_t shipAccC = 0xe23b2e, shipFlameC = 0xffa030;   // workshop preview override / colours of the built ship
 static int lookKeyX(int af, int oc, int oi) { uint32_t h = (uint32_t)af + 7; for (int c = 0; c < CT_N; c++) h = h * 131u + (uint32_t)(SAVE.equip[c] + 2) * (partOwned(SAVE.equip[c]) ? 1u : 0u); h = h * 131u + (uint32_t)(oc + 2) * 977u + (uint32_t)(oi + 2); return (int)(h & 0x7fffffff); }
@@ -55,14 +57,22 @@ static void buildShip(int ri) {
       emitPrism(vr, fin, .09f, mul(mTrans(0, -.8f, 0), mRotY(k * PI_ / 2)), R.acc, g);
       emitPrism(va, can, .07f, mul(mTrans(0, 2.1f, 0), mRotY(k * PI_ / 2 + PI_ / 4)), DK, g);
     }
-    msA = makeMesh(va); msR = makeMesh(vr);
+    plFinish(va); plFinish(vr); msA = makeMesh(va); msR = makeMesh(vr);
   }
   { // ---- the player's plane: one hand-built model per airframe (planes.inc)
-    std::vector<Vert> va, vr; buildPlaneMesh(ri % RK_N, LKB, va, vr); shipA = makeMesh(va); shipR = makeMesh(vr);
+    std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(ri % RK_N, LKB, va, vr, &mv); shipA = makeMesh(va); shipR = makeMesh(vr); shipSurfFree();
+    for (PSurf& q : mv) { ShipSurf t; t.type = q.type; t.side = q.side; t.o = q.o; t.ax = q.ax; t.m = makeMesh(q.v); shipSurf.push_back(t); }
     float best = 0; for (auto* o : {&va, &vr}) for (const Vert& v : *o) if (v.x - .02f * v.y > best) { best = v.x - .02f * v.y; shipTip = V3(v.x, v.y, v.z); }   // rearmost point of the wingtip: where the vapour trail starts
   }
 }
 
+// planes parked on the airbase apron: destructible scenery that shares two meshes
+static void parkedPlane(Gen& G, Rng& rnd, float x, float y, float z, float yaw) {
+  if (parkEpoch != glEpoch) { parkEpoch = glEpoch; std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ; for (int i = 0; i < 2; i++) { Look L; L.R = RK[i ? 2 : 0]; L.R.body = i ? 0x7c8474 : 0x8d949b; L.R.acc = i ? 0x565e4c : 0x5a646e; L.flame = 0x141414; std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(i ? 2 : 0, L, va, vr, &mv); for (PSurf& q : mv) va.insert(va.end(), q.v.begin(), q.v.end()); parkA[i] = makeMesh(va); parkR[i] = makeMesh(vr); parkLA[i] = makeMesh(plLod(va, .24f)); parkLR[i] = makeMesh(plLod(vr, .24f)); } shipEng = se; mntX = a0; mntY = b0; mntZ = c0; }
+  const int k = (int)(rnd() * 2) & 1; Target* t = G.newTarget(x / WK, z / WK); t->nm = "Plane"; t->deco = true; t->tilt = (rnd() - .5f) * 2; const float s = 1.55f / WK; const M4 loc = mul(mTrans(0, 1.62f * s, 0), mul(mRotY(yaw), mul(mScale(s, s, s), mRotX(-PI_ / 2))));
+  for (int q = 0; q < 2; q++) { Part p; p.mesh = q ? &parkR[k] : &parkA[k]; p.lo = q ? &parkLR[k] : &parkLA[k]; p.mat.vc = true; p.mat.metal = p.mat.skin = true; p.local = loc; t->parts.push_back(p); }
+  t->h = 5 / WK; t->w = t->d = 14 / WK; t->hp = t->maxHp = 1; t->gy = y; t->b = {(x - 5) / WK, (x + 5) / WK, y / WK, (y + 4.5f) / WK, (z - 5) / WK, (z + 5) / WK}; t->center = V3(x / WK, (y + 2.2f) / WK, z / WK);
+}
 // ---------- debris + delayed actions
 struct Debris { V3 pos, vel, spin, rot, sc; float life = 0; };
 static Debris debris[54]; static Mesh cubeMesh;
@@ -121,8 +131,8 @@ static void explode(V3 pos, float size) {
       V3 d = V3(frand() - .5f, frand() * .6f, frand() - .5f).norm(); float sp = (4.f + frand() * 8.f) * sq;
       PEmit e; e.life = 1.4f + frand() * 2.2f; e.s0 = .75f; e.s1 = .25f; e.c0 = 0xffa850; e.c1 = 0x801808; e.a = .9f; e.g = 1.2f; e.drag = 1.2f; pGlow.emit(pos, d.x * sp, d.y * sp, d.z * sp, e);
     }
-    { PEmit e; e.life = .5f; e.s0 = 2.f; e.s1 = 20.f * sz; e.ease = true; e.c0 = 0xffe4b8; e.c1 = 0xff8a3a; e.a = .75f; pRing.emit(pos, 0, 0, 0, e);   // shockwave crest
-      if (sz > 2.f) { PEmit e2; e2.life = .9f; e2.s0 = 3.f; e2.s1 = 34.f * sz; e2.ease = true; e2.c0 = 0xffcc90; e2.c1 = 0xff6a2a; e2.a = .35f; pRing.emit(pos, 0, 0, 0, e2); } }
+    { PEmit e; e.life = .5f; e.s0 = 2.f; e.s1 = 20.f * sz; e.ease = true; e.c0 = 0xffe4b8; e.c1 = 0xff8a3a; e.a = .10f; pRing.emit(pos, 0, 0, 0, e);   // shockwave: a brief shiver of light, not a drawn ring
+      if (sz > 2.f) { PEmit e2; e2.life = .9f; e2.s0 = 3.f; e2.s1 = 34.f * sz; e2.ease = true; e2.c0 = 0xffcc90; e2.c1 = 0xff6a2a; e2.a = .05f; pRing.emit(pos, 0, 0, 0, e2); } }
     float gy = gH(pos.x, pos.z), h = pos.y - gy, reach = 7.f + 5.f * sz;   // close to the ground: a dust ring races outwards
     if (h < reach) {
       float k = 1.f - clampf(h / reach, 0.f, 1.f); V3 gp(pos.x, gy + .6f, pos.z);
@@ -175,6 +185,8 @@ struct CtrlP { float yl, rate, vl, vb, cb; };
 static const CtrlP CTRL[5] = {{3.4f, 2.5f, 2.6f, 2.0f, .5f}, {7, 2.4f, 10, 8, .2f}, {3, 3.4f, .7f, .55f, .9f}, {3.4f, 2.5f, 5, 4, .5f}, {4.5f, 2.3f, 5, 4, .3f}};
 static float angDiff(float a) { while (a > PI_) a -= 2 * PI_; while (a < -PI_) a += 2 * PI_; return a; }
 static V3 rotAxis(V3 v, V3 k, float a) { float c = std::cos(a), s = std::sin(a); return v * c + k.cross(v) * s + k * (k.dot(v) * (1 - c)); }   // Rodrigues rotation of v about unit axis k
+static bool inShadow = false;
+#include "wreck.inc"
 static bool shipBasisOn = false; static float gRollV = 0, gPitchV = 0, gTurnW = 0;   // pilot flight: the plane's attitude is the basis (fwdV, rgtV, upV), not yaw/pitch angles
 static M4 attBasisM() { M4 r; r.m[0] = rgtV.x; r.m[1] = rgtV.y; r.m[2] = rgtV.z; r.m[4] = upV.x; r.m[5] = upV.y; r.m[6] = upV.z; r.m[8] = -fwdV.x; r.m[9] = -fwdV.y; r.m[10] = -fwdV.z; return r; }
 
@@ -357,7 +369,8 @@ static V3 shipLocal(V3 pos, float lx, float ly, float lz) {   // plane-local poi
 static void endRun(const char* kick, const char* title) {
   if (S.state != 1) return; S.state = 2; S.deadT = 1.2f; S.endKick = kick; S.endTitle = title; shipVisible = false; clones.clear(); ms.on = false; recordBest();
 }
-static void die() { S.state = 2; S.deadT = 1.5f; S.endKick = "Hull breached"; S.endTitle = "Run Over"; shipVisible = false; clones.clear(); ms.on = false; explode(shipPos, 3.4f); flash(0xff3a1a, .7f); recordBest(); }
+static void wreckPlayer(); static void wreckShipBuild();
+static void die() { wreckPlayer(); S.state = 2; S.deadT = 1.5f; S.endKick = "Hull breached"; S.endTitle = "Run Over"; shipVisible = false; clones.clear(); ms.on = false; explode(shipPos, 3.4f); flash(0xff3a1a, .7f); recordBest(); }
 static void hitObstacle(float nx, float ny, float nz) {
   if (SAVE.set.ctrl == 4) {   // free flight: slow touches just slide/bounce, only fast impacts hurt
     V3 n(nx, ny, nz); float vn = -vel.dot(n);
@@ -575,6 +588,14 @@ static void updateTargets(float dt) {
 // ---------- camera
 static float menuT = 0;
 static float menuCloudLift(V3 p, V3 dir);   // ui.inc: lowest height that keeps the menu camera clear above nearby clouds
+// the camera hangs on something heavy: buffeting and blasts move it along smooth curves (three uneven waves per axis), mostly turning it, never jumping from frame to frame
+static float rumK = 0, rumT = 0, camAcc = 0, camSp = 0;
+static void cameraRumble(float dt, float want) {
+  rumK += ((SAVE.set.shake ? want : 0.f) - rumK) * std::min(1.f, dt * 3.5f); const float hit = std::min(1.8f, S.shake), k = rumK * .0052f + hit * .021f; if (k < 1e-5f) return; rumT = std::fmod(rumT + dt * (1.f + .35f * rumK), 1000.f);
+  auto w = [&](float a, float b, float c) { return .5f * std::sin(rumT * a) + .32f * std::sin(rumT * b + 1.3f) + .18f * std::sin(rumT * c + 4.1f); };
+  const float yaw = k * w(41.3f, 67.9f, 13.1f), pit = k * w(47.7f, 73.3f, 17.9f), rol = k * 1.1f * w(29.1f, 53.7f, 9.7f); V3 f = camLook - camPos; const float L = std::max(f.len(), .01f); f = f * (1 / L); const V3 r = f.cross(camUp).norm(), u = r.cross(f);
+  camLook = camPos + (f + r * yaw + u * pit) * L; camUp = (camUp + r * rol).norm(); camPos += u * (hit * .16f * w(37.f, 59.f, 11.f)) + r * (hit * .12f * w(31.f, 61.f, 15.f));
+}
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
   camUp = V3(0, 1, 0);
   if (mode == 0) {   // menu: a slow, high glide round the edge of the play area, looking in across the clouds and hills to the far mountains (never into a slope or a cloud)
@@ -590,7 +611,7 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   if (ms.on && S.state == 1) {   // missile cam: rigid chase behind the warhead
     V3 want = ms.p - ms.d * 13.f + V3(0, 3.2f, 0); static V3 mcp; if (S.snap || (mcp - want).len() > 60) { mcp = want; S.snap = false; }
     mcp = mcp * (1 - (1 - std::exp(-dt * 16.f))) + want * (1 - std::exp(-dt * 16.f)); camPos = mcp; { float gc = gH(camPos.x, camPos.z) + 2.5f; if (camPos.y < gc) camPos.y = gc; } camLook = ms.p + ms.d * 30.f;
-    if (S.shake > .001f) { float sh = S.shake * .5f; camPos.x += (frand() - .5f) * sh; camPos.y += (frand() - .5f) * sh; camPos.z += (frand() - .5f) * sh; }
+    cameraRumble(dt, clampf((ms.speed - 90.f) / 120.f, 0.f, 1.f) * .55f);
     camFwd = (camLook - camPos).norm(); camFov = lerpf(camFov, 78 + (ms.speed - 118) * .25f, std::min(1.f, dt * 5)); return;
   }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
@@ -605,6 +626,7 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   V3 lf = fwdV; if (pilot) { camDir = cF; lf = cF; if (cm <= 1) camUp = cU; }
   float back = 15 + (S.boostOn ? 2.5f : 0) + (S.warpT > 0 ? 4 : 0), up = 4.4f, look = 14, fovBase = 62; V3 tmp;
   if (cm == 1) { back = 27 + (S.boostOn ? 3 : 0); up = 9; }
+  { const float v = vel.len(); if (S.snap) { camSp = v; camAcc = 0; } camAcc += (clampf((v - camSp) / std::max(dt, .004f), -60.f, 60.f) - camAcc) * std::min(1.f, dt * 3.f); camSp = v; back += clampf(camAcc * .055f, -1.6f, 2.4f); }   // the plane pulls ahead when it accelerates and comes back when it brakes
   { float kc = (.55f + .45f * shipK()) * 1.35f; back *= kc; up *= kc; }
   if (cm == 0 || cm == 1) { tmp = p + camDir * -back; if (pilot) tmp += cU * up; else tmp.y += up; }
   else if (cm == 2) { tmp = p + fwdV * 3.2f; if (pilot) { tmp += upV * 1.1f; camUp = upV; lf = fwdV; } else tmp.y += 1.1f; look = 60; fovBase = 76; }
@@ -619,7 +641,10 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   if (S.state == 1) for (int it = 0; it < 6; it++) {   // keep the camera out of buildings: slide it back toward the ship
     bool in = false; for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (camPos.x > b.x0 - .6f && camPos.x < b.x1 + .6f && camPos.y > b.y0 - .6f && camPos.y < b.y1 + .6f && camPos.z > b.z0 - .6f && camPos.z < b.z1 + .6f) { in = true; break; } if (in) break; }
     if (!in) break; camPos = p + (camPos - p) * .6f; }
-  if (S.shake > .001f) { float sh = S.shake * .7f; camPos.x += (frand() - .5f) * sh; camPos.y += (frand() - .5f) * sh; camPos.z += (frand() - .5f) * sh; }
+  if (S.state == 1 && !S.pause) {   // speed is felt: buffeting grows with airspeed, burner, hard turns and rushing low over the ground
+    const float v = vel.len(), low = 1.f - clampf((p.y - gH(p.x, p.z) - 8.f) / 70.f, 0.f, 1.f), sp = clampf((v - 24.f) / 95.f, 0.f, 1.f);
+    cameraRumble(dt, .10f * std::min(1.f, v / 30.f) + .55f * sp * sp + (S.boostOn ? .22f : 0.f) + low * sp * .5f + .35f * clampf((gTurnW * v - 45.f) / 80.f, 0.f, 1.f) + (S.warpT > 0 ? .5f : 0.f));
+  } else cameraRumble(dt, 0);
   camFwd = (camLook - camPos).norm();
   float fov = clampf(fovBase - 3.f * clampf((46.f - vel.len()) / 30.f, 0.f, 1.f) + std::max(0.f, vel.len() - 50) * .24f + fovKick, 40.f, 105.f);   // tighter when slow, wide and rushing when fast
   if (std::fabs(fov - camFov) > .05f) camFov = lerpf(camFov, fov, std::min(1.f, dt * 4));
@@ -731,8 +756,8 @@ static void setSceneUniforms(const M4& vp) {
     glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0); glUniform1f(wU[U_UNLIT], 0); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
     glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniformMatrix4fv(wU[U_SSVP], 1, GL_FALSE, gSsVP.m); glUniform4f(wU[U_SHI], (float)std::max(1, shMap.n), gShipSh, gShadowOn ? 1.f : 0.f, gTP.wl);
     glUniform4f(wU[U_WXP], std::fmod(w.x, CL_TILE), std::fmod(w.z, CL_TILE), CL_BASE, S.state == 3 ? 0.f : .50f);
-    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); }
-  const GLuint tx[6] = {gShadowOn ? shMap.t : tWhite, tDet, tDetN, tCloudMap, tEnv, gShipSh > 0 ? shShip.t : tWhite}; for (int i = 0; i < 6; i++) { glActiveTexture(GL_TEXTURE1 + i); glBindTexture(GL_TEXTURE_2D, tx[i]); } glActiveTexture(GL_TEXTURE0);
+    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); glUniform1i(wU[U_HUL], 7); }
+  const GLuint tx[7] = {gShadowOn ? shMap.t : tWhite, tDet, tDetN, tCloudMap, tEnv, gShipSh > 0 ? shShip.t : tWhite, tHull}; for (int i = 0; i < 7; i++) { glActiveTexture(GL_TEXTURE1 + i); glBindTexture(GL_TEXTURE_2D, tx[i]); } glActiveTexture(GL_TEXTURE0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
 static M4 targetBase(const Target* t) {
@@ -740,10 +765,22 @@ static M4 targetBase(const Target* t) {
   if (t->tank) return mul(m, mul(mRotY(t->rotY), mRotX(-t->pitch)));
   return mul(m, mul(mRotZ(t->rotZ), mScale(t->sc, t->sc * t->ysc, t->sc)));
 }
+static void updateSurfaces(float dt) {   // what the hinged surfaces do: they follow the turn the plane is making, with a little lag; wheels come out near the ground at low speed
+  const bool fly = S.state == 1; const float wr = fly ? clampf(-gRollV / 2.6f - S.sx * .25f, -1.f, 1.f) : S.state == 3 ? .5f * std::sin(S.t * .9f) : 0.f, wp = fly ? clampf(gPitchV / 1.5f, -1.f, 1.f) : S.state == 3 ? .45f * std::sin(S.t * .7f + 1.f) : 0.f, wy = fly ? clampf(S.sx * .55f, -1.f, 1.f) : S.state == 3 ? .5f * std::sin(S.t * .6f) : 0.f, k = 1 - std::exp(-dt * 11.f);
+  surfRoll += (wr - surfRoll) * k; surfPitch += (wp - surfPitch) * k; surfYaw += (wy - surfYaw) * k;
+  const bool down = S.state == 3 || (fly && (S.grounded || (shipPos.y - gH(shipPos.x, shipPos.z) < 14.f && vel.len() < 24.f && S.throttle < .4f))); gearK = S.state == 3 ? 1.f : clampf(gearK + (down ? dt : -dt) * .8f, 0.f, 1.f);
+}
 static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   M4 m = mul(base, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
-  Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(shipA, m);
-  Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(shipR, m);
+  Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(shipA, m);
+  for (const ShipSurf& s : shipSurf) {   // ailerons, elevators, rudders and canards turn on their hinges; the gear folds back into the belly
+    float an = 0; if (s.type == SF_GLASS) continue; if (s.type == SF_GEAR) { if (gearK < .02f) continue; an = (1.f - gearK) * -1.62f; }
+    else if (s.type == SF_WING) an = clampf(surfRoll * s.side * .42f - surfPitch * .20f, -.5f, .5f); else if (s.type == SF_TAIL) an = clampf(-surfPitch * .42f + surfRoll * s.side * .12f, -.5f, .5f);
+    else if (s.type == SF_CANARD) an = surfPitch * .38f; else if (s.type == SF_RUDDER) an = surfYaw * .45f;
+    drawMesh(s.m, std::fabs(an) < .002f ? m : mul(m, plHinge(s.ax, an, s.o)));
+  }
+  Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(shipR, m);
+  if (flameOn) for (const ShipSurf& s : shipSurf) if (s.type == SF_GLASS) { Mat gl; gl.vc = true; gl.metal = gl.skin = true; gl.alpha = .30f; gl.blend = true; gl.cullBack = true; setMat(gl); glEnable(GL_CULL_FACE); glCullFace(GL_BACK); drawMesh(s.m, m); glDisable(GL_CULL_FACE); setMat(r); }   // tinted canopy over the cockpit
   if (flameOn) {   // every engine gets a flame in the colour of the plane: a soft coloured cone plus a hot pale core
     const bool ab = S.boostOn || S.warpT > 0; const V3 c = S.warpT > 0 ? V3(.75f, .85f, 1.f) : ab ? rgbV(shipFlameC) * .55f + V3(.22f, .42f, .62f) * .8f : rgbV(shipFlameC);
     for (const EngPt& e : shipEng) addPlume(m, e.x, e.y - .05f, e.z, e.r * (ab ? .80f : .62f), flameL * (ab ? 4.2f : 2.2f) * (.6f + .4f * e.r / .5f), c, ab ? 1.f : .2f + .3f * S.throttle);   // jetfx.inc draws them after the opaque scene
@@ -753,18 +790,30 @@ static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind poin
   const float* m = gVP.m; float x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
   behind = w <= 0; float aw = std::max(1e-4f, std::fabs(w)); return V3(x / aw, y / aw, 0);
 }
+// forests: near cells get their detailed mesh (at most one new one per frame), far cells the baked pictures
+static float treeNearR() { return Q() >= 1 && perf.lvl < 2 ? 210.f : perf.lvl >= 3 ? 70.f : 130.f; }
+static void treesUpdate(bool all) {
+  const float R = treeNearR(); TreeCell* best = nullptr; float bd = 1e9f; static std::vector<Vert> v;
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = std::max(0.f, q.c.dist(camPos) - q.r); if (q.near.vbo) { if (d > R + 70.f) q.near.release(); } else if (d < R && (all || (d < bd))) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); } else { bd = d; best = &q; } } }
+  if (best) { v.clear(); for (const TInst& T : best->t) stampTree(v, T); best->near = makeMesh(v); }
+}
+static void drawTrees(bool shadow) {
+  const float R = treeNearR(), far = perf.lvl >= 3 ? 700.f : 3200.f; bool set = false;
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; if (!set) { set = true; Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m); } drawMesh(!shadow && q.near.vbo && d < R + 40.f ? q.near : q.far, M4()); }
+}
 static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
     for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
+  { for (int i = 0; i < U_N; i++) wU[i] = uLoc(progShF, wNames[i]); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); for (int i = 0; i < U_N; i++) wU[i] = uLoc(progSh, wNames[i]); glUseProgram(progSh); }
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
     M4 base = targetBase(t);
     if (t->tank) { if (!clipVisible(t->center, 12)) continue; Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng)))); continue; }
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
-    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
+    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : p.lo ? *p.lo : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
   }
-  drawEnemies();
+  inShadow = true; drawEnemies(); if (perf.lvl < 2) drawWreck(); inShadow = false;
   if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawShipModel(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
 }
 static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& draw) {
@@ -777,6 +826,12 @@ static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& 
   draw(); discardDepth();   // perf: the shadow depth buffer is not needed after the pass
   useW(WV_OBJECT); gVP = keep;
 }
+static M4 shipModelM();
+static void wreckShipBuild() {   // the player's own plane, with its parts and colours, ready to be torn apart: made when a run starts, so losing it costs nothing
+  static int key = -1; if (wreckShip.epoch == glEpoch && key == shipLookIdx) return; key = shipLookIdx; for (WreckBit& b : wreck) if (b.set == &wreckShip) b.life = 0;
+  std::vector<EngPt> se = shipEng; const float a0 = mntX, b0 = mntY, c0 = mntZ; std::vector<Vert> va, vr; buildPlaneMesh(SAVE.rocket % RK_N, composeLook(SAVE.rocket, -1, -1), va, vr); va.insert(va.end(), vr.begin(), vr.end()); shipEng = se; mntX = a0; mntY = b0; mntZ = c0; wreckTear(wreckShip, va);
+}
+static void wreckPlayer() { wreckShipBuild(); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f); }
 static M4 shipModelM() { return mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))); }
 static void shadowPass() {
   gShadowOn = false; gShipSh = 0; const int q = shadowQuality(); const V3 L = env.sunD.norm();
@@ -799,7 +854,7 @@ static void shadowPass() {
 static void renderScene() {
   resizeFbo(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
-  terrainUpdate(camPos); setupPostCam(gVP); shadowPass();
+  terrainUpdate(camPos); setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
   const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != SAVE.map) buildClouds(SAVE.map);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -816,11 +871,12 @@ static void renderScene() {
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); drawTerrain(camPos, perf.lvl >= 3 ? 4 : T_LV - 1); useW(WV_OBJECT); }
+  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, perf.lvl >= 3 ? 4 : T_LV - 1); useW(WV_OBJECT); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
-      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { setMat(matK[key]); set = true; } drawMesh(m.m, sm); } } }
+      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); roadUniforms(); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
+  useW(WV_FOLIAGE); drawTrees(false); useW(WV_OBJECT);
   // targets (opaque parts)
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
@@ -831,7 +887,7 @@ static void renderScene() {
       continue;
     }
     if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
-    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON) continue; const Mesh& ms = p.owns ? p.own : *p.mesh; M4 loc = p.local;
+    for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON) continue; const Mesh& ms = p.owns ? p.own : p.lo && t->center.dist(camPos) > 110.f ? *p.lo : *p.mesh; M4 loc = p.local;
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
   }
@@ -845,12 +901,12 @@ static void renderScene() {
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
       for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k)));
-        Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
+        Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(msR, m); }
     }
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
-    Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m);
+    Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(msR, m);
     addPlume(m, 0, -3.7f, 0, .46f, btnBoost ? 9.f : 6.5f, rgbV(0xffb060), 1.f);
   }
   for (auto& c : clones) {
@@ -859,9 +915,7 @@ static void renderScene() {
       rot.m[0] = t * x * x + cs; rot.m[1] = t * x * y + s * zz; rot.m[2] = t * x * zz - s * y; rot.m[4] = t * x * y - s * zz; rot.m[5] = t * y * y + cs; rot.m[6] = t * y * zz + s * x; rot.m[8] = t * x * zz + s * y; rot.m[9] = t * y * zz - s * x; rot.m[10] = t * zz * zz + cs; }
     drawShipModel(mul(mTrans(c.p.x, c.p.y, c.p.z), mul(rot, mScale(.8f * shipK(), .8f * shipK(), .8f * shipK()))), 1, false);
   }
-  { for (auto& d : debris) { if (d.life <= 0) continue;
-      Mat dm; dm.tint = rgbV(0x4a4c50); dm.metal = .6f; float hot = clampf((d.life - 1.2f) / 1.2f, 0.f, 1.f); dm.emis = rgbV(0xff6a1a) * (hot * 1.4f); setMat(dm);   // glows red-hot, then cools to scorched metal
-      drawMesh(cubeMesh, mul(mTrans(d.pos.x, d.pos.y, d.pos.z), mul(mRotX(d.rot.x), mul(mRotY(d.rot.y), mul(mRotZ(d.rot.z), mScale(d.sc.x, d.sc.y, d.sc.z)))))); } }
+  drawWreck();
   if (clouds) { drawClouds(proj); useW(WV_OBJECT); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); }   // after everything solid, before everything that glows
   // race rings
   for (auto& r : raceRings) { if (!r.vis) continue; Mat m; m.unlit = true; m.tint = rgbV(r.col); m.alpha = r.alpha; m.blend = true; setMat(m);
