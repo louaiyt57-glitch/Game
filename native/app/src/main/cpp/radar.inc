@@ -25,15 +25,12 @@ static uint32_t radarMixC(uint32_t a, uint32_t b, float t) {
   return (ch(16) << 16) | (ch(8) << 8) | ch(0);
 }
 static int radarZoom = 1; static const float RADAR_RNG[3] = {600.f, 1150.f, 2300.f};   // tap the radar to cycle: close / normal / far
-static void radarGeom(float& R, float& cx, float& cy) { R = 12.f * U; cx = 3.4f * U + R; cy = 21.5f * U + R; }   // sits under the top-left score card
+static void radarGeom(float& R, float& cx, float& cy) { R = 11.2f * U; cx = 17.4f * U; cy = 15.6f * U; }   // top left corner, inside a steel bezel
 static bool radarTap(float x, float y) {   // true (and zoom cycled) when the touch lands on the radar disc
   if (!SAVE.set.radar) return false; float R, cx, cy; radarGeom(R, cx, cy); float dx = x - cx, dy = y - cy;
-  if (dx * dx + dy * dy > (R + 1.5f * U) * (R + 1.5f * U)) return false; radarZoom = (radarZoom + 1) % 3; return true;
+  if (dx * dx + dy * dy > (R + 3.f * U) * (R + 3.f * U)) return false; radarZoom = (radarZoom + 1) % 3; return true;
 }
-static inline void radarTriC(float ax, float ay, uint32_t ca, float bx, float by, uint32_t cb, float qx, float qy, uint32_t cq) {   // gouraud triangle
-  auto P = [&](float x, float y, uint32_t c) { uvRect.push_back({x, y, 0, 0, (uint8_t)((c >> 16) & 255), (uint8_t)((c >> 8) & 255), (uint8_t)(c & 255), (uint8_t)(c >> 24)}); };
-  P(ax, ay, ca); P(bx, by, cb); P(qx, qy, cq);
-}
+static inline void radarTriC(float ax, float ay, uint32_t ca, float bx, float by, uint32_t cb, float qx, float qy, uint32_t cq) { uiTri(ax, ay, ca, bx, by, cb, qx, qy, cq); }
 // terrain map: world-aligned polar grid around the player, sampled only when you have moved a little or the range changed (cheap), then
 // turned to the view every frame. Each vertex carries its colour, so the GPU blends it smoothly - no blocky mosaic.
 static const int RD_NR = 14, RD_NS = 48;
@@ -44,7 +41,8 @@ static uint32_t radarLandC(float h, float lit) {
   else { float t = clampf((h - gTP.wl) / 330.f, 0.f, 1.f); c = t < .36f ? radarMixC(gTPal.low, gTPal.mid, t / .36f) : t < .7f ? radarMixC(gTPal.mid, gTPal.rock, (t - .36f) / .34f) : radarMixC(gTPal.rock, gTPal.high, (t - .7f) / .3f);
     float lum = (((c >> 16) & 255) * .3f + ((c >> 8) & 255) * .59f + (c & 255) * .11f) / 255.f;
     c = lum > .72f ? radarMixC(c, 0xdfe8f6, .25f) : radarMixC(c, 0x3a4a5e, .22f); }   // a map, not a photo: calmer, a little toward slate (snow stays a clean cool white)
-  c = radarMixC(0x0b1426, c, clampf(lit, 0.f, 1.f)); if (lit > 1.f) c = radarMixC(c, 0xf2f4ff, std::min(.35f, (lit - 1.f) * .7f));
+  c = radarMixC(radarMixC(0x0a1014, c, clampf(lit, 0.f, 1.f)), 0x1b272e, .62f);   // a dark instrument dial: the land is only a hint, the marks stand out
+  if (lit > 1.f) c = radarMixC(c, 0xf2f4ff, std::min(.35f, (lit - 1.f) * .7f));
   return c;
 }
 static void radarSample(V3 P, float RNG) {   // heights on the polar grid, one light blur (broad shapes read better than every gully), then slope light from the grid itself
@@ -75,9 +73,8 @@ static void drawRadar() {
     V3 d = w - P; float a = d.dot(rH), b = d.dot(fH), dist = std::sqrt(a * a + b * b); bool in = dist <= RNG * .97f; float s = in ? 1.f : RNG * .97f / std::max(dist, 1.f);
     x = cx + a * s * k; y = cy - b * s * k; return in;
   };
-  const uint32_t NAVY = 0x0b1426;
-  radarDisc(cx, cy, R + 1.1f * U, rgba(0x000000, .16f), 40);           // soft shadow
-  radarDisc(cx, cy, R + .75f * U, rgba(NAVY, .78f), 40);                // bezel
+  const uint32_t NAVY = 0x060b0e;
+  radarDisc(cx, cy, R + .4f * U, rgba(0x0d1418, .92f), 40);
   // terrain
   { V3 dP = P - rdP; if (rdRng != RNG || rdT < 0 || rdMap != (gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map) || S.t < rdT || S.t - rdT > .6f || dP.x * dP.x + dP.z * dP.z > (RNG / RD_NR * .2f) * (RNG / RD_NR * .2f)) radarSample(P, RNG);
     static float sx[RD_NR + 1][RD_NS], sy[RD_NR + 1][RD_NS]; float offx = rdP.x - P.x, offz = rdP.z - P.z;
@@ -129,11 +126,13 @@ static void drawRadar() {
     rRect(x - r - .2f * U, y - r - .2f * U, 2 * r + .4f * U, 2 * r + .4f * U, r + .2f * U, rgba(NAVY, .85f)); rRect(x - r, y - r, 2 * r, 2 * r, r, rgba(0xffe46a, .55f + .45f * a)); }
   // you
   radarTri(cx, cy + .2f * U, 0, -1, 1.45f * U, rgba(NAVY, .95f)); radarTri(cx, cy + .2f * U, 0, -1, 1.05f * U, rgba(0xffffff, 1));
-  // rim: bezel hairline and a small forward notch
-  radarRing(cx, cy, R, R + .16f * U, rgba(0xffffff, .34f), 64); radarRing(cx, cy, R + .62f * U, R + .75f * U, rgba(0xffffff, .08f), 64);
-  radarTri(cx, cy - R + .2f * U, 0, 1, .55f * U, rgba(AMB, 1));
-  char zl[40]; std::snprintf(zl, 40, "%.1f KM", RNG / 1000.f); float ly = cy + R + 1.5f * U;
-  if (nearOut < 1e8f) { char gl[40]; std::snprintf(gl, 40, "GOAL %.1f KM", nearOut / 1000.f); float w1 = textW(zl, 1.6f * U), w2 = textW(gl, 1.6f * U), gp = 1.6f * U, w = w1 + gp + w2 + 2.4f * U;
-    hudCard(cx - w / 2, ly - .6f * U, w, 3.0f * U, .85f); hudText(zl, cx - w / 2 + 1.2f * U, ly, 1.6f * U, C_HUDDIM); hudText(gl, cx - w / 2 + 1.2f * U + w1 + gp, ly, 1.6f * U, AMB); }
-  else { float w = textW(zl, 1.6f * U) + 2.4f * U; hudCard(cx - w / 2, ly - .6f * U, w, 3.0f * U, .85f); hudText(zl, cx, ly, 1.6f * U, C_HUDDIM, 1); }
+  // compass letters and heading ticks turn with you inside the bezel; the cyan notch on top is your nose
+  { static const char* const L[4] = {"N", "E", "S", "W"}; const V3 no(0, 0, -1); const float n0 = std::atan2(-no.dot(fH), no.dot(rH));
+    for (int k = 0; k < 24; k++) { if (k % 6 == 0) continue; float a = n0 + k * 6.2832f / 24, c = std::cos(a), sn = std::sin(a), r0 = R - (k % 3 ? .9f : 1.5f) * U, w = .09f * U; fillQuad(V3(cx + c * r0 - sn * w, cy + sn * r0 + c * w, 0), V3(cx + c * R - sn * w, cy + sn * R + c * w, 0), V3(cx + c * R + sn * w, cy + sn * R - c * w, 0), V3(cx + c * r0 + sn * w, cy + sn * r0 - c * w, 0), rgba(0xbfe6ee, k % 3 ? .4f : .7f)); }
+    for (int k = 0; k < 4; k++) { float a = n0 + k * PI_ * .5f; drawText(L[k], cx + std::cos(a) * (R - 1.9f * U), cy + std::sin(a) * (R - 1.9f * U) - 1.1f * U, 2.1f * U, rgba(k ? C_CYAN : 0xffffff, 1), 1, false, F_HEAVY); } }
+  { const float D = (R / 111.f) * SK_RIM.w; skImg(SK_RIM, cx - D * .5f, cy - D * .5f, D, D); }
+  { Pt p[3] = {{cx - 1.1f * U, cy - R - 1.7f * U}, {cx + 1.1f * U, cy - R - 1.7f * U}, {cx, cy - R + .5f * U}}; polyFill(p, 3, rgba(C_CYAN, 1), rgba(C_CYAN, 1)); }
+  char zl[40]; std::snprintf(zl, 40, "%.1f KM", RNG / 1000.f); const float ly = cy + R + 3.2f * U, pz = 2.2f * U, h = 3.8f * U;   // range (tap the dial to change it) and the nearest target when it is off the dial
+  if (nearOut < 1e8f) { char gl[40]; std::snprintf(gl, 40, "GOAL %.1f", nearOut / 1000.f); float w1 = heavyW(zl, pz), w = w1 + heavyW(gl, pz) + 5.6f * U; smokedBar(cx - w / 2, ly, w, h); drawText(zl, cx - w / 2 + 2.f * U, ly + .75f * U, pz, rgba(C_HUD, 1), 0, false, F_HEAVY); drawText(gl, cx + w / 2 - 2.f * U, ly + .75f * U, pz, rgba(AMB, 1), 2, false, F_HEAVY); }
+  else { float w = heavyW(zl, pz) + 4.6f * U; smokedBar(cx - w / 2, ly, w, h); drawText(zl, cx, ly + .75f * U, pz, rgba(C_HUD, 1), 1, false, F_HEAVY); }
 }
