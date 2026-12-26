@@ -26,16 +26,16 @@ struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con =
 static PostFx post; static bool fbLinear = true;
 static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progQ = 0, progB = 0;
-enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_N };   // variants of the world shader
-static GLuint progW[WV_N] = {0, 0, 0};
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0;
+enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_N };   // variants of the world shader
+static GLuint progW[WV_N] = {0, 0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
 // Keys are (program, name pointer): pass string literals or other static names only. Cleared in initGfx and gfxLost.
 struct ULocE { GLuint p; const char* n; GLint l; };
-static ULocE uLocT[192]; static int uLocN = 0;
+static ULocE uLocT[320]; static int uLocN = 0;
 static GLint uLoc(GLuint p, const char* n) {
   for (int i = 0; i < uLocN; i++) if (uLocT[i].p == p && uLocT[i].n == n) return uLocT[i].l;
-  GLint l = glGetUniformLocation(p, n); if (uLocN < 192) uLocT[uLocN++] = {p, n, l}; return l;
+  GLint l = glGetUniformLocation(p, n); if (uLocN < 320) uLocT[uLocN++] = {p, n, l}; return l;
 }
 static GLint wU[48];
 enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_N };
@@ -622,8 +622,8 @@ static void blitFbo() {
 }
 
 static void initGfx() {
-  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
-  progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
+  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
+  progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
   progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
@@ -648,5 +648,5 @@ static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }

@@ -1,12 +1,12 @@
 // ---- public API (game.h)
 static void forgetGl() {   // the EGL context is gone: drop every GL id without deleting
-  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.vbo = 0; for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.vbo = 0; }
+  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.vbo = 0; for (TreeCell& q : c->trees) q.far.vbo = q.near.vbo = 0; for (Target* t : c->tg) for (auto& p : t->parts) if (p.owns) p.own.vbo = 0; }
   clearWorld(); delete job; job = nullptr; needQ.clear(); lastCI = lastCJ = 1000000;
   for (int t = 0; t < 3; t++) for (int l = 0; l < 2; l++) cityMesh[t][l] = Mesh(); cityBuilt = false;
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
   tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); shipA = Mesh(); shipR = Mesh(); shipSurf.clear(); cubeMesh = Mesh(); shipLookIdx = -1;
   for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
-  curMapIdx = -1; enemyForgetGl();
+  curMapIdx = -1; tFlora = 0; enemyForgetGl();
 }
 void gameSetSavePath(const char* path) { savePath = path ? path : ""; loadGame(); initRows(); }
 void gameGlInit(int w, int h) {

@@ -1,19 +1,20 @@
 // ---- land.inc: what sits on the terrain. No buildings: groves of trees, boulders, small military outposts (the mission targets)
 // and tanks that patrol the slopes. Everything here is authored in final world units (the Gen builders divide by WK on flush).
 static bool nearCourse(float x, float z);
-#include "flora.inc"
+static bool baseNear(float x, float z, float m); static bool roadNear(float x, float z, float m);   // airbase.inc
+static bool baseNear(float,float,float){return false;} static bool roadNear(float,float,float){return false;}
 
-struct LandStyle { int tree; uint32_t leaf, leaf2, trunk; float density, rock; uint32_t rockC; float treeMaxH; float snow = 0; };   // snow: how much snow sits on the upward faces of trees and rocks
+struct LandStyle { int tree; uint32_t leaf, leaf2, trunk; float density, rock; uint32_t rockC; float treeMaxH; float snow = 0; float warm = .02f; };   // snow: how much snow sits on the upward faces of trees and rocks
 static const LandStyle LSTYLE[9] = {
-  {2, 0x4f8f3a, 0x3d7a33, 0x5a3f2a, 1.0f, .7f, 0x8a8480, 120},     // Highlands: broadleaf + pine
-  {0, 0, 0, 0, 0, 1.0f, 0xb88a54, 0},                                // Dune sea: no trees, sandstone boulders
-  {1, 0x2e5a4c, 0x244a46, 0x4a3a30, .8f, .6f, 0x9aa8b6, 90, .85f},    // Frostbite: dark pines under snow
-  {1, 0x6a4cc8, 0x4a3aa0, 0x2a2048, .7f, .8f, 0x6a6494, 100},        // Midnight: violet pines
-  {0, 0, 0, 0, 0, 1.2f, 0x2a2220, 0},                                // Ash caldera: charred boulders
-  {2, 0x86b03c, 0xc8a238, 0x5a3f2a, .9f, .6f, 0x8a7a70, 110},        // Sunset valley: warm broadleaf
-  {0, 0, 0, 0, 0, 1.3f, 0x3a4a52, 0},                                // Gauntlet: steel-blue rock
-  {0, 0, 0, 0, 0, 1.3f, 0x5a2a3a, 0},                                // Razor badlands: crimson rock
-  {2, 0x3fa04a, 0x58b84a, 0x6a4a30, 1.0f, .5f, 0x8a8a84, 60},       // Archipelago: island broadleaf
+  {2, 0x566e32, 0x3f582a, 0x5a3f2a, 1.0f, .7f, 0x8a8480, 120},              // Highlands: broadleaf + pine
+  {0, 0, 0, 0, 0, 1.0f, 0xb88a54, 0},                                         // Dune sea: no trees, sandstone boulders
+  {1, 0x3e5a44, 0x2e4a3a, 0x4a3a30, .9f, .6f, 0x9aa8b6, 90, .85f},           // Frostbite: dark pines under snow
+  {1, 0x3c5a42, 0x2e4a3c, 0x3a3028, .9f, .8f, 0x6a6e78, 110},                // Midnight: dark pines in moonlight
+  {0, 0, 0, 0, 0, 1.2f, 0x2a2220, 0},                                         // Ash caldera: charred boulders
+  {2, 0x7a7e34, 0x94742c, 0x5a3f2a, .9f, .6f, 0x8a7a70, 110, 0, .30f},      // Sunset valley: autumn woods
+  {1, 0x44603a, 0x36523a, 0x4a3a30, .5f, 1.3f, 0x6a6e70, 90},                // Gauntlet: pines on the canyon floor
+  {0, 0, 0, 0, 0, 1.3f, 0x8a5238, 0},                                         // Razor badlands: red rock
+  {2, 0x587434, 0x44622e, 0x6a4a30, 1.0f, .5f, 0x8a8a84, 60},                // Archipelago: island broadleaf
 };
 static const uint32_t TREE_JIT = 0;
 
@@ -24,59 +25,37 @@ static bool landOk(float x, float z, float margin, float minUp) {
 #ifdef BR_DBG
 static std::vector<V3> gDbgTrees;
 #endif
-static FloraCol floraCol(const LandStyle& L) { FloraCol C; C.trunk = rgbV(L.trunk); C.leafA = rgbV(L.leaf); C.leafB = rgbV(L.leaf2); C.rock = rgbV(L.rockC); C.snow = L.snow; return C; }
-static void landTree(VC& b, Rng& rnd, const LandStyle& L, float x, float z, float sc) {
-  floraBuild(); float gy = gH(x, z) - .8f;
+static void landPlant(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, int kind, float h, float w) {
+  TInst T; T.pos = V3(x, gH(x, z) - .5f, z); T.yaw = rnd() * 6.283f; T.kind = (uint8_t)kind; T.var = (uint8_t)((int)(rnd() * TR_VAR) % TR_VAR); T.h = h; T.w = w; T.tint = .82f + rnd() * .34f; T.leafA = rgbV(L.leaf); T.leafB = rgbV(L.leaf2); T.snow = L.snow;
+  if (kind != TR_PINE && L.snow <= 0 && rnd() < L.warm) { static const uint32_t WARM[3][2] = {{0x9a7a2c, 0x8a5a24}, {0xa08a34, 0x7a7a2c}, {0x8a4a24, 0x9a6a2a}}; int k = L.warm < .1f ? 1 : (int)(rnd() * 3) % 3; T.leafA = rgbV(WARM[k][0]); T.leafB = rgbV(WARM[k][1]); }   // turning leaves
+  G.trees.push_back(T);
+}
+static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) {
 #ifdef BR_DBG
-  gDbgTrees.push_back(V3(x, gy, z));
+  gDbgTrees.push_back(V3(x, gH(x, z), z));
 #endif
-  bool pine = L.tree == 1 || (L.tree == 2 && gy > 58.f && rnd() < .7f);   // highlands: broadleaf down low, pines on the slopes
-  const Proto& pr = pine ? gFlora.pine[(int)(rnd() * 4) & 3] : gFlora.broad[(int)(rnd() * 4) & 3];
-  float h = (13 + rnd() * 9) * sc * (pine ? 1.15f : 1.f), wid = h * (pine ? .9f + rnd() * .15f : .85f + rnd() * .25f);
-  FloraCol C = floraCol(L);
-  if (!pine && L.snow <= 0 && rnd() < .12f) { static const uint32_t WARM[3][2] = {{0xffa43a, 0xd8641e}, {0xff8ac8, 0xd85a9a}, {0xffd23a, 0xd8a01e}}; int k = (int)(rnd() * 3) % 3; C.leafA = rgbV(WARM[k][0]); C.leafB = rgbV(WARM[k][1]); }   // a few blossom / autumn trees for colour
-  stampFlora(b, pr, V3(x, gy, z), rnd() * 6.283f, V3(wid, h, wid), C, false, rnd(), .88f + rnd() * .24f);
+  const bool pine = L.tree == 1 || (L.tree == 2 && gH(x, z) > 46.f + 24.f * rnd());   // broadleaf down low, pines on the slopes
+  const float h = (pine ? 15 + rnd() * 13 : 12 + rnd() * 9) * sc; landPlant(G, rnd, L, x, z, pine ? TR_PINE : TR_BROAD, h, h * (pine ? .85f + rnd() * .3f : .92f + rnd() * .35f));
 }
-static void landBush(VC& b, Rng& rnd, const LandStyle& L, float x, float z, float sc) {
-  floraBuild(); FloraCol C = floraCol(L); C.leafA = C.leafA * 1.12f; C.leafB = C.leafB * 1.12f;
-  stampFlora(b, gFlora.bush[(int)(rnd() * 2) & 1], V3(x, gH(x, z) - .5f, z), rnd() * 6.283f, V3(sc * 5.f, sc * 4.f, sc * 5.f), C, false, rnd(), .9f + rnd() * .2f);
+static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
+static void rock(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float r) {
+  floraBuild(); const float sy = .75f + rnd() * .6f; V3 s(r * 2.2f * (.8f + rnd() * .5f), r * 2.2f * sy, r * 2.2f * (.8f + rnd() * .5f)); uint8_t c[4]; terrainColor(gH(x, z) + 1, 1.f, 0, x, z, c);
+  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd());
 }
-static void rock(VC& b, Rng& rnd, uint32_t col, float x, float z, float r) {
-  floraBuild(); FloraCol C; C.trunk = C.leafA = C.leafB = V3(0, 0, 0); C.rock = rgbV(col); C.snow = col == 0x9aa8b6 ? .9f : 0.f;
-  float y0 = gH(x, z) - r * .28f;
-  stampFlora(b, gFlora.rock[(int)(rnd() * 5) % 5], V3(x, y0, z), rnd() * 6.283f, V3(r * 2.f * (.9f + rnd() * .3f), r * 2.f * (.8f + rnd() * .5f), r * 2.f * (.9f + rnd() * .3f)), C, true, 0.f, .9f + rnd() * .2f);
-}
-// groves and boulders for the square [cx +- half, cz +- half]
+// woods, meadows and boulders for the square [cx +- half, cz +- half]
 static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int mapIdx, float density) {
-  const LandStyle& L = LSTYLE[mapIdx]; VC b(&G, rnd, false); G.setCell(0);
-  if (L.tree && L.density > 0) {
-    int groves = (int)std::lround((5 + rnd() * 4) * L.density * density);   // denser woods
-    for (int g = 0; g < groves; g++) {
-      float gx = cx + (rnd() * 2 - 1) * half * .92f, gz = cz + (rnd() * 2 - 1) * half * .92f, gr = 26 + rnd() * 34; int n = 8 + (int)(rnd() * 11);
-      if (std::hypot(gx, gz - 561) < 150 || std::hypot(gx, gz) < 120) continue;
-      for (int i = 0; i < n; i++) {
-        float a = rnd() * 6.283f, rr = std::sqrt(rnd()) * gr, x = gx + std::cos(a) * rr, z = gz + std::sin(a) * rr;
-        float h = terrainH(x, z); if (h < gTP.wl + 3.f || h > L.treeMaxH || terrainN(x, z).y < .84f) continue;
-        landTree(b, rnd, L, x, z, .8f + rnd() * .6f);
-      }
-      for (int i = 0; i < n / 2 + 1; i++) {   // undergrowth around the edge of the grove
-        float a = rnd() * 6.283f, rr = gr * (.5f + rnd() * .7f), x = gx + std::cos(a) * rr, z = gz + std::sin(a) * rr;
-        float h = terrainH(x, z); if (h < gTP.wl + 2.5f || h > L.treeMaxH || terrainN(x, z).y < .8f) continue;
-        landBush(b, rnd, L, x, z, .7f + rnd() * .7f);
-      }
-    }
+  const LandStyle& L = LSTYLE[mapIdx]; G.setCell(0); auto clear = [&](float x, float z) { return std::hypot(x, z - 561) < 60 || std::hypot(x, z) < 60; };
+  if (L.tree && L.density > 0) {   // a woodland map: trees stand close together where the noise says forest, thin out toward its edge, and leave open meadows between
+    const int N = (int)(half * 2 / 13.f), s0 = 9100 + mapIdx; const float st = half * 2 / N;
+    for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { float x = cx - half + (i + rnd()) * st, z = cz - half + (j + rnd()) * st, a = rnd(), q = rnd();
+      float w = tfbm(x * .0052f + 40.f, z * .0052f + 12.f, 3, s0), p = tsm(.47f, .60f, w); float want = (p * .66f + .012f) * L.density * density; if (a > want) { if (a < want + .05f * tsm(.40f, .5f, w) && q < .8f) { float h = terrainH(x, z); if (h > gTP.wl + 2.f && h < L.treeMaxH && terrainN(x, z).y > .8f && !baseNear(x, z, 8.f) && !clear(x, z)) landBush(G, rnd, L, x, z, .7f + rnd() * .7f); } continue; }
+      float h = terrainH(x, z); if (h < gTP.wl + 3.f || h > L.treeMaxH + (q - .5f) * 40.f || clear(x, z) || baseNear(x, z, 16.f) || roadNear(x, z, 7.f) || terrainN(x, z).y < .80f) continue; landTree(G, rnd, L, x, z, (.72f + .75f * q * q) * (.8f + .3f * p)); }
   }
-  if (L.tree && L.density > 0) {   // lone trees and bushes dotted over open meadows
-    int lone = (int)std::lround(14 * L.density * density);
-    for (int i = 0; i < lone; i++) { float x = cx + (rnd() * 2 - 1) * half, z = cz + (rnd() * 2 - 1) * half; if (std::hypot(x, z - 561) < 120 || std::hypot(x, z) < 90) continue;
-      float h = terrainH(x, z); if (h < gTP.wl + 3.f || h > L.treeMaxH || terrainN(x, z).y < .86f) continue;
-      if (rnd() < .55f) landTree(b, rnd, L, x, z, .9f + rnd() * .7f); else landBush(b, rnd, L, x, z, .8f + rnd() * .8f); }
-  }
-  int rocks = (int)std::lround((5 + rnd() * 6) * L.rock * density);
+  int rocks = (int)std::lround((7 + rnd() * 8) * L.rock * density);
   for (int i = 0; i < rocks; i++) {
-    float x = cx + (rnd() * 2 - 1) * half, z = cz + (rnd() * 2 - 1) * half; if (terrainH(x, z) < gTP.wl + 1.5f) continue;
-    float r = 2.5f + rnd() * rnd() * 9; rock(b, rnd, L.rockC, x, z, r);
-    int peb = (int)(rnd() * 3.f); for (int q = 0; q < peb; q++) { float a = rnd() * 6.283f, d = r * (1.1f + rnd() * .8f), px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > gTP.wl + 1.f) rock(b, rnd, L.rockC, px, pz, r * (.18f + rnd() * .2f)); }
+    float x = cx + (rnd() * 2 - 1) * half, z = cz + (rnd() * 2 - 1) * half; if (terrainH(x, z) < gTP.wl + .5f || baseNear(x, z, 12.f) || roadNear(x, z, 9.f)) continue;
+    float r = 1.4f + rnd() * rnd() * rnd() * 11; rock(G, rnd, L, x, z, r);
+    int peb = 2 + (int)(rnd() * 5.f); for (int q = 0; q < peb; q++) { float a = rnd() * 6.283f, d = r * (1.0f + rnd() * 1.6f) + 1.f, px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > gTP.wl + .5f) rock(G, rnd, L, px, pz, r * (.12f + rnd() * .3f)); }
   }
 }
 

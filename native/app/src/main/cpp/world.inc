@@ -114,7 +114,7 @@ static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CE
 static const float CSIZE = CELL * WK * CHK;
 
 // ---- materials per generation key
-enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_N };
+enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_ROCK, K_N };
 static Mat matK[K_N], matHaz, matTower, matHouseT, matRoofT, matGround, matCityTint[5];
 static GLuint texWallT[4] = {0, 0, 0, 0}, texConcT = 0, texHazT = 0, texGroundT = 0, texDarkT = 0, texRustT = 0; static int curMapIdx = -1;
 static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt = false;
@@ -135,7 +135,8 @@ struct Target {
   void release() { for (auto& p : parts) if (p.owns) p.own.release(); parts.clear(); }
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<AABB> ob; std::vector<Target*> tg; };
+#include "flora.inc"
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; };
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -318,7 +319,7 @@ static void applyMap(int mi) {
     for (int i = 0; i < 4; i++) { texWallT[i] = texWall(M.walls[i], 11 + i * 13, M.lit, M.wdark); matK[K_W0 + i].tex = texWallT[i]; }
     texConcT = texConc(M.conc); matK[K_CONC].tex = texConcT; matK[K_DARK].tint = rgbV(M.dark); matK[K_RUST].tint = rgbV(M.rust);
   }
-  matK[K_VC].vc = true;
+  matK[K_VC].vc = true; matK[K_ROCK].vc = true;
   matK[K_TLEAF].tint = rgbV(0x4f9a3c); matK[K_TTRUNK].tint = rgbV(0x7a5230);
   matK[K_RMARK].tint = rgbV(0xece2b0); matK[K_RMARK].emis = rgbV(0x22200e); matK[K_ROOFC].tint = rgbV(0x5a5d62);
   matHaz = Mat(); matHaz.tex = texHazT; matHaz.emis = rgbV(0x3a2200);
@@ -335,7 +336,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg;
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees;
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;
@@ -404,7 +405,7 @@ struct Gen {
     for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), sc = 16 * (.8f + rnd() * .6f), rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * 64, cz + (b - .5f) * 64, sc, rot, key); }
   }
   void scatter(float cx, float cz) { treeCluster(cx, cz, 1 + (int)(rnd() * 2)); }
-  void trees(float cx, float cz, int n, float sp, float sm, float yo) { for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), s = 16 * (.8f + rnd() * .6f) * sm, rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * sp, cz + (b - .5f) * sp, s, rot, key, yo); } }
+  void oldTrees(float cx, float cz, int n, float sp, float sm, float yo) { for (int i = 0; i < n; i++) { int key = (int)(rnd() * 8); float a = rnd(), b = rnd(), s = 16 * (.8f + rnd() * .6f) * sm, rot = rnd() * PI_ * 2; placeTree(cx + (a - .5f) * sp, cz + (b - .5f) * sp, s, rot, key, yo); } }
   void forest(float cx, float cz) {
     if (blocky) { treeCluster(cx, cz, 3 + (int)(rnd() * 4)); return; }
     int n = 3 + (int)(rnd() * 3);
@@ -505,7 +506,7 @@ struct Gen {
   void flush(Chunk& ch) {
     for (auto& e : acc) { StaticMesh sm; sm.key = e.first % 16; sm.m = makeMesh(e.second); sm.m.c = sm.m.c * WK; sm.m.r *= WK; ch.meshes.push_back(sm); }
     for (auto& o : ob) { o.x0 *= WK; o.x1 *= WK; o.y0 *= WK; o.y1 *= WK; o.z0 *= WK; o.z1 *= WK; }
-    ch.ob = ob;
+    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob;
     for (Target* t : tg) {
       if (!t->tank) { t->px *= WK; t->pz *= WK; t->sc = WK; t->center = t->center * WK; t->b.x0 *= WK; t->b.x1 *= WK; t->b.y0 *= WK; t->b.y1 *= WK; t->b.z0 *= WK; t->b.z1 *= WK; t->h *= WK; t->w *= WK; t->d *= WK; }
       for (auto& p : t->parts) if (p.owns) p.mesh = &p.own;
@@ -687,11 +688,11 @@ static void islandLayout(Gen& G, Rng& rnd, const Isl& isl) {
     b.cyl(7, 10, 46, 10, lx, 24, lz, 0xeeeeee).cyl(8, 8, 4, 10, lx, 48, lz, 0xd9402e).box(10, 8, 10, lx, 53, lz, 0xffe9a0).cyl(0, 8, 6, 10, lx, 60, lz, 0xd9402e);
     obFinal(G, lx - 9, lx + 9, 0, 62, lz - 9, lz + 9); }
   const float gy = ISL_GRASS / WK;
-  for (int k = 0; k < 95; k++) { float a = rnd() * 6.283f, r = std::sqrt(rnd()) * 140, x = -150 + std::cos(a) * r, z = 110 + std::sin(a) * r * .9f; if (onLand(isl, x, z, 60) && hillLevel(isl, x, z) == 0) G.trees(u(x), u(z), 1, 0, 1, gy); }
+  for (int k = 0; k < 95; k++) { float a = rnd() * 6.283f, r = std::sqrt(rnd()) * 140, x = -150 + std::cos(a) * r, z = 110 + std::sin(a) * r * .9f; if (onLand(isl, x, z, 60) && hillLevel(isl, x, z) == 0) G.oldTrees(u(x), u(z), 1, 0, 1, gy); }
   for (int k = 0; k < 45; k++) { float x = isl.cx + (rnd() - .5f) * 560, z = isl.cz + (rnd() - .5f) * 560;
-    if (onLand(isl, x, z, 70) && hillLevel(isl, x, z) == 0 && std::hypot(x - 110, z + 60) > 150 && !(z > 85 && z < 215 && x > -30 && x < 250) && std::hypot(x, z) > 70) G.trees(u(x), u(z), 1, 0, 1, gy); }
+    if (onLand(isl, x, z, 70) && hillLevel(isl, x, z) == 0 && std::hypot(x - 110, z + 60) > 150 && !(z > 85 && z < 215 && x > -30 && x < 250) && std::hypot(x, z) > 70) G.oldTrees(u(x), u(z), 1, 0, 1, gy); }
   for (int k = 0; k < 38; k++) { const Hill& hx = isl.hills[k % isl.hills.size()]; float a = rnd() * 6.283f, r = std::sqrt(rnd()) * hx.r * .8f, x = hx.x + std::cos(a) * r, z = hx.z + std::sin(a) * r; int l = hillLevel(isl, x, z);
-    if (l == 1 || l == 2) G.trees(u(x), u(z), 1, 0, .7f, l * 14.f / WK); }
+    if (l == 1 || l == 2) G.oldTrees(u(x), u(z), 1, 0, .7f, l * 14.f / WK); }
 }
 static void seaShips(Gen& G, Rng& rnd, const Isl& isl, int count, int missionN, float avx, float avz) {   // ships anchored in the open water
   std::vector<std::pair<float, float>> pts;
@@ -718,7 +719,7 @@ static void islandChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
   if (rnd() < .45f && std::hypot(ix, iz) > 640) {
     Isl isl = islMake(ix, iz, 70 + rnd() * 40, rnd, false); islandTerrain(G, rnd, isl);
     int nh = 2 + (int)(rnd() * 2); for (int k = 0; k < nh; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .45f; G.house((isl.cx + std::cos(a) * r) / WK, (isl.cz + std::sin(a) * r) / WK, (int)(rnd() * 3), mode == MD_HOUSES); }
-    for (int k = 0; k < 10; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .7f, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r; if (onLand(isl, x, z, 25)) G.trees(x / WK, z / WK, 1, 0, 1, ISL_GRASS / WK); }
+    for (int k = 0; k < 10; k++) { float a = rnd() * 6.283f, r = rnd() * isl.R * .7f, x = isl.cx + std::cos(a) * r, z = isl.cz + std::sin(a) * r; if (onLand(isl, x, z, 25)) G.oldTrees(x / WK, z / WK, 1, 0, 1, ISL_GRASS / WK); }
   }
   int ns = 1 + (int)(rnd() * 3);
   for (int k = 0; k < ns; k++) { int kind = (int)(rnd() * 3); float x = ox + (rnd() - .5f) * CSIZE * .8f, z = oz + (rnd() - .5f) * CSIZE * .8f; if (std::hypot(x, z) < 480) continue;
@@ -742,14 +743,14 @@ static State S;
 static V3 shipPos, vel, knockV, fwdV, rgtV, upV(0, 1, 0);
 
 static void clearWorld() {
-  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (Target* t : c->tg) { t->release(); delete t; } delete c; }
+  for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; } delete c; }
   chunks.clear(); targets.clear(); raceRings.clear(); course.clear();
 }
 static void rebuildTargets() { targets.clear(); for (Chunk* c : chunks) for (Target* t : c->tg) targets.push_back(t); }
 static Chunk* newChunk(const char* id, int ci, int cj) { Chunk* c = new Chunk(); c->id = id; c->ci = ci; c->cj = cj; chunks.push_back(c); return c; }
 
 static void buildLevel() {
-  const MapDef& M = MAPS[SAVE.map]; clearWorld(); infActive = false;
+  const MapDef& M = MAPS[SAVE.map]; clearWorld(); infActive = false; treesFresh = true;
   Rng rnd(1337 + S.level * 97 + SAVE.map * 1009); Gen G(rnd, M, S.level);
   std::vector<std::pair<int, int>> lanes;
   for (int i = 0; i < GRID; i++) for (int j = 0; j < GRID; j++) { if (i == OFFC && j >= 5) continue; lanes.push_back({i, j}); }
@@ -825,7 +826,7 @@ static bool jobStep() {   // returns true when the job is finished
   return true;
 }
 static void unloadChunk(Chunk* c) {
-  for (auto& m : c->meshes) m.m.release(); for (Target* t : c->tg) { t->release(); delete t; }
+  for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; }
   chunks.erase(std::find(chunks.begin(), chunks.end(), c)); delete c;
 }
 static double nowMs();
@@ -858,7 +859,7 @@ static void paintRings() {
   for (size_t i = 0; i < raceRings.size(); i++) { RaceRing& r = raceRings[i]; r.vis = (int)i >= S.ringI && (int)i < S.ringI + 4; bool cur_ = (int)i == S.ringI; r.col = cur_ ? 0xffb21e : 0x2ad0ff; r.alpha = cur_ ? 1.f : .5f; }
 }
 static void initInfinite() {
-  clearWorld(); infActive = true; lastCI = lastCJ = 1000000; delete job; job = nullptr; needQ.clear();
+  clearWorld(); infActive = true; treesFresh = true; lastCI = lastCJ = 1000000; delete job; job = nullptr; needQ.clear();
   if (SAVE.mode == MD_RACE) {
     makeCourse();
     for (size_t k = 1; k < course.size(); k++) {

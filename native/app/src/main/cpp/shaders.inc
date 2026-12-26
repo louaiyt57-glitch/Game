@@ -7,11 +7,13 @@
 // ---------- world shader, compiled in three variants so each surface only pays for what it uses: GROUND, WATER, OBJECT (planes, trees, props)
 static const char* WVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
-  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;uniform vec3 u_cam;\n"   // u_vx: x = time, y = water level (water pass), z = 1 on frozen lakes
+  "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;uniform vec3 u_cam;uniform vec3 u_sunD;\n"   // u_vx: x = time, y = water level (water pass), z = 1 on frozen lakes
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
   "void main(){vec4 w=u_model*vec4(a_pos,1.0);v_wd=0.0;\n"
-  "#ifdef OBJECT\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"   // vertex alpha < .75 marks foliage: wind sway weighted by uv.x
+  "#ifdef FOLIAGE\n"
+  "vec3 fn=a_nrm;\n"
+  " if(a_nrm.y<-1.5){vec3 f=w.xyz-u_cam;vec3 rt=normalize(vec3(-f.z,0.0,f.x));vec3 uv=normalize(cross(rt,normalize(f)));uv=normalize(mix(vec3(0.0,1.0,0.0),uv.y<0.0?-uv:uv,.6));w.xyz+=rt*a_nrm.x+uv*a_nrm.z;fn=normalize(rt*sign(a_nrm.x)*.75+vec3(0.0,.25+.35*step(.01,a_nrm.z),0.0)-normalize(f)*.45);}\n"             // far tree: one picture turned toward you (and leaning back when you look down on it)
+  " {float sw=a_col.a*a_col.a*1.9;float g=sin(u_vx.x*.35+dot(w.xz,vec2(.011,.007)))*.5+.6;w.x+=(sin(u_vx.x*1.5+dot(w.xz,vec2(.13,.07)))+.35*sin(u_vx.x*4.1+w.x*.9+w.y))*sw*g;w.z+=cos(u_vx.x*1.2+dot(w.xz,vec2(.06,.15)))*sw*g*.8;}\n"   // wind: gusts wander over the forest; vertex alpha = how freely this part moves
   "#endif\n"
   "#ifdef WATER\n"                                                                                 // the terrain grid flattened to the water level; depth below it kept for shore shading
   " v_wd=u_vx.y-a_pos.y;w.y=u_vx.y;\n"
@@ -19,7 +21,11 @@ static const char* WVS =
   "  float h=sin(dot(w.xz,vec2(.071,.043))+t*1.05)*.55+sin(dot(w.xz,vec2(-.052,.092))+t*1.3)*.4+sin(dot(w.xz,vec2(.148,-.071))+t*1.75)*.22;w.y+=h*k;}\n"
   "#endif\n"
   " v_pos=w.xyz;v_nrm=mat3(u_model)*a_nrm;v_uv=a_uv;v_col=a_col;gl_Position=u_vp*w;\n"
-  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);}\n";
+  " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);\n"
+  "#ifdef FOLIAGE\n"
+  " v_nrm=fn;v_sh=u_shVP*vec4(w.xyz+u_sunD*7.0,1.0);\n"                                                       // look for shade a little toward the sun: hills and neighbours shade a crown, its own leaves are shaded by the baked depth
+  "#endif\n"
+  "}\n";
 static const char* WFS =
   GLSL_HP
   "uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
@@ -108,19 +114,43 @@ static const char* WFS =
   "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);alb*=(.62+.76*d1.b)*(.80+.40*d2.b)*(.9+.2*d1.r);\n"
   "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);col=alb*l+u_emis*u_emis*1.6+u_sunC*pow(max(dot(n,h),0.0),24.0)*.04*sv*ndl;}\n"
   " put(col,al,vd,dist);}\n"
+  "#endif\n"
+
+  "#ifdef FOLIAGE\n"
+  "uniform sampler2D u_tex;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);if(t.a<.5)discard;vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);\n"
+  " vec3 leaf=v_col.rgb*v_col.rgb*(.25+1.55*t.r*t.r+.35*t.r);vec3 alb=mix(leaf,u_tint*u_tint*(.25+1.3*t.r*t.r),t.g);float raw=dot(n,u_sunD);float sv=.22+.78*sunVis(1.0);\n"
+  " if(u_emis.r>.01)alb=mix(alb,vec3(.62,.68,.78),u_emis.r*(1.0-t.g)*smoothstep(.30,.72,t.r)*smoothstep(-.25,.45,n.y+t.r*.3));\n"     // snow lies on the bright, upper parts
+  " float ndl=clamp(raw*.72+.28,0.0,1.0);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*.80;vec3 col=alb*(u_sunC*(ndl*ndl*.55+ndl*.45)*sv+amb+plights(n));\n"
+  " col+=leaf*vec3(1.15,1.2,.45)*u_sunC*t.b*(1.0-t.g)*sv*(pow(max(dot(vd,u_sunD),0.0),5.0)*.75+.16*max(-raw,0.0));\n"               // leaves glow when the sun stands behind them
+  " vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),18.0)*.035*sv*(1.0-t.g);\n"                                     // waxy sheen
+  " put(col,1.0,vd,dist);}\n"
   "#endif\n";
 
 // ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
 // while a shadow pass runs, so the ordinary draw code works unchanged (glUniform on a missing uniform is a no-op).
 static const char* SHVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;\n"
+  "#ifdef FOLIAGE\n"
+  "varying vec2 v_uv;uniform vec3 u_cam;\n"
+  "#endif\n"
   "void main(){vec4 w=u_model*vec4(a_pos,1.0);\n"
-  " if(a_col.a<.75){float sw=a_uv.x*a_uv.x;float ph=a_uv.y*6.2832;w.x+=sin(u_vx.x*1.6+ph+w.z*.04)*sw*.9;w.z+=cos(u_vx.x*1.25+ph*1.3+w.x*.04)*sw*.9;}\n"
+  "#ifdef FOLIAGE\n"
+  " v_uv=a_uv;\n"
+  " if(a_nrm.y<-1.5){vec3 f=w.xyz-u_cam;vec3 rt=normalize(vec3(-f.z,0.0,f.x));vec3 uv=normalize(cross(rt,normalize(f)));uv=normalize(mix(vec3(0.0,1.0,0.0),uv.y<0.0?-uv:uv,.6));w.xyz+=rt*a_nrm.x+uv*a_nrm.z;}\n"
+  "#endif\n"
   " gl_Position=u_vp*w;}\n";
 static const char* SHFS =
   GLSL_HP
   "uniform float u_alpha;uniform float u_unlit;\n"
-  "void main(){if(u_alpha<.99||u_unlit>.5)discard;vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
+  "#ifdef FOLIAGE\n"
+  "uniform sampler2D u_tex;varying vec2 v_uv;\n"
+  "#endif\n"
+  "void main(){if(u_alpha<.99||u_unlit>.5)discard;\n"
+  "#ifdef FOLIAGE\n"
+  " if(texture2D(u_tex,v_uv).a<.5)discard;\n"
+  "#endif\n"
+  " vec4 e=fract(min(gl_FragCoord.z,.99999)*vec4(1.0,255.0,65025.0,16581375.0));gl_FragColor=e-e.yzww*vec4(1.0/255.0,1.0/255.0,1.0/255.0,0.0);}\n";
 
 // ---------- plain billboards and ribbons: tracers, glows, rings, vapour trails. u_gain > 1 pushes them past white so they bloom.
 static const char* PVS =

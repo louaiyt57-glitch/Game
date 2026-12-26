@@ -768,10 +768,22 @@ static V3 projectPt(V3 p, bool& behind) {   // returns ndc-like x,y (behind poin
   const float* m = gVP.m; float x = m[0] * p.x + m[4] * p.y + m[8] * p.z + m[12], y = m[1] * p.x + m[5] * p.y + m[9] * p.z + m[13], w = m[3] * p.x + m[7] * p.y + m[11] * p.z + m[15];
   behind = w <= 0; float aw = std::max(1e-4f, std::fabs(w)); return V3(x / aw, y / aw, 0);
 }
+// forests: near cells get their detailed mesh (at most one new one per frame), far cells the baked pictures
+static float treeNearR() { return Q() >= 1 && perf.lvl < 2 ? 210.f : perf.lvl >= 3 ? 70.f : 130.f; }
+static void treesUpdate(bool all) {
+  const float R = treeNearR(); TreeCell* best = nullptr; float bd = 1e9f; static std::vector<Vert> v;
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = std::max(0.f, q.c.dist(camPos) - q.r); if (q.near.vbo) { if (d > R + 70.f) q.near.release(); } else if (d < R && (all || (d < bd))) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); } else { bd = d; best = &q; } } }
+  if (best) { v.clear(); for (const TInst& T : best->t) stampTree(v, T); best->near = makeMesh(v); }
+}
+static void drawTrees(bool shadow) {
+  const float R = treeNearR(), far = perf.lvl >= 3 ? 700.f : 3200.f; bool set = false;
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; if (!set) { set = true; Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m); } drawMesh(!shadow && q.near.vbo && d < R + 40.f ? q.near : q.far, M4()); }
+}
 static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
     for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
+  { for (int i = 0; i < U_N; i++) wU[i] = uLoc(progShF, wNames[i]); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); for (int i = 0; i < U_N; i++) wU[i] = uLoc(progSh, wNames[i]); glUseProgram(progSh); }
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
     M4 base = targetBase(t);
@@ -814,7 +826,7 @@ static void shadowPass() {
 static void renderScene() {
   resizeFbo(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
-  terrainUpdate(camPos); setupPostCam(gVP); shadowPass();
+  terrainUpdate(camPos); setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
   const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != SAVE.map) buildClouds(SAVE.map);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -835,7 +847,8 @@ static void renderScene() {
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
-      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { setMat(matK[key]); set = true; } drawMesh(m.m, sm); } } }
+      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
+  useW(WV_FOLIAGE); drawTrees(false); useW(WV_OBJECT);
   // targets (opaque parts)
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
