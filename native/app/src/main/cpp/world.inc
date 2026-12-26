@@ -20,11 +20,11 @@ static const MapDef MAPS[] = {
   {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x1f5cb0, 0x74acE2, 0xe6e2d6, 0xc9bda8, 0x7a6858}, 0xccccc8, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffca92, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
-  {"Midnight Peaks", "Night ridges · glowing lakes", MK_LAND, {0x04000e, 0x2a0e5a, 0xff3f9c, 0x4a1670, 0x0a0418}, 0x2c1050, .0034f, 0x7a78c8, 0x2a2a46, .9f, 0xc4d0ff, .85f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_SPARK, 18},
-  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x0a0505, 0x3a1a14, 0xff7a28, 0x7a2810, 0x1a0a08}, 0x6a2e12, .0038f, 0xa88a80, 0x8a3c16, 1.1f, 0xff9050, 1.5f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 30},
-  {"Sunset Valley", "Soft hills · wide lakes · sunset", MK_LAND, {0x161c58, 0x9a5a98, 0xff9a58, 0xa8486a, 0x28203a}, 0x84608c, .0040f, 0x9aa0e8, 0x4a3048, .95f, 0xffa868, 1.2f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_SPARK, 12},
-  {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x040e14, 0x0e3640, 0x3ad0c0, 0x143a40, 0x040a0c}, 0x143e46, .0036f, 0x78d8d0, 0x1c3030, .95f, 0xb8fff0, .85f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SPARK, 20},
-  {"Razor Badlands", "Crimson needles · cliffs", MK_LAND, {0x0c0414, 0x3a0c3a, 0xff3050, 0x701428, 0x0c0206}, 0x2c0c26, .0036f, 0x9aa6ff, 0x3a2028, 1.0f, 0xffb0b8, 1.1f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_EMBER, 26},
+  {"Midnight Peaks", "Moonlit ridges · dark lakes", MK_LAND, {0x070b18, 0x12203a, 0x34486a, 0x1c2a3c, 0x080c14}, 0x222f42, .0030f, 0x7486a8, 0x2a3038, 1.05f, 0xc8d8f8, .92f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_DUST, 10},
+  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x1c1c22, 0x443a38, 0xb87e56, 0x5e4030, 0x181010}, 0x64493a, .0036f, 0xa89a92, 0x6a4432, 1.05f, 0xffbc8c, 1.3f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 22},
+  {"Sunset Valley", "Autumn woods · wide lakes · sunset", MK_LAND, {0x2e4a72, 0x8296ae, 0xf2bc8a, 0xb48c78, 0x3c3636}, 0xb69a8c, .0032f, 0xa6b0cc, 0x4c4038, .95f, 0xffb87c, 1.32f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_LEAF, 12},
+  {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x34495a, 0x6a7f8e, 0xbcc8ca, 0x7e8a8e, 0x2c3436}, 0x98a4a8, .0036f, 0xaabac6, 0x3e4440, .95f, 0xffeedc, 1.02f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_DUST, 16},
+  {"Razor Badlands", "Red needles · cliffs", MK_LAND, {0x2c5e9c, 0x84acd0, 0xeacfb0, 0xc29c7c, 0x704c3a}, 0xd2b496, .0032f, 0xaac0e0, 0x7e543e, .75f, 0xffe0b6, 1.15f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SAND, 20},
   {"Archipelago", "Open sea · islands · coral", MK_LAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
 static const int MAPS_N = 9;
 #include "terrain.inc"
@@ -302,7 +302,7 @@ static uint32_t satColor(uint32_t c, float k) {
 #include "fx.inc"
 static void applyMap(int mi) {
   const MapDef& M = MAPS[mi]; const MapFx& FX = MAPFX[mi]; buildShared(); terrainSetMap(mi);
-  static const float MSAT[MAPS_N] = {1.05f, 1.02f, 1.05f, 1.15f, 1.1f, 1.08f, 1.12f, 1.12f, 1.1f};   // close to the palettes: real light adds the contrast
+  static const float MSAT[MAPS_N] = {1.f, 1.f, 1.02f, 1.f, 1.f, 1.f, 1.f, 1.f, 1.f};   // close to the palettes: real light adds the contrast
   const float SATK = MSAT[mi];
   env.sat = SATK;
   freeTex(tSky); tSky = texSkyDome(M, FX, SATK);
@@ -867,5 +867,6 @@ static void initInfinite() {
     }
     S.ringI = 0; S.hasPrev = false; paintRings();
   }
+  if (MAPS[SAVE.map].kind == MK_LAND) landInfinite();
   updateChunks(true);
 }

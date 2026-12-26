@@ -52,25 +52,37 @@ static const char* WFS =
   " gl_FragColor=vec4(sqrt(clamp(mix(col,fc,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n"
 
   "#ifdef GROUND\n"
-  "uniform sampler2D u_detN;\n"
+  "uniform sampler2D u_detN;uniform sampler2D u_road;uniform vec4 u_rwp;uniform vec4 u_rws;\n"
+  "float bx1(float x,float a,float w){return 1.0-smoothstep(a-w,a+w,abs(x));}\n"
   "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);vec2 g=v_pos.xz;\n"
   " float nr=1.0-smoothstep(60.0,420.0,dist);float mid=1.0-smoothstep(500.0,2200.0,dist);\n"
   " vec4 dA=texture2D(u_det,g*.083),dB=texture2D(u_det,g*.0191+vec2(.37,.11));float m1=texture2D(u_det,g*.0023).b,m2=texture2D(u_det,g*.0071+vec2(.21,.63)).b;\n"
   " vec4 nA=texture2D(u_detN,g*.083)*2.0-1.0,nB=texture2D(u_detN,g*.0191+vec2(.37,.11))*2.0-1.0;\n"
   " float gr=mix(dB.r,dA.r,.6*nr);\n"
-  " float rw=v_col.a;vec2 ux=v_pos.zy,uz=v_pos.xy;float bx=smoothstep(.35,.65,abs(n.x)/(abs(n.x)+abs(n.z)+.001));float rh=dB.g;vec3 rn=vec3(0.0);\n"
-  " if(rw>.04){vec4 rx=mix(texture2D(u_det,uz*.021),texture2D(u_det,ux*.021),bx),ry=mix(texture2D(u_det,uz*.09),texture2D(u_det,ux*.09),bx);vec4 qn=mix(texture2D(u_detN,uz*.021),texture2D(u_detN,ux*.021),bx)*2.0-1.0;\n"   // cliffs: rock projected from the side, so it never smears
-  "  rh=mix(rx.g,rx.g*.6+ry.g*.4,nr);rn=mix(vec3(qn.z,qn.w,0.0),vec3(0.0,qn.w,qn.z),bx);}\n"
+  " float rw=v_col.a;float rh=dB.g;vec3 rn=vec3(0.0);float fr=smoothstep(140.0,700.0,dist);\n"
+  " if(rw>.04){float sx=step(.5,abs(n.x)/(abs(n.x)+abs(n.z)+.001)+(m2-.5)*.25);vec2 q=mix(v_pos.xy,v_pos.zy,sx);q.x+=m1*22.0;vec4 r1=texture2D(u_det,q*.021),r2=texture2D(u_det,q*.093+.31),r3=texture2D(u_det,q.yx*vec2(.0083,.0061)+.17);vec4 q1=texture2D(u_detN,q*.021)*2.0-1.0,q3=texture2D(u_detN,q*.0063+.4)*2.0-1.0;\n"   // cliffs: rock projected from the side, so it never smears; three scales, the biggest takes over far away so no pattern repeats
+  "  rh=mix(r1.g*.62+r2.g*.38*nr+.19*(1.0-nr),r3.g,.35+.45*fr);vec2 k=q1.zw*(1.0-.6*fr)+q3.zw*(.5+.9*fr);rn=mix(vec3(k.x,k.y,0.0),vec3(0.0,k.y,k.x),sx);}\n"
   " float rk=smoothstep(.32,.62,rw+(rh-.5)*.7*step(.04,rw));\n"
   " vec3 soil=v_col.rgb*v_col.rgb;float sw=smoothstep(.30,.62,min(soil.r,soil.b));soil=mix(vec3(dot(soil,vec3(.3,.6,.1))),soil,.86);soil*=mix(mix(vec3(1.2,1.03,.72),vec3(.82,.98,.92),smoothstep(.3,.7,m2))*(.66+.72*m1),vec3(.94+.12*m1),sw);soil*=1.0+((gr-.5)*1.0*mid+(dB.b-.5)*.35*mid)*(1.0-.78*sw);\n"
   " float strata=texture2D(u_det,vec2(v_pos.y*.0125+m1*.35,m2*.12)).b;vec3 rock=u_tint*u_tint*(.42+1.05*rh)*(.72+.56*strata);\n"
   " vec3 alb=mix(soil,rock,rk);\n"
+  " vec4 nC=texture2D(u_detN,g*.0037+.6)*2.0-1.0;vec3 gn=vec3(nA.x*nr*.85+nB.x*.75*mid+nC.x*.55*fr,0.0,nA.y*nr*.85+nB.y*.75*mid+nC.y*.55*fr);\n"
+  " float lamp=0.0;float rd=texture2D(u_road,(g-vec2(-700.0,-640.0))/1400.0).r*14.0;if(rd<9.0){float e=rd+(gr-.5)*2.2;float ro=(1.0-smoothstep(3.1,4.3,e))*(1.0-smoothstep(.55,.95,rw));float tr=bx1(rd-1.55,.45,.35);vec3 grv=mix(vec3(.20,.17,.13),vec3(.30,.27,.22),dA.b)*(.8+.4*m2);grv=mix(grv,grv*.66,tr);grv=mix(grv,soil*.8,.45*(1.0-smoothstep(.1,.7,rd))*step(.45,gr));\n"      // gravel road: two worn wheel tracks, grass between, ragged edges
+  "  alb=mix(alb,grv,ro);alb*=1.0-.25*bx1(rd-4.8,.6,.9)*(1.0-ro);rk*=1.0-ro;gn*=1.0-.55*ro;}\n"
+  " vec2 pl=g-u_rwp.xy;float ru=dot(pl,u_rwp.zw),rv2=dot(pl,vec2(u_rwp.w,-u_rwp.z))*u_rws.w;if(abs(ru)<u_rws.x+30.0&&rv2>-40.0&&rv2<u_rws.z+20.0){float af=max(dist*.0016,.04);\n"      // airbase: runway, taxiways, apron
+  "  float rwy=bx1(ru,u_rws.x,af)*bx1(rv2,u_rws.y,af);float tx=max(max(bx1(ru+u_rws.x-12.0,6.0,af),bx1(ru-u_rws.x+12.0,6.0,af)),bx1(ru+20.0,6.0,af))*step(0.0,rv2)*bx1(rv2-22.0,24.0,af);tx=max(tx,bx1(rv2-40.0,6.5,af)*bx1(ru,u_rws.x-6.0,af));float ap=bx1(ru,u_rws.x-14.0,af)*bx1(rv2-74.0,30.0,af);float pv=max(rwy,max(tx,ap));\n"
+  "  vec2 sl=abs(fract(vec2(ru,rv2)/vec2(9.0,8.5))-.5);float jn=max(smoothstep(.488,.497,sl.x),smoothstep(.487,.497,sl.y))*nr;vec3 asp=vec3(.052,.054,.058)*(.72+.6*dB.b)*(.85+.3*dA.g),con=vec3(.27,.262,.245)*(.74+.52*dB.b)*(.9+.2*m2)*(1.0-.5*jn);\n"
+  "  vec3 pc=mix(con,asp,max(rwy,tx*.85));float sk=rwy*bx1(rv2,5.0,4.5)*smoothstep(u_rws.x-20.0,u_rws.x-70.0,abs(ru))*smoothstep(u_rws.x-150.0,u_rws.x-90.0,abs(ru));pc*=1.0-.45*sk*(.5+gr);\n"           // tyre marks where they touch down
+  "  float ln=rwy*bx1(rv2,.42,af)*step(fract(ru/22.0),.55)*step(abs(ru),u_rws.x-34.0);ln=max(ln,rwy*bx1(abs(rv2)-u_rws.y+1.3,.35,af));float en=u_rws.x-abs(ru);ln=max(ln,rwy*step(5.0,en)*step(en,24.0)*bx1(fract(rv2/3.0)-.5,.28,af*.3)*step(abs(rv2),u_rws.y-2.0));ln=max(ln,rwy*bx1(en-52.0,8.0,af)*bx1(abs(rv2)-5.0,1.4,af));\n"
+  "  float yl=max(bx1(rv2-40.0,.18,af)*bx1(ru,u_rws.x-12.0,af),bx1(ru+20.0,.18,af)*bx1(rv2-22.0,18.0,af));yl=max(yl,ap*bx1(rv2-47.0,.12,af));float wr=.55+.45*smoothstep(.3,.6,dA.r*.5+dB.r*.5);pc=mix(pc,vec3(.62),ln*wr);pc=mix(pc,vec3(.55,.36,.05),yl*wr);\n"
+  "  float ls=bx1(fract(ru/24.0)-.5,.02+.0006*dist*.04,.012)*bx1(abs(rv2)-u_rws.y-1.2,.45,.3)*step(abs(ru),u_rws.x+1.0);lamp=ls;float ed=smoothstep(0.0,1.0,pv);alb=mix(alb*(1.0-.28*max(bx1(ru,u_rws.x+6.0,6.0)*bx1(rv2,u_rws.y+4.0,4.0),0.0)),pc,ed);rk*=1.0-ed;gn*=1.0-.88*ed;}\n"
+  " n=normalize(n+mix(gn,rn*1.25*max(mid,.55*fr),rk));\n"
   " float wl=v_pos.y-u_shi.w;float wet=(1.0-smoothstep(.2,3.2,wl+(m2-.5)*1.5));alb*=mix(1.0,.5,wet);\n"                    // wet shoreline
-  " vec3 gn=vec3(nA.x*nr*.85+nB.x*.75*mid,0.0,nA.y*nr*.85+nB.y*.75*mid);n=normalize(n+mix(gn,rn*1.25*mid,rk));\n"
+  " \n"
   " float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);float ao=mix(1.0,(.45+.75*mix(gr,rh,rk)),mid*.8);\n"
   " vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*ao;vec3 l=u_sunC*(ndl*sv)+amb+plights(n);\n"
   " if(wl<0.0){float c1=texture2D(u_det,g*.045+vec2(u_time*.018,u_time*.011)).b,c2=texture2D(u_det,g*.052-vec2(u_time*.014,u_time*.02)).b;l+=u_sunC*pow(1.0-abs(c1-c2),14.0)*.7*smoothstep(-14.0,-.5,wl)*sv;}\n"   // sunlight dancing on the lake bed
-  " vec3 col=alb*l;vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),40.0)*ndl*sv*(wet*.5+rk*.05+sw*.25);\n"
+  " vec3 col=alb*l;vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),40.0)*ndl*sv*(wet*.5+rk*.05+sw*.25);col+=lamp*vec3(1.6,1.45,1.0);\n"
   " put(col,1.0,vd,dist);}\n"
   "#endif\n"
 

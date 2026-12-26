@@ -35,23 +35,35 @@ static const TP TERR[9] = {
   {113, 14, 12, .0045f, 170, .0028f, .50f, 3.0f, .42f, 24, 3, TS_SPIRE, 99999, .85f},  // Badlands: needles and cliffs
   {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
 };
-static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water
-  {0xd8c88a, 0x4c9444, 0x6a8244, 0x7a7878, 0xf2f6fa, 0x62744a, 0x1a4a6a, 0x2f86c8, false},
-  {0xe8d49a, 0xd8a860, 0xc47a3c, 0x9a5a38, 0xe8c890, 0xb89a6a, 0x2a7a7a, 0x2ab8b0, false},
-  {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8896, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
-  {0x8a7ac8, 0x2f6a58, 0x428068, 0x5c5a7c, 0xe0dcff, 0x2a3a58, 0x181860, 0x28e0ff, false},
-  {0x5a4a42, 0x5c4a40, 0x84563e, 0x2e2622, 0xc8744a, 0x3a2a24, 0xa02800, 0xff6a14, true},
-  {0xe8c690, 0x6aa83a, 0x9a9a44, 0x8a7a70, 0xfff0e0, 0x7a8a4a, 0x28506a, 0x3a8cc8, false},
-  {0x7aa89c, 0x3a5c3e, 0x587448, 0x4e545c, 0xcfe8e0, 0x2a4838, 0x103840, 0x2ad8c8, false},
-  {0xc08a60, 0x7a4430, 0x9c5a3c, 0x4e3c3c, 0xf0b098, 0x5a2a30, 0x401434, 0xff3a78, false},
-  {0xe8d8a4, 0x56a04a, 0x7e9e4e, 0x8a8a84, 0xf4f8f8, 0xd8c890, 0x0a4a8a, 0x1f9ad8, false},
+static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water: colours measured by eye against photographs, nothing glows but the lava
+  {0xc4b48a, 0x5a6a38, 0x6c7046, 0x7c7870, 0xf0f2f4, 0x5e6450, 0x1c3c4c, 0x2a5c78, false},
+  {0xd8c294, 0xc49c66, 0xb27e4e, 0x96643f, 0xdcc294, 0xa08a62, 0x2a5e60, 0x2f7476, false},
+  {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8490, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
+  {0x7e7e78, 0x46563e, 0x50604c, 0x5e6066, 0xdfe4ec, 0x2e3638, 0x121e2a, 0x203e56, false},
+  {0x4c4440, 0x4a4340, 0x58493f, 0x322e2c, 0x7c6454, 0x3a2a24, 0xa02800, 0xff6a14, true},
+  {0xc8b088, 0x687038, 0x8a7e4a, 0x82766a, 0xf4ede6, 0x6a6c4c, 0x22384a, 0x2e5870, false},
+  {0x8e9288, 0x4c5a3c, 0x606a4c, 0x686c6e, 0xdce2e2, 0x3c4840, 0x163038, 0x2c5c66, false},
+  {0xbc966c, 0x9c6442, 0xae744c, 0x8c4e38, 0xdab08c, 0x6e4a38, 0x24403e, 0x3a7070, false},
+  {0xe2d4aa, 0x5c7440, 0x747e50, 0x86847c, 0xf0f2f0, 0xc8ba88, 0x0e4470, 0x1c72a0, false},
 };
 static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
 static float terrTime = 0;   // seconds, copied from the game clock each frame (State is declared after this file)
 static bool terrIce = false;   // frozen lakes (Frostbite)
 static bool terrMapDirty = true;   // set when the map changes: terrainUpdate then rebuilds every level
-static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrIce = mi == 2; terrMapDirty = true; }
+// levelled ground: one airbase per map (runway along (dx, dz), aprons on one side) and small pads under the outposts. Part of the height function, so everything stands and lands on it.
+static const float AB_HL = 185.f, AB_HW = 13.f, AB_APR = 104.f;   // runway half length and half width, depth of the apron side
+struct AirBase { bool on = false; float x = 0, z = 0, dx = 0, dz = 1, side = 1, h = 0;   // the across axis points from the runway toward the hangars
+  float rx() const { return dz * side; } float rz() const { return -dx * side; } float wx(float u, float v) const { return x + dx * u + rx() * v; } float wz(float u, float v) const { return z + dz * u + rz() * v; }
+  void local(float X, float Z, float& u, float& v) const { float a = X - x, b = Z - z; u = a * dx + b * dz; v = a * rx() + b * rz(); } };
+static AirBase gBase; struct Pad { float x, z, r, h; }; static std::vector<Pad> gPads;
+static void baseFind(int mi);   // airbase.inc
+static void terrainSetMap(int mi) { mi = std::max(0, std::min(8, mi)); gTP = TERR[mi]; gTPal = TPAL[mi]; terrIce = mi == 2; terrMapDirty = true; gPads.clear(); gBase = AirBase(); baseFind(mi); }
 
+static float terrainLevel(float x, float z, float h) {
+  if (gBase.on) { float u, v; gBase.local(x, z, u, v); float a = std::max(0.f, std::fabs(u) - AB_HL - 14.f), b = v < 0 ? std::max(0.f, -v - 24.f) : std::max(0.f, v - AB_APR - 8.f); if (a < 90 && b < 90) h = lerpf(gBase.h, h, tsm(0.f, 90.f, std::sqrt(a * a + b * b))); }
+  for (const Pad& p : gPads) { float dx = x - p.x, dz = z - p.z, d2 = dx * dx + dz * dz, R = p.r + 34.f; if (d2 < R * R) h = lerpf(p.h, h, tsm(p.r, R, std::sqrt(d2))); }
+  return h;
+}
 static float terrainH(float x, float z) {
   const TP& P = gTP;
   float dsp = std::min(std::hypot(x, z - 561.f), std::hypot(x, z));   // the two start points: keep them on calm ground
@@ -78,6 +90,7 @@ static float terrainH(float x, float z) {
   { float b = tfbm(x * .021f + 13.f, z * .021f - 7.f, 3, P.seed + 909) - .5f, r2 = tnoise(x * .07f, z * .07f, P.seed + 919) - .5f; h += (b * 9.f + r2 * 2.2f) * (.35f + .65f * mask) * (1.f - ld); }   // fine bumps, knolls and gullies
   float spawnH = P.style == TS_ISLES ? 6.f : P.baseH + 2.f;
   h = lerpf(spawnH, h, flat);
+  h = terrainLevel(x, z, h);
   return std::max(h, P.wl - 34.f);
 }
 static inline float gH(float x, float z) { return std::max(terrainH(x, z), gTP.wl); }   // solid height: the water surface counts as ground

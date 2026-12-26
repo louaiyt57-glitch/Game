@@ -30,8 +30,11 @@ int main(int argc, char** argv) {
   for (int k = 0; k < 9; k++) { std::string b = "far_" + std::to_string(k); land(b.c_str(), k, V3(0, 0, 300), V3(-1, .03f, .25f), 210, 40); }
   for (int k = 0; k < 5; k++) { std::string b = "boss_" + std::to_string(k); if (!want(b)) continue; launch(k); S.level = 5 * (k + 1); S.mode = MD_CAMPAIGN; hold(3, V3(0, 260, 500), V3(0, 0, -1), 48); bossReset(); bossBegin(); shipVisible = false; for (int i = 0; i < 6; i++) bossPose(.03f); look(bs.p + bs.fwd * 92.f + bs.rgt * 30.f + V3(0, 14, 0), bs.p, 50); fin(b); bossReset(); shipVisible = true; }
   if (want("bank")) { launch(8); hold(26, V3(200, 160, 500), V3(-.35f, .02f, -1), 70, .8f); fin("bank"); }
-#ifdef REAL_EXTRA
-  realExtra(land);
+#ifdef REAL_NEW   // views that need the airbase (build with -DREAL_NEW on versions that have it)
+  for (int k = 0; k < 9; k++) { std::string b = "base_" + std::to_string(k); if (!want(b) && !(only.size() > b.size() && only.compare(0, b.size(), b) == 0)) continue; launch(k); shipVisible = false; const AirBase& B = gBase; printf("map %d base %d at %.0f %.0f h %.0f\n", k, (int)B.on, B.x, B.z, B.h);
+    auto P = [&](float u, float v, float h) { return V3(B.wx(u, v), B.h + h, B.wz(u, v)); };
+    if (want(b + "_air")) { look(P(-330, -190, 150), P(0, 30, 0), 50); fin(b + "_air"); } if (want(b + "_final")) { look(P(-260, 0, 22), P(0, 0, 0), 50); fin(b + "_final"); } if (want(b + "_apron")) { look(P(-95, 24, 9), P(-20, 74, 3), 55); fin(b + "_apron"); }
+    if (want(b + "_road") && gRoadD.size()) { V3 best; float bd = 1e9f; for (int j = 0; j < RD_N; j += 4) for (int i = 0; i < RD_N; i += 4) if (gRoadD[j * RD_N + i] < 12) { float x = RD_X0 + i * RD_S / RD_N, z = RD_Z0 + j * RD_S / RD_N, d = std::fabs(std::hypot(x - B.x, z - B.z) - 260); if (d < bd) { bd = d; best = V3(x, gH(x, z), z); } } look(best + V3(-60, 42, 60), best, 55); fin(b + "_road"); } shipVisible = true; }
 #endif
   remove(sv.c_str()); return 0;
 }

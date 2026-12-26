@@ -66,6 +66,13 @@ static void buildShip(int ri) {
   }
 }
 
+// planes parked on the airbase apron: destructible scenery that shares two meshes
+static void parkedPlane(Gen& G, Rng& rnd, float x, float y, float z, float yaw) {
+  if (parkEpoch != glEpoch) { parkEpoch = glEpoch; std::vector<EngPt> se = shipEng; float a0 = mntX, b0 = mntY, c0 = mntZ; for (int i = 0; i < 2; i++) { Look L; L.R = RK[i ? 2 : 0]; L.R.body = i ? 0x7c8474 : 0x8d949b; L.R.acc = i ? 0x565e4c : 0x5a646e; L.flame = 0x141414; std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(i ? 2 : 0, L, va, vr, &mv); for (PSurf& q : mv) va.insert(va.end(), q.v.begin(), q.v.end()); parkA[i] = makeMesh(va); parkR[i] = makeMesh(vr); } shipEng = se; mntX = a0; mntY = b0; mntZ = c0; }
+  const int k = (int)(rnd() * 2) & 1; Target* t = G.newTarget(x / WK, z / WK); t->nm = "Plane"; t->deco = true; t->tilt = (rnd() - .5f) * 2; const float s = 1.55f / WK; const M4 loc = mul(mTrans(0, 1.62f * s, 0), mul(mRotY(yaw), mul(mScale(s, s, s), mRotX(-PI_ / 2))));
+  for (int q = 0; q < 2; q++) { Part p; p.mesh = q ? &parkR[k] : &parkA[k]; p.mat.vc = true; p.mat.metal = p.mat.skin = true; p.local = loc; t->parts.push_back(p); }
+  t->h = 5 / WK; t->w = t->d = 14 / WK; t->hp = t->maxHp = 1; t->gy = y; t->b = {(x - 5) / WK, (x + 5) / WK, y / WK, (y + 4.5f) / WK, (z - 5) / WK, (z + 5) / WK}; t->center = V3(x / WK, (y + 2.2f) / WK, z / WK);
+}
 // ---------- debris + delayed actions
 struct Debris { V3 pos, vel, spin, rot, sc; float life = 0; };
 static Debris debris[54]; static Mesh cubeMesh;
@@ -843,11 +850,11 @@ static void renderScene() {
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); drawTerrain(camPos, perf.lvl >= 3 ? 4 : T_LV - 1); useW(WV_OBJECT); }
+  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, perf.lvl >= 3 ? 4 : T_LV - 1); useW(WV_OBJECT); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
-      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
+      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); roadUniforms(); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
   useW(WV_FOLIAGE); drawTrees(false); useW(WV_OBJECT);
   // targets (opaque parts)
   for (Target* t : targets) {

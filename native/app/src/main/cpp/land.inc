@@ -2,7 +2,7 @@
 // and tanks that patrol the slopes. Everything here is authored in final world units (the Gen builders divide by WK on flush).
 static bool nearCourse(float x, float z);
 static bool baseNear(float x, float z, float m); static bool roadNear(float x, float z, float m);   // airbase.inc
-static bool baseNear(float,float,float){return false;} static bool roadNear(float,float,float){return false;}
+#include "airbase.inc"
 
 struct LandStyle { int tree; uint32_t leaf, leaf2, trunk; float density, rock; uint32_t rockC; float treeMaxH; float snow = 0; float warm = .02f; };   // snow: how much snow sits on the upward faces of trees and rocks
 static const LandStyle LSTYLE[9] = {
@@ -60,7 +60,7 @@ static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int ma
 }
 
 // ---------- outposts: the mission targets (hp 2). Meshes are vertex-coloured and authored around the origin, base at y = 0.
-static void padBox(VC& v, float w, float d, uint32_t c) { v.box(w, 16.f, d, 0, -6.f, 0, c); }   // sunk foundation so the site sits on a slope
+static void padBox(VC& v, float w, float d, uint32_t c) { v.box(w, 6.f, d, 0, -2.75f, 0, c); v.box(w * .96f, .1f, .5f, 0, .27f, 0, 0x4a4c4a).box(.5f, .1f, d * .96f, 0, .27f, 0, 0x4a4c4a); }   // sunk foundation so the site sits on a slope
 static std::vector<Vert> outpostMesh(Rng& rnd, int kind, Dim& dm) {
   VC v(nullptr, rnd, true);
   if (kind == 0) {   // radar station
@@ -110,7 +110,7 @@ struct LandSpots { std::vector<V3> v; bool far(float x, float z, float d) const 
 static bool landSpot(Rng& rnd, LandSpots& S_, float x0, float x1, float z0, float z1, float sep, float& ox, float& oz, bool course) {
   for (int tr = 0; tr < 240; tr++) {
     float x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
-    if (std::hypot(x, z - 561) < 190 || std::hypot(x, z) < 150) continue;
+    if (std::hypot(x, z - 561) < 190 || std::hypot(x, z) < 150 || baseNear(x, z, 34.f)) continue;
     if (!S_.far(x, z, sep) || (course && nearCourse(x, z))) continue;
     float h = terrainH(x, z); if (h < gTP.wl + 4.f) continue;
     float mn = h, mx = h; for (int k = 0; k < 4; k++) { float hh = terrainH(x + ((k & 1) ? 18 : -18), z + ((k & 2) ? 18 : -18)); mn = std::min(mn, hh); mx = std::max(mx, hh); }
@@ -131,16 +131,26 @@ static void buildLandCampaign(Gen& G, Rng& rnd, int level) {
   int mi = SAVE.map; terrainSetMap(mi);
   const float X = 300 * WK, Z = 330 * WK; LandSpots sp; float x, z;
   int nT = std::min(7, 3 + level), nK = std::min(5, 1 + (level + 1) / 2);
-  for (int i = 0; i < nT; i++) if (landSpot(rnd, sp, -X * .92f, X * .92f, -Z * .92f, Z * .5f, 150, x, z, false)) outpost(G, rnd, x, z, (int)(rnd() * 4), true);
-  for (int i = 0; i < 5; i++) if (landSpot(rnd, sp, -X, X, -Z, Z, 120, x, z, false)) outpost(G, rnd, x, z, (int)(rnd() * 4), false);   // decorative outposts: no objective
+  for (int i = 0; i < nT; i++) if (landSpot(rnd, sp, -X * .92f, X * .92f, -Z * .92f, Z * .5f, 150, x, z, false)) { int k = (int)(rnd() * 4); gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); outpost(G, rnd, x, z, k, true); }
+  for (int i = 0; i < 5; i++) if (landSpot(rnd, sp, -X, X, -Z, Z, 120, x, z, false)) { int k = (int)(rnd() * 4); gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); outpost(G, rnd, x, z, k, false); }   // decorative outposts: no objective
   for (int i = 0; i < nK; i++) { for (int tr = 0; tr < 14; tr++) { LandSpots one; if (landSpot(rnd, one, -X * .9f, X * .9f, -Z * .9f, Z * .5f, 0, x, z, false) && sp.far(x, z, 70) && landTank(G, rnd, x, z)) { sp.v.push_back(V3(x, 0, z)); break; } } }
+  { std::vector<V3> e; for (const Pad& p : gPads) e.push_back(V3(p.x, 0, p.z)); std::sort(e.begin(), e.end(), [](const V3& a, const V3& b) { return std::hypot(a.x - gBase.x, a.z - gBase.z) < std::hypot(b.x - gBase.x, b.z - gBase.z); }); if (e.size() > 6) e.resize(6); buildRoads(e); }
+  buildBase(G, rnd); terrMapDirty = true;
   for (int cj = -3; cj <= 3; cj++) for (int ci = -2; ci <= 2; ci++) landScenery(G, rnd, ci * CSIZE * .72f, cj * CSIZE * .72f, CSIZE * .36f, mi, 1.f);
 }
 static void landChunk(Gen& G, Rng& rnd, int ci, int cj, int mode) {
   float ox = ci * CSIZE, oz = cj * CSIZE; float half = CSIZE * .5f; LandSpots sp; float x, z;
+  if (gBase.on && std::fabs(gBase.x - ox) <= half && std::fabs(gBase.z - oz) <= half) buildBase(G, rnd);
+  for (const Pad& p : gPads) if (p.x >= ox - half && p.x < ox + half && p.z >= oz - half && p.z < oz + half) outpost(G, rnd, p.x, p.z, (int)(rnd() * 4), false);
   landScenery(G, rnd, ox, oz, half, SAVE.map, 1.f);
   int nOut = mode == MD_ENDLESS ? 2 : mode == MD_FREE ? 1 : 0;
   for (int i = 0; i < nOut; i++) if (landSpot(rnd, sp, ox - half * .85f, ox + half * .85f, oz - half * .85f, oz + half * .85f, 160, x, z, true)) outpost(G, rnd, x, z, (int)(rnd() * 4), mode == MD_ENDLESS);
   if (mode == MD_HOUSES) { int n = 2 + (int)(rnd() * 3); for (int i = 0; i < n; i++) if (landSpot(rnd, sp, ox - half * .85f, ox + half * .85f, oz - half * .85f, oz + half * .85f, 110, x, z, true)) camp(G, rnd, x, z); }
   if (mode != MD_HOUSES && mode != MD_CAMPAIGN && rnd() < (mode == MD_RACE ? .35f : .55f)) { for (int tr = 0; tr < 8; tr++) if (landSpot(rnd, sp, ox - half * .8f, ox + half * .8f, oz - half * .8f, oz + half * .8f, 90, x, z, true) && landTank(G, rnd, x, z)) break; }
+}
+
+static void landInfinite() {   // free flight: the airbase and three outposts at the ends of its roads; beyond them the wild goes on for ever
+  Rng rnd(515 + SAVE.map * 7); LandSpots sp; float x, z; gPads.clear(); std::vector<V3> e;
+  for (int i = 0; i < 3; i++) if (landSpot(rnd, sp, -520, 520, -480, 700, 260, x, z, false)) { gPads.push_back({x, z, 24, std::max(terrainH(x, z), gTP.wl + 3.f)}); e.push_back(V3(x, 0, z)); }
+  buildRoads(e); terrMapDirty = true;
 }
