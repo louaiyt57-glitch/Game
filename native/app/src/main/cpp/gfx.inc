@@ -26,7 +26,7 @@ struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con =
 static PostFx post; static bool fbLinear = true;
 static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0;
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0;
 enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_N };   // variants of the world shader
 static GLuint progW[WV_N] = {0, 0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
@@ -491,7 +491,7 @@ struct Rt { GLuint f = 0, t = 0; int w = 0, h = 0;
   void setup(int W, int H) { W = std::max(4, W); H = std::max(4, H); if (f && W == w && H == h) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); } w = W; h = H;
     t = makeTex(w, h, nullptr, false, false, true); glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); }
   void bind() { glBindFramebuffer(GL_FRAMEBUFFER, f); glViewport(0, 0, w, h); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } };
-static Rt rtB[3], rtU[2], rtCloud; static GLuint triVbo = 0;
+static const int BLOOM_N = 4; static Rt rtB[BLOOM_N], rtU[BLOOM_N - 1], rtCloud, rtCloudN; static GLuint triVbo = 0;
 static void fullTri() {   // one triangle that covers the target
   static const float v[6] = {-1, -1, 3, -1, -1, 3}; if (!triVbo) { glGenBuffers(1, &triVbo); glBindBuffer(GL_ARRAY_BUFFER, triVbo); glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW); }
   glBindBuffer(GL_ARRAY_BUFFER, triVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, (void*)0); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -586,14 +586,15 @@ static void uiLayer() {
 struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; };
 static PostCam pcam; static float postT = 0; static bool postHangar = false;   // the hangar looks into bright haze: expose a little darker
    // postT: game clock, wrapped
-static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16, then back up; each target is small, the whole chain costs less than one full-size pass
+static const float FIRE_BLOOM = 7.f;   // extra glow of the engine flames
+static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16 -> 1/32, then back up; each target is small, the whole chain costs less than one full-size pass
   glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glUseProgram(progB); glUniform1i(uLoc(progB, "u_tex"), 0); glUniform1i(uLoc(progB, "u_t2"), 1); GLint ut = uLoc(progB, "u_t"), um = uLoc(progB, "u_mode");
-  int w = fbW / 4, h = fbH / 4; for (int i = 0; i < 3; i++) { rtB[i].setup(w >> i, h >> i); if (i < 2) rtU[i].setup(w >> i, h >> i); }
+  int w = fbW / 4, h = fbH / 4; for (int i = 0; i < BLOOM_N; i++) { rtB[i].setup(std::max(1, w >> i), std::max(1, h >> i)); if (i < BLOOM_N - 1) rtU[i].setup(std::max(1, w >> i), std::max(1, h >> i)); }
   glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-  rtB[0].bind(); glUniform1f(um, 0.f); glUniform4f(ut, 1.f / fbW, 1.f / fbH, post.thr, 0.f); fullTri();
-  for (int i = 1; i < 3; i++) { rtB[i].bind(); glBindTexture(GL_TEXTURE_2D, rtB[i - 1].t); glUniform1f(um, 1.f); glUniform4f(ut, 1.f / rtB[i - 1].w, 1.f / rtB[i - 1].h, 0, 0); fullTri(); }
-  for (int i = 1; i >= 0; i--) { rtU[i].bind(); const Rt& lo = i == 1 ? rtB[2] : rtU[1]; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtB[i].t); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, lo.t);
-    glUniform1f(um, 2.f); glUniform4f(ut, .75f / lo.w, .75f / lo.h, 0, i == 1 ? .45f : .4f); fullTri(); }
+  rtB[0].bind(); glUniform1f(um, 0.f); glUniform4f(ut, 1.f / fbW, 1.f / fbH, post.thr, FIRE_BLOOM); fullTri();
+  for (int i = 1; i < BLOOM_N; i++) { rtB[i].bind(); glBindTexture(GL_TEXTURE_2D, rtB[i - 1].t); glUniform1f(um, 1.f); glUniform4f(ut, 1.f / rtB[i - 1].w, 1.f / rtB[i - 1].h, 0, 0); fullTri(); }
+  for (int i = BLOOM_N - 2; i >= 0; i--) { rtU[i].bind(); const Rt& lo = i == BLOOM_N - 2 ? rtB[BLOOM_N - 1] : rtU[i + 1]; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtB[i].t); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, lo.t);
+    glUniform1f(um, 2.f); glUniform4f(ut, .75f / lo.w, .75f / lo.h, 0, i ? .45f : .4f); fullTri(); }
 }
 static void blitFbo() {
   bloomPass();
@@ -627,7 +628,7 @@ static void blitFbo() {
 static void initGfx() {
   for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n", "#define WATER\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
   progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
-  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
+  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tSkin = texSkin(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
@@ -650,6 +651,6 @@ static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
-  shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  shMap = ShRt(); shShip = ShRt(); rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }
