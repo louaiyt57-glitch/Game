@@ -360,7 +360,8 @@ static void resetShip() {
   fwdV = V3(0, 0, -1); rgtV = V3(1, 0, 0); upV = V3(0, 1, 0); gRollV = gPitchV = 0; shipBasisOn = SAVE.set.ctrl == 4;
   knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1; S.dmgAcc = 0;
 }
-static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float flameLen = 1, burnK = .3f;   // burnK: how hard the engines burn, 0..1, follows throttle and boost
+static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float nightK = 0;   // 1 on moonlit maps
+static float flameLen = 1, burnK = .3f;   // burnK: how hard the engines burn, 0..1, follows throttle and boost
 static int shipLook = 0;
 static M4 shipRotM() { return shipBasisOn ? attBasisM() : mEulerYXZ(shipPitch, shipYaw, 0); }
 static V3 shipLocal(V3 pos, float lx, float ly, float lz) {   // plane-local point -> world, with the same transform the plane is drawn with
@@ -545,7 +546,7 @@ static void updatePlay(float dt) {
     if (warping) for (int i = 0; i < 6; i++) { V3 t2 = p + fwdV * (10 + frand() * 40); t2.x += (frand() - .5f) * 14; t2.y += (frand() - .5f) * 10; t2.z += (frand() - .5f) * 14; PEmit w; w.life = .22f; w.s0 = .6f; w.s1 = .2f; w.c0 = 0xffffff; w.c1 = 0x2aa8ff; w.a = .9f; pFire.emit(t2, -fwdV.x * 170, -fwdV.y * 170, -fwdV.z * 170, w); }
   }
   if (!ms.on) { env.pl1 = tp - fwdV * (shipFlameK * 1.1f * burnK * sk); env.pi1 = (.25f + 2.6f * burnK) * (.92f + .16f * frand()); env.pr1 = 30.f + 14.f * burnK;
-    const V3 a = fireCol(rgbV(shipFlameC)), b = shipFlameOwn ? fireCol(rgbV(0xffa030)) : fireTail(a); engLightC = warping ? V3(.6f, .8f, 1.f) : a * .38f + b * .62f; }   // the fire lights the plane, the ground and the water in its own colour
+    const V3 a = fireCol(rgbV(shipFlameC)), b = shipFlameOwn ? fireCol(rgbV(0xffa030)) : fireTail(a); engLightC = warping ? V3(.6f, .8f, 1.f) : a * (.38f - .22f * nightK) + b * (.62f + .22f * nightK); }   // the fire lights the plane, the ground and the water in its own colour
   if (S.clearT > 0) { S.clearT -= dt; if (S.clearT <= 0) { if (S.mode == MD_CAMPAIGN) openResults(); else nextLevel(); } }
 }
 
@@ -728,7 +729,7 @@ static void ensurePreview() { if (infActive) previewLevel(); }
 // light of the current map in linear units, set once per frame. The palettes were picked by eye on screen, so they are squared to get back to light.
 static V3 linSun, linHemi, linHemiG; static float linFogD = 0;
 static void lightSetup() {
-  linSun = sq3(env.sunC) * 1.85f; linHemi = sq3(env.hemiS) * 1.12f + sq3(env.fogC) * .12f; linHemiG = sq3(env.hemiG) * .8f + linSun * (.035f * std::max(env.sunD.y, .2f)); linFogD = env.fogD * .30f;
+  linSun = sq3(env.sunC) * 1.85f; linHemi = sq3(env.hemiS) * 1.12f + sq3(env.fogC) * .12f; linHemiG = sq3(env.hemiG) * .8f + linSun * (.035f * std::max(env.sunD.y, .2f)); linFogD = env.fogD * .30f; nightK = 1.f - tsm(.25f, .32f, linHemi.y);
 }
 static V3 projectPt(V3 p, bool& behind);
 #include "clouds.inc"
@@ -860,7 +861,7 @@ static void renderScene() {
   // sky (rotation-only view)
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
     glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
-    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f));
+    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform1f(uLoc(progS, "u_star"), nightK); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f));
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);

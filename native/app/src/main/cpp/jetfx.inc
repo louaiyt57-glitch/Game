@@ -21,7 +21,7 @@ static void buildJetMeshes() {
 }
 static void bindPN(const Mesh& m, bool full) { glBindBuffer(GL_ARRAY_BUFFER, m.vbo); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); if (full) { glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)12); glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24); } }
 static void drawPlumes() {
-  if (plumes.empty()) return; buildJetMeshes(); glUseProgram(progJ); glUniformMatrix4fv(uLoc(progJ, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progJ, "u_det"), 0); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tDet);
+  if (plumes.empty()) return; buildJetMeshes(); glUseProgram(progJ); glUniformMatrix4fv(uLoc(progJ, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progJ, "u_det"), 0); glUniform1f(uLoc(progJ, "u_n"), nightK); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tDet);
   // colour: normal "over" with premultiplied fire. Alpha (distance): pulled to 0 = "near", so motion blur leaves the flame sharp and the bloom pass knows it
   glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE); glBlendEquationSeparate(GL_FUNC_ADD, GL_FUNC_REVERSE_SUBTRACT); glDepthMask(GL_FALSE); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); bindPN(hullMesh, false);
   std::sort(plumes.begin(), plumes.end(), [](const Plume& a, const Plume& b) { return (a.o - camPos).len2() > (b.o - camPos).len2(); });

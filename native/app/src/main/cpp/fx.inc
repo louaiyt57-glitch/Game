@@ -12,7 +12,7 @@ static const MapFx MAPFX[] = {
   /*0 Highlands: soft golden hour  */ {V3(-.6f, .5f, -.62f), 0x3a4a86, 0xffd0a0, .22f, 1.25f, .9f, 1.05f, .36f, .42f, 1.f, 0xfff2e2, 0xa094b8, 0.f, 1, 0x5c6490, .075f, 0xfff0d0, .05f, .75f, 0.78f, false},
   /*1 Sahara: bright noon             */ {V3(-.45f, .78f, .2f), 0x5a4c88, 0xfff0c8, .2f, 1.2f, .7f, 1.05f, .3f, .25f, 1.f, 0xffffff, 0xb8c0d0, 0.f, 3, 0xc9a064, .06f, 0xffffff, .05f, .8f, 0.8f, false},
   /*2 Arctic: low cold sun            */ {V3(.5f, .38f, -.7f), 0x2e4a96, 0xfff4e6, .22f, 1.15f, 1.0f, 1.f, .32f, .5f, 1.f, 0xffeedd, 0x8aa4c8, 0.f, 1, 0xa8c0da, .13f, 0xfffaf0, .05f, .85f, 0.8f, false},
-  /*3 Midnight: moonlight */ {V3(-.25f, .62f, .55f), 0x1c2c56, 0xdce6ff, .24f, 1.1f, 1.0f, 1.12f, .4f, .35f, .8f, 0x8e9cb6, 0x1a2230, 1.f, 1, 0x121a28, .11f, 0xdfe6ff, .035f, .7f, 0.7f, false},
+  /*3 Midnight: moonlight */ {V3(-.58f, .35f, -.62f), 0x223240, 0xe4ebf4, .20f, .98f, 1.1f, 1.22f, .42f, .30f, .8f, 0x74828e, 0x141b22, 1.f, 1, 0x1b2831, .085f, 0xeef2fa, .030f, .75f, 0.7f, false},
   /*4 Ember: ash-darkened dusk */ {V3(.35f, .28f, .75f), 0x2a2430, 0xffc498, .26f, 1.15f, 1.0f, 1.04f, .45f, .6f, .85f, 0xb09482, 0x2c2422, 0.f, 4, 0x2a2220, .14f, 0xffc090, .05f, .8f, 0.65f, false},
   /*5 Sunset */ {V3(.55f, .22f, -.8f), 0x2c3c68, 0xffc894, .22f, 1.15f, 1.15f, 1.04f, .34f, .5f, 1.f, 0xffd0a8, 0x6a6276, 0.f, 1, 0x4c4a5a, .10f, 0xffe0b4, .05f, .8f, 0.68f, false},
   /*6 Gauntlet: cold overcast morning */ {V3(-.35f, .7f, .5f), 0x2c4258, 0xf2f2ea, .24f, 1.08f, .8f, 1.03f, .36f, .75f, .95f, 0xdce0e0, 0x66707a, 0.f, 1, 0x566068, .10f, 0xffffff, .045f, .85f, 0.8f, false},
@@ -78,7 +78,10 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
         cov = std::pow(fxSmooth(t0, t0 + .34f, d), 1.3f) * fxSmooth(.03f, .30f, ey) * .62f;
         if (cov > .002f) { float lit = .62f + .38f * fxSmooth(t0 + .3f, t0, d), rim = std::pow(std::max(sdot, 0.f), 5.f) * .45f; for (int q = 0; q < 3; q++) c[q] = lerpf(c[q], std::min(1.2f, lerpf(cd[q], cl[q], lit) * F.cloudH + disc[q] * rim), cov); }
       }
-      if (F.stars > 0 && ey > .02f) { float r = fxHash(x, y), th_ = 1.f - .0040f * F.stars; if (r > th_) { float b = (r - th_) / (.0040f * F.stars); b = (.12f + .75f * b * b * b) * fxSmooth(.02f, .3f, ey) * (1 - cov); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
+      if (false && F.stars > 0 && ey > .02f) { float r = fxHash(x, y), th_ = 1.f - .0040f * F.stars; if (r > th_) { float b = (r - th_) / (.0040f * F.stars); b = (.12f + .75f * b * b * b) * fxSmooth(.02f, .3f, ey) * (1 - cov); for (int q = 0; q < 3; q++) c[q] = std::min(1.f, c[q] + b); } }
+      if (F.stars > 0 && ey > 0) {   // the Milky Way: a faint, broken band of light across the sky (single stars are drawn sharp by the sky shader)
+        const V3 ax = V3(.55f, .45f, .70f).norm(); const float b = dir.dot(ax), al = std::atan2(dir.x * ax.z - dir.z * ax.x, dir.y), n1 = fxFbm(al * 3.f + 5.f, b * 9.f + 3.f, 5), n2 = fxFbm(al * 7.f + 31.f, b * 26.f + 11.f, 4), k = std::exp(-b * b * 26.f) * fxSmooth(.30f, .72f, n1) * (1.f - .75f * std::exp(-b * b * 420.f) * fxSmooth(.40f, .62f, n2)) * fxSmooth(.02f, .35f, ey) * (1 - cov);
+        c[0] += .115f * k; c[1] += .125f * k; c[2] += .145f * k; }
       // (the sun disc and its glow are added by the sky shader, in HDR)
       float land = 0;
       // far + near silhouette layers

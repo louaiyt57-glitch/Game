@@ -491,7 +491,7 @@ struct Rt { GLuint f = 0, t = 0; int w = 0, h = 0;
   void setup(int W, int H) { W = std::max(4, W); H = std::max(4, H); if (f && W == w && H == h) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); } w = W; h = H;
     t = makeTex(w, h, nullptr, false, false, true); glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); }
   void bind() { glBindFramebuffer(GL_FRAMEBUFFER, f); glViewport(0, 0, w, h); glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT); } };
-static const int BLOOM_N = 4; static Rt rtB[BLOOM_N], rtU[BLOOM_N - 1], rtCloud; static GLuint triVbo = 0;
+static const int BLOOM_N = 4; static Rt rtB[BLOOM_N], rtU[BLOOM_N - 1], rtCloud, rtCloudN; static GLuint triVbo = 0;
 static void fullTri() {   // one triangle that covers the target
   static const float v[6] = {-1, -1, 3, -1, -1, 3}; if (!triVbo) { glGenBuffers(1, &triVbo); glBindBuffer(GL_ARRAY_BUFFER, triVbo); glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STATIC_DRAW); }
   glBindBuffer(GL_ARRAY_BUFFER, triVbo); glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 8, (void*)0); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3); glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -651,6 +651,6 @@ static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
-  shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
+  shMap = ShRt(); shShip = ShRt(); rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
   pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }
