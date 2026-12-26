@@ -90,20 +90,24 @@ static const char* WFS =
   "#endif\n"
 
   "#ifdef OBJECT\n"
-  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;\n"
+  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;uniform sampler2D u_hul;uniform mat4 u_model;\n"
   "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
   " if(u_unlit>.5){vec3 q=alb+u_emis;put(q*q*1.35,u_alpha,vd,dist);return;}\n"
-  " alb*=alb;float met=step(2.5,u_macro);float fol=1.0-step(.75,v_col.a);\n"
-  " vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;if(fol>.5)n=normalize(n*.75+vec3(0.0,.4,0.0));\n"
-  " float raw=dot(n,u_sunD);float ndl=max(raw,0.0);if(fol>.5)ndl=clamp(raw*.65+.35,0.0,1.0);float sv=sunVis(ndl);\n"
-  " vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);if(fol>.5){amb*=.75;alb*=.8+.5*fract(v_uv.y*7.31);}\n"
-  " vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);vec3 col=alb*l+u_emis*u_emis*1.6;\n"
-  " if(fol>.5)col+=alb*vec3(1.1,1.25,.5)*u_sunC*(pow(max(dot(vd,u_sunD),0.0),4.0)*.55+.10*max(-raw,0.0))*sv;\n"               // sunlight shining through leaves
-  " vec3 h=normalize(u_sunD-vd);float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);\n"
-  " if(met>.5){float F=pow(1.0-ndv,5.0);vec3 r=reflect(vd,n);vec3 e=envc(r);e=e*e*2.5;vec3 sp=mix(vec3(.05),alb,.55);col=alb*l*.62+e*(sp*.8+F*.55)*mix(.65,1.0,sv)+u_sunC*sv*(sp+F*.5)*(pow(nh,28.0)*.55+pow(nh,220.0)*4.5)*step(.001,ndl)+u_emis*u_emis*1.6;}\n"   // painted metal: sky reflection, a broad sheen and a tight sun glint
-  " else col+=u_sunC*pow(nh,24.0)*.05*sv*ndl*(1.0-fol);\n"
-  " put(col,u_alpha,vd,dist);}\n"
+  " alb*=alb;vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;vec3 h=normalize(u_sunD-vd);vec3 col;float al=u_alpha;\n"
+  " if(u_macro>2.5){float gls=.55,tone=.5;float glass=0.0,bare=0.0,matt=0.0;\n"                                    // painted metal. Vertex alpha = finish: 1 paint, .94 canopy glass, .88 bare metal, .82 matt black
+  "  if(u_macro>3.5){float a=v_col.a;glass=step(.91,a)*step(a,.97);bare=step(.85,a)*step(a,.91);matt=step(a,.85);vec4 t=texture2D(u_hul,v_uv);tone=t.b;gls=t.a;\n"
+  "   vec3 ty=normalize(u_model[1].xyz);vec3 tx=normalize(cross(ty,n)+vec3(1e-4));n=normalize(n+(tx*(t.r*2.0-1.0)+ty*(t.g*2.0-1.0))*(1.0-glass)*.75);}\n"
+  "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl)*smoothstep(.01,.17,ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);\n"
+  "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);alb*=mix(1.0,tone*tone*4.0,(1.0-glass)*.9);\n"
+  "  float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);float F=pow(1.0-ndv,5.0);vec3 e=envc(reflect(vd,n));e=e*e*2.5;\n"
+  "  float kd=.80-.46*bare;vec3 sp=mix(vec3(.04),alb,.20+.72*bare);float re=(.35+.75*gls)*(1.0-.85*matt),tight=(.15+1.5*gls*gls)*(1.0-matt);\n"
+  "  if(glass>.5){float up=clamp(n.y*.5+.5,0.0,1.0);kd=.35+.25*up;sp=vec3(.12)+alb*.25;re=1.0;tight=3.2;al=clamp(max(u_alpha,.38+.55*F),0.0,1.0);}\n"      // the cockpit shows darkly through the tint; sky and sun lie on top
+  "  col=alb*l*kd+e*(sp*.85+F*mix(.30,.95,glass)*re)*mix(.65,1.0,sv)*(1.0-.85*matt)+u_sunC*sv*(sp+F*.5)*(pow(nh,22.0)*.5*re+pow(nh,mix(90.0,240.0,max(gls,glass)))*3.4*tight)*step(.001,ndl)+u_emis*u_emis*1.6;}\n"
+  " else{vec3 an=abs(n);vec2 q=an.y>.6?v_pos.xz:an.x>an.z?v_pos.zy:v_pos.xy;vec4 d1=texture2D(u_det,q*.031),d2=texture2D(u_det,q*vec2(.11,.017)+.37);\n"       // concrete, painted steel, soil: weathered with stains and streaks
+  "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);alb*=(.62+.76*d1.b)*(.80+.40*d2.b)*(.9+.2*d1.r);\n"
+  "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);col=alb*l+u_emis*u_emis*1.6+u_sunC*pow(max(dot(n,h),0.0),24.0)*.04*sv*ndl;}\n"
+  " put(col,al,vd,dist);}\n"
   "#endif\n";
 
 // ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]

@@ -1,0 +1,37 @@
+// Close and fixed camera views for judging realism, usable on any version of the game (before / after): shot_real <outdir> [name-prefix]
+//   plane_K_rear / _side / _top / _low   the five planes from close by    hangar_K   the hangar turntable
+//   forest, forest_low, snowwood, base, road, ridge, rocks, far_K        land    boss_K   the five bosses    map_K   every map from the same spot    bank   a hard turn
+#define main gfx_main
+#include "shot_gfx.cpp"
+#undef main
+static void look(V3 p, V3 at, float fov = 50) { camPos = p; camLook = at; camFwd = (at - p).norm(); camUp = V3(0, 1, 0); camFov = fov; prevOk = false; for (int i = 0; i < 40; i++) terrainUpdate(camPos); renderScene(); blitFbo(); }
+static bool want(const std::string& n) { return only.empty() || n.compare(0, only.size(), only) == 0; }
+static void fin(const std::string& n) { save(n); GLenum e = glGetError(); if (e) printf("%s gl %x\n", n.c_str(), e); }
+int main(int argc, char** argv) {
+  setvbuf(stdout, nullptr, _IONBF, 0); if (argc > 1) outDir = argv[1]; if (argc > 2) only = argv[2];
+  EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
+  EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};
+  EGLConfig cfg; EGLint n; eglChooseConfig(d, ca, &cfg, 1, &n);
+  EGLint pa[] = {EGL_WIDTH, VW, EGL_HEIGHT, VH, EGL_NONE}; EGLSurface s = eglCreatePbufferSurface(d, cfg, pa);
+  EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
+  std::string sv = "/tmp/br_real_" + std::to_string((long)getpid()) + ".dat"; gameSetSavePath(sv.c_str()); gameGlInit(VW, VH); SAVE.owned = 127;
+  for (int k = 0; k < 5; k++) {
+    std::string b = "plane_" + std::to_string(k); if (!want(b) && !(only.size() > b.size() && only.compare(0, b.size(), b) == 0)) continue;
+    SAVE.rocket = k; lkDirty = true; launch(8); hold(10, V3(200, 190, 500), V3(-.35f, 0, -1), 48);
+    auto cam = [&](const char* nm, float x, float y, float z, float f) { std::string q = b + nm; if (!want(q)) return; V3 a = shipPos; look(a + rgtV * x + upV * y + fwdV * z, a, f); fin(q); };
+    cam("_rear", 5, 4.5f, -13, 42); cam("_side", 13, 3, 7, 42); cam("_top", 2, 15, -2, 42); cam("_low", -8, -6, 8, 42);
+  }
+  SAVE.rocket = 0; lkDirty = true;
+  for (int k = 0; k < 5; k++) { std::string b = "hangar_" + std::to_string(k); if (!want(b)) continue; S.state = 0; setMap(0); openHangar(); S.hSel = k; applyLookNow(k); for (int i = 0; i < 12; i++) gameFrame(1 / 30.f); fin(b); closeHangar(); }
+  auto land = [&](const char* nm, int map, V3 o, V3 dir, float h, float f = 60) { if (!want(nm)) return; launch(map); hold(4, V3(0, 400, 900), V3(0, 0, -1), 48); shipVisible = false; V3 p(o.x, gH(o.x, o.z) + h, o.z); for (int i = 0; i < 6; i++) { shipPos = p; updateChunks(false); } look(p, p + dir.norm() * 50.f, f); fin(nm); shipVisible = true; };
+  land("forest", 0, V3(-60, 0, 330), V3(.3f, -.28f, -1), 60); land("forest_low", 0, V3(-20, 0, 300), V3(-.2f, -.05f, -1), 9); land("snowwood", 2, V3(-60, 0, 330), V3(.3f, -.25f, -1), 50);
+  land("isle", 8, V3(-60, 0, 640), V3(.3f, -.25f, -1), 45); land("ridge", 0, V3(0, 0, 100), V3(-1, -.04f, -.4f), 130); land("rocks", 1, V3(60, 0, 380), V3(-.4f, -.12f, -1), 14);
+  for (int k = 0; k < 9; k++) { std::string b = "map_" + std::to_string(k); land(b.c_str(), k, V3(0, 0, 600), V3(.12f, -.13f, -1), 95); }
+  for (int k = 0; k < 9; k++) { std::string b = "far_" + std::to_string(k); land(b.c_str(), k, V3(0, 0, 300), V3(-1, .03f, .25f), 210, 40); }
+  for (int k = 0; k < 5; k++) { std::string b = "boss_" + std::to_string(k); if (!want(b)) continue; launch(k); S.level = 5 * (k + 1); S.mode = MD_CAMPAIGN; hold(3, V3(0, 260, 500), V3(0, 0, -1), 48); bossReset(); bossBegin(); shipVisible = false; for (int i = 0; i < 6; i++) bossPose(.03f); look(bs.p + bs.fwd * 92.f + bs.rgt * 30.f + V3(0, 14, 0), bs.p, 50); fin(b); bossReset(); shipVisible = true; }
+  if (want("bank")) { launch(8); hold(26, V3(200, 160, 500), V3(-.35f, .02f, -1), 70, .8f); fin("bank"); }
+#ifdef REAL_EXTRA
+  realExtra(land);
+#endif
+  remove(sv.c_str()); return 0;
+}

@@ -13,7 +13,9 @@ static const float ZERO3[3] = {0, 0, 0};
 static void addPlume(const M4& m, float x, float y, float z, float r, float len, V3 col, float heat); static void jetFxReset(); static float fovKick = 0;   // jetfx.inc
 static const float CL_BASE = 312.f, CL_TOP = 505.f;   // the cloud layer (clouds.inc)
 static V3 shipTip(3.9f, -2.3f, 0);   // wingtip in the plane's own frame
-static Mesh shipA, shipR, msA, msR; static bool shipBuilt = false; static int shipLookIdx = -1;
+static Mesh shipA, shipR, msA, msR; struct ShipSurf { int type; float side; V3 o, ax; Mesh m; }; static std::vector<ShipSurf> shipSurf; static float surfRoll = 0, surfPitch = 0, surfYaw = 0, gearK = 0;   // hinged surfaces of the player's plane and where they stand (-1..1), landing gear 0 up .. 1 down
+static void shipSurfFree() { for (ShipSurf& s : shipSurf) s.m.release(); shipSurf.clear(); }
+static bool shipBuilt = false; static int shipLookIdx = -1;
 static bool wsOpen = false;   // workshop screen open (hangar sub-screen)
 static int pvCat = -1, pvId = -1; static uint32_t shipAccC = 0xe23b2e, shipFlameC = 0xffa030;   // workshop preview override / colours of the built ship
 static int lookKeyX(int af, int oc, int oi) { uint32_t h = (uint32_t)af + 7; for (int c = 0; c < CT_N; c++) h = h * 131u + (uint32_t)(SAVE.equip[c] + 2) * (partOwned(SAVE.equip[c]) ? 1u : 0u); h = h * 131u + (uint32_t)(oc + 2) * 977u + (uint32_t)(oi + 2); return (int)(h & 0x7fffffff); }
@@ -55,10 +57,11 @@ static void buildShip(int ri) {
       emitPrism(vr, fin, .09f, mul(mTrans(0, -.8f, 0), mRotY(k * PI_ / 2)), R.acc, g);
       emitPrism(va, can, .07f, mul(mTrans(0, 2.1f, 0), mRotY(k * PI_ / 2 + PI_ / 4)), DK, g);
     }
-    msA = makeMesh(va); msR = makeMesh(vr);
+    plFinish(va); plFinish(vr); msA = makeMesh(va); msR = makeMesh(vr);
   }
   { // ---- the player's plane: one hand-built model per airframe (planes.inc)
-    std::vector<Vert> va, vr; buildPlaneMesh(ri % RK_N, LKB, va, vr); shipA = makeMesh(va); shipR = makeMesh(vr);
+    std::vector<Vert> va, vr; std::vector<PSurf> mv; buildPlaneMesh(ri % RK_N, LKB, va, vr, &mv); shipA = makeMesh(va); shipR = makeMesh(vr); shipSurfFree();
+    for (PSurf& q : mv) { ShipSurf t; t.type = q.type; t.side = q.side; t.o = q.o; t.ax = q.ax; t.m = makeMesh(q.v); shipSurf.push_back(t); }
     float best = 0; for (auto* o : {&va, &vr}) for (const Vert& v : *o) if (v.x - .02f * v.y > best) { best = v.x - .02f * v.y; shipTip = V3(v.x, v.y, v.z); }   // rearmost point of the wingtip: where the vapour trail starts
   }
 }
@@ -731,8 +734,8 @@ static void setSceneUniforms(const M4& vp) {
     glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0); glUniform1f(wU[U_UNLIT], 0); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
     glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniformMatrix4fv(wU[U_SSVP], 1, GL_FALSE, gSsVP.m); glUniform4f(wU[U_SHI], (float)std::max(1, shMap.n), gShipSh, gShadowOn ? 1.f : 0.f, gTP.wl);
     glUniform4f(wU[U_WXP], std::fmod(w.x, CL_TILE), std::fmod(w.z, CL_TILE), CL_BASE, S.state == 3 ? 0.f : .50f);
-    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); }
-  const GLuint tx[6] = {gShadowOn ? shMap.t : tWhite, tDet, tDetN, tCloudMap, tEnv, gShipSh > 0 ? shShip.t : tWhite}; for (int i = 0; i < 6; i++) { glActiveTexture(GL_TEXTURE1 + i); glBindTexture(GL_TEXTURE_2D, tx[i]); } glActiveTexture(GL_TEXTURE0);
+    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); glUniform1i(wU[U_HUL], 7); }
+  const GLuint tx[7] = {gShadowOn ? shMap.t : tWhite, tDet, tDetN, tCloudMap, tEnv, gShipSh > 0 ? shShip.t : tWhite, tHull}; for (int i = 0; i < 7; i++) { glActiveTexture(GL_TEXTURE1 + i); glBindTexture(GL_TEXTURE_2D, tx[i]); } glActiveTexture(GL_TEXTURE0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
 static M4 targetBase(const Target* t) {
@@ -740,10 +743,22 @@ static M4 targetBase(const Target* t) {
   if (t->tank) return mul(m, mul(mRotY(t->rotY), mRotX(-t->pitch)));
   return mul(m, mul(mRotZ(t->rotZ), mScale(t->sc, t->sc * t->ysc, t->sc)));
 }
+static void updateSurfaces(float dt) {   // what the hinged surfaces do: they follow the turn the plane is making, with a little lag; wheels come out near the ground at low speed
+  const bool fly = S.state == 1; const float wr = fly ? clampf(-gRollV / 2.6f - S.sx * .25f, -1.f, 1.f) : S.state == 3 ? .5f * std::sin(S.t * .9f) : 0.f, wp = fly ? clampf(gPitchV / 1.5f, -1.f, 1.f) : S.state == 3 ? .45f * std::sin(S.t * .7f + 1.f) : 0.f, wy = fly ? clampf(S.sx * .55f, -1.f, 1.f) : S.state == 3 ? .5f * std::sin(S.t * .6f) : 0.f, k = 1 - std::exp(-dt * 11.f);
+  surfRoll += (wr - surfRoll) * k; surfPitch += (wp - surfPitch) * k; surfYaw += (wy - surfYaw) * k;
+  const bool down = S.state == 3 || (fly && (S.grounded || (shipPos.y - gH(shipPos.x, shipPos.z) < 14.f && vel.len() < 24.f && S.throttle < .4f))); gearK = S.state == 3 ? 1.f : clampf(gearK + (down ? dt : -dt) * .8f, 0.f, 1.f);
+}
 static void drawShipModel(const M4& base, float flameL, bool flameOn) {
   M4 m = mul(base, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
-  Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(shipA, m);
-  Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(shipR, m);
+  Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(shipA, m);
+  for (const ShipSurf& s : shipSurf) {   // ailerons, elevators, rudders and canards turn on their hinges; the gear folds back into the belly
+    float an = 0; if (s.type == SF_GLASS) continue; if (s.type == SF_GEAR) { if (gearK < .02f) continue; an = (1.f - gearK) * -1.62f; }
+    else if (s.type == SF_WING) an = clampf(surfRoll * s.side * .42f - surfPitch * .20f, -.5f, .5f); else if (s.type == SF_TAIL) an = clampf(-surfPitch * .42f + surfRoll * s.side * .12f, -.5f, .5f);
+    else if (s.type == SF_CANARD) an = surfPitch * .38f; else if (s.type == SF_RUDDER) an = surfYaw * .45f;
+    drawMesh(s.m, std::fabs(an) < .002f ? m : mul(m, plHinge(s.ax, an, s.o)));
+  }
+  Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(shipR, m);
+  if (flameOn) for (const ShipSurf& s : shipSurf) if (s.type == SF_GLASS) { Mat gl; gl.vc = true; gl.metal = gl.skin = true; gl.alpha = .30f; gl.blend = true; gl.cullBack = true; setMat(gl); glEnable(GL_CULL_FACE); glCullFace(GL_BACK); drawMesh(s.m, m); glDisable(GL_CULL_FACE); setMat(r); }   // tinted canopy over the cockpit
   if (flameOn) {   // every engine gets a flame in the colour of the plane: a soft coloured cone plus a hot pale core
     const bool ab = S.boostOn || S.warpT > 0; const V3 c = S.warpT > 0 ? V3(.75f, .85f, 1.f) : ab ? rgbV(shipFlameC) * .55f + V3(.22f, .42f, .62f) * .8f : rgbV(shipFlameC);
     for (const EngPt& e : shipEng) addPlume(m, e.x, e.y - .05f, e.z, e.r * (ab ? .80f : .62f), flameL * (ab ? 4.2f : 2.2f) * (.6f + .4f * e.r / .5f), c, ab ? 1.f : .2f + .3f * S.throttle);   // jetfx.inc draws them after the opaque scene
@@ -845,12 +860,12 @@ static void renderScene() {
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
       for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k)));
-        Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m); }
+        Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(msR, m); }
     }
   }
   if (ms.on) {
     M4 mb = mul(mTrans(ms.p.x, ms.p.y, ms.p.z), mul(mEulerYXZ(ms.pitch, ms.yaw, 0), mScale(.85f, .85f, .85f))), m = mul(mb, mul(mRotZ(ms.roll), mRotX(-PI_ / 2)));
-    Mat a; a.vc = true; a.metal = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = true; r.emis = rgbV(shipAccC) * .18f; setMat(r); drawMesh(msR, m);
+    Mat a; a.vc = true; a.metal = a.skin = true; setMat(a); drawMesh(msA, m); Mat r; r.vc = true; r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(msR, m);
     addPlume(m, 0, -3.7f, 0, .46f, btnBoost ? 9.f : 6.5f, rgbV(0xffb060), 1.f);
   }
   for (auto& c : clones) {

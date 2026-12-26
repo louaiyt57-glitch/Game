@@ -38,8 +38,8 @@ static GLint uLoc(GLuint p, const char* n) {
   GLint l = glGetUniformLocation(p, n); if (uLocN < 192) uLocT[uLocN++] = {p, n, l}; return l;
 }
 static GLint wU[48];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul"};
 static GLint wUV[WV_N][U_N];
 static void useW(int v) { glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
 
@@ -63,7 +63,7 @@ static Mesh makeMesh(const std::vector<Vert>& v) {
 }
 
 // ---------- materials
-struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; bool metal = false; };
+struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc = false; float alpha = 1; bool unlit = false; bool blendAdd = false; bool blend = false; bool depthWrite = true; bool cullBack = false; bool metal = false; bool skin = false; };   // skin: painted aircraft metal with panel joints and rivets (texHull)
 
 // Blending inside the scene buffer never touches its alpha channel: opaque surfaces store their distance there for the ink-outline pass,
 // so glass, water, smoke and glows must leave it as they found it.
@@ -74,7 +74,7 @@ static void setMat(const Mat& m) {
   glUniform1f(wU[U_USEVC], m.vc ? 1.f : 0.f);
   glUniform3f(wU[U_TINT], m.tint.x, m.tint.y, m.tint.z);
   glUniform3f(wU[U_EMIS], m.emis.x, m.emis.y, m.emis.z);
-  glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f); glUniform1f(wU[U_MACRO], m.metal ? 3.f : 0.f);
+  glUniform1f(wU[U_ALPHA], m.alpha); glUniform1f(wU[U_UNLIT], m.unlit ? 1.f : 0.f); glUniform1f(wU[U_MACRO], m.skin ? 4.f : m.metal ? 3.f : 0.f);
   if (m.blendAdd) { glEnable(GL_BLEND); sceneBlend(true); }
   else if (m.blend) { glEnable(GL_BLEND); sceneBlend(false); }
   else glDisable(GL_BLEND);
@@ -269,6 +269,28 @@ static GLuint texWaves() {
       o[0] = (uint8_t)clampf(127.5f + (h(x + 1, y) - h(x - 1, y)) * 640.f, 0, 255); o[1] = (uint8_t)clampf(127.5f + (h(x, y + 1) - h(x, y - 1)) * 640.f, 0, 255); o[2] = (uint8_t)(255 * h(x, y)); o[3] = (uint8_t)(255 * clampf((fo / 1.05f - .3f) * 1.5f, 0, 1)); } }
   GLuint t = makeTex(W, W, px.data(), true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
 }
+// aircraft skin (tileable, 1 tile = 4 model units, v runs along the airflow): panel joints, rivets, access hatches, stencils, airflow streaks, scratches.
+// RG = normal, B = tone (.5 = unchanged paint), A = gloss
+static GLuint texHull() {
+  const int W = 512; static std::vector<uint8_t> px; if (px.empty()) { px.resize(W * W * 4); std::vector<float> Hh(W * W, 0.f), T(W * W, 0.f), Gl(W * W, 0.f); Rng r(8086);
+    auto at = [&](std::vector<float>& a, int x, int y) -> float& { return a[((y % W + W) % W) * W + (x % W + W) % W]; };
+    auto hl = [&](int x0, int x1, int y, float d) { for (int x = x0; x <= x1; x++) for (int k = -2; k <= 2; k++) { float w = k == 0 ? 1.f : std::abs(k) == 1 ? .38f : 0.f; at(Hh, x, y + k) = std::min(at(Hh, x, y + k), -d * w); } };
+    auto vl = [&](int x, int y0, int y1, float d) { for (int y = y0; y <= y1; y++) for (int k = -2; k <= 2; k++) { float w = k == 0 ? 1.f : std::abs(k) == 1 ? .38f : 0.f; at(Hh, x + k, y) = std::min(at(Hh, x + k, y), -d * w); } };
+    auto rivet = [&](int x, int y) { for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { float& h = at(Hh, x + i, y + j); if (h > -.2f) h = std::max(h, (i || j) ? .12f : .3f); at(T, x + i, y + j) -= (i || j) ? .03f : .08f; } };
+    static const int RY[7] = {0, 92, 168, 262, 344, 440, 512};
+    for (int q = 0; q < 6; q++) { int y0 = RY[q], y1 = RY[q + 1]; hl(0, W - 1, y0, 1.f); for (int x = 5; x < W; x += 11) { rivet(x, y0 + 6); rivet(x, y0 - 6); }
+      int off = (int)(r() * 90), x = off; while (x < W + off - 40) { int w = 84 + (int)(r() * 124); if (x + w > W + off - 54) w = W + off - x; vl(x, y0, y1, 1.f); for (int y = y0 + 12; y < y1 - 8; y += 11) { rivet(x + 6, y); rivet(x - 6, y); }
+        const float tn = (r() - .5f) * .13f, gl = (r() - .5f) * .26f; for (int j = y0; j < y1; j++) for (int i = x; i < x + w; i++) { at(T, i, j) += tn; at(Gl, i, j) += gl; }
+        if (r() < .42f && w > 60 && y1 - y0 > 50) { int hw = 14 + (int)(r() * 12), hh = 12 + (int)(r() * 10), cx = x + 22 + (int)(r() * (w - 44)), cy = (y0 + y1) / 2; const float ht = (r() - .3f) * .14f;   // access hatch: rounded, screwed down
+          for (int j = -hh; j <= hh; j++) for (int i = -hw; i <= hw; i++) { float dx = std::max(std::abs(i) - hw + 5.f, 0.f), dy = std::max(std::abs(j) - hh + 5.f, 0.f), d = std::hypot(dx, dy) - 5.f; if (d < 0) at(T, cx + i, cy + j) += ht; if (std::fabs(d + 1.f) < 1.3f) at(Hh, cx + i, cy + j) = -.75f; } for (int k = 0; k < 4; k++) rivet(cx + (k & 1 ? hw - 5 : 5 - hw), cy + (k & 2 ? hh - 5 : 5 - hh)); }
+        if (r() < .5f) { int sx = x + 14 + (int)(r() * 20), sy = y0 + 14; for (int ln = 0; ln < 2; ln++) for (int i = 0; i < 26; i++) if (r() < .68f) for (int j = 0; j < 3; j++) at(T, sx + i, sy + ln * 6 + j) += (tn > 0 ? -.34f : .34f); }   // stencil lettering, too small to read
+        x += w; } }
+    for (int k = 0; k < 130; k++) { int x = (int)(r() * W), y = (int)(r() * W), n = 8 + (int)(r() * 40); float a = r() * .5f - .25f, d = .10f + r() * .16f, fx = (float)x; for (int i = 0; i < n; i++) { fx += a; at(T, (int)fx, y + i) += d; at(Gl, (int)fx, y + i) += .35f; } }   // scratches to bare metal
+    for (int y = 0; y < W; y++) for (int x = 0; x < W; x++) { float u = x / (float)W, v = y / (float)W; const float cl = pnoise(u * 5, v * 5, 5, 301) * .6f + pnoise(u * 11, v * 11, 11, 302) * .4f - .5f, st = pnoise(u * 96, v * 4, 96, 303) * .5f + pnoise(u * 40, v * 3, 40, 304) * .5f - .5f;   // patina clouds, streaks along the flow
+      float t = .5f + at(T, x, y) * .55f + cl * .20f + st * .13f, crev = std::min(0.f, at(Hh, x, y)); t += crev * .17f; for (int k = 1; k <= 14; k += 3) t += std::min(0.f, at(Hh, x, y + k)) * .012f; uint8_t* o = &px[(y * W + x) * 4];   // dirt collects in the joints and is drawn out behind them
+      V3 n((at(Hh, x - 1, y) - at(Hh, x + 1, y)) * .75f, (at(Hh, x, y - 1) - at(Hh, x, y + 1)) * .75f, 1.f); n = n.norm(); o[0] = (uint8_t)(127.5f + 127.f * n.x); o[1] = (uint8_t)(127.5f + 127.f * n.y); o[2] = (uint8_t)(255 * clampf(t, 0, 1)); o[3] = (uint8_t)(255 * clampf(.55f + at(Gl, x, y) * .6f - cl * .5f + crev * .4f, 0, 1)); } }
+  GLuint t = makeTex(W, W, px.data(), true, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
+}
 static GLuint texRing() {
   static uint8_t px[32 * 32 * 4]; for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) { float d = std::hypot(x - 15.5f, y - 15.5f); uint8_t* p = px + (y * 32 + x) * 4; p[0] = p[1] = p[2] = 255; p[3] = (d > 12.5f && d < 15.5f) ? 255 : 0; }
   return makeTex(32, 32, px, false, false);
@@ -284,15 +306,16 @@ static GLuint texFont() {   // Poppins atlas (font.inc, base64 alpha), smooth: l
 }
 // ---------- shared meshes
 static Mesh skyMesh, groundMesh;
-static GLuint tSoft, tRing, tWhite, tFont, tPuffs, tGlow, tRingS, tDet, tWav;
+static GLuint tSoft, tRing, tWhite, tFont, tPuffs, tGlow, tRingS, tDet, tWav, tHull;
 static GLuint tSky = 0, tEnv = 0;   // tEnv: small blurred copy of the sky, for reflections
 
+static uint8_t gVertA = 255;   // alpha given to the vertices pushTri writes: surface finish of painted metal (planes.inc)
 static void pushTri(std::vector<Vert>& o, V3 a, V3 b, V3 c, uint32_t col, float u0 = 0, float v0 = 0, float u1 = 0, float v1 = 0, float u2 = 0, float v2 = 0) {
   V3 n = (b - a).cross(c - a).norm();
   uint8_t r = (col >> 16) & 255, g = (col >> 8) & 255, bb = col & 255;
-  o.push_back({a.x, a.y, a.z, n.x, n.y, n.z, u0, v0, r, g, bb, 255});
-  o.push_back({b.x, b.y, b.z, n.x, n.y, n.z, u1, v1, r, g, bb, 255});
-  o.push_back({c.x, c.y, c.z, n.x, n.y, n.z, u2, v2, r, g, bb, 255});
+  o.push_back({a.x, a.y, a.z, n.x, n.y, n.z, u0, v0, r, g, bb, gVertA});
+  o.push_back({b.x, b.y, b.z, n.x, n.y, n.z, u1, v1, r, g, bb, gVertA});
+  o.push_back({c.x, c.y, c.z, n.x, n.y, n.z, u2, v2, r, g, bb, gVertA});
 }
 static const float TILE = 16;
 // textured box (faces tiled every TILE units like the web version)
@@ -604,7 +627,7 @@ static void initGfx() {
   progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
-  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves();
+  tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
   pRing.tex = tRingS; pGlow.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
@@ -623,7 +646,7 @@ static void initGfx() {
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
-  tSoft = tRing = tWhite = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
+  tSoft = tRing = tWhite = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
   pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progSh = progV = progJ = progK = progQ = progB = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }
