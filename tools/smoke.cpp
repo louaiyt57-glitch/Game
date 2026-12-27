@@ -10,13 +10,14 @@ int main(int argc, char** argv) {
   EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
   gameSetSavePath(("/tmp/br_smoke_save" + std::string(argc > 2 ? argv[2] : "") + ".dat").c_str()); gameGlInit(W, H);
   SAVE.owned = 127; SAVE.coins = 99999; uint32_t rs = 99; auto R = [&]() { return (mulberry(rs) % 10000) / 10000.f; };
-  int inWall = 0, total = 0, kills = 0, deaths = 0;
+  int drives = 0, flights = 0, drove = 0, inWall = 0, total = 0, kills = 0, deaths = 0;
   for (int map = argc > 2 ? atoi(argv[2]) : 0; map < (argc > 3 ? atoi(argv[3]) : MAPS_N); map++) for (int mode = 0; mode < MODES_N; mode++) {
     SAVE.map = map; SAVE.mode = mode; SAVE.rocket = (map + mode) % RK_N; S.state = 0; settingsOpen = false; S.pause = false; setMap(map);
     startRun();
     for (int f = 0; f < frames; f++) {
       if (S.state == 1) {
         if (f % 40 == 0) { stick.id = 3; stick.ox = 100; stick.oy = 100; stick.x = R() * 2 - 1; stick.y = R() * 2 - 1; }
+        if (R() < .03f || (dr.st == DV_PLANE && f % 150 == 100)) { if (dr.st == DV_PLANE && R() < .7f && terrainH(shipPos.x, shipPos.z) > gTP.wl + 1) shipPos.y = gH(shipPos.x, shipPos.z) + 12; const int a = dr.st; driveButton(); drives += a == DV_PLANE && dr.st == DV_IN; flights += a == DV_ON && dr.st == DV_OUT; } if (f % 25 == 0) { btnGas = R() < .8f; btnBrk = R() < .15f; btnGun = R() < .4f; } drove += driving();
         btnBoost = R() < .5f; if (R() < .02f) dodge(); if (R() < .02f) special();
         if (f % 90 == 0 && !targets.empty()) { Target* t = targets[(int)(R() * targets.size()) % targets.size()]; if (t->alive) shipPos = t->center + V3(0, 15, 40); }
       } else if (S.state == 2) { S.deadT = 0; deaths++; startRun(); }
@@ -27,9 +28,10 @@ int main(int argc, char** argv) {
     for (Target* t : targets) if (!t->alive) kills++;
   }
   // context loss + restore mid-run
-  startRun(); for (int i = 0; i < 20; i++) gameFrame(1 / 30.f); gameGlLost(); gameGlInit(W, H); for (int i = 0; i < 20; i++) gameFrame(1 / 30.f);
+  startRun(); for (int i = 0; i < 20; i++) gameFrame(1 / 30.f); for (int k = 0; k < 400 && !canDrive(); k++) { shipPos.x = (R() - .5f) * 500 * WK; shipPos.z = (R() - .5f) * 500 * WK; shipPos.y = gH(shipPos.x, shipPos.z) + 10; } driveButton(); for (int i = 0; i < 20; i++) gameFrame(1 / 30.f); gameGlLost(); gameGlInit(W, H); for (int i = 0; i < 20; i++) gameFrame(1 / 30.f);
   gameBack(); gameBack(); for (int i = 0; i < 5; i++) gameFrame(1 / 30.f);
   short buf[1024]; gameAudioMix(buf, 1024);
+  printf("folded into a vehicle %d times, back into a plane %d times, %d frames on wheels\n", drives, flights, drove);
   printf("frames=%d cameraInsideWall=%d deaths=%d destroyedSeen=%d chunks=%d glerr=%d\n", total, inWall, deaths, kills, (int)chunks.size(), (int)glGetError());
   return 0;
 }

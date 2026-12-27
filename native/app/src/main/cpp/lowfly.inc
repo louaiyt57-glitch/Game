@@ -14,7 +14,7 @@ static float lowFlyStrength(V3 p, float sp, float& dep) {   // 0 .. 1: how hard 
 }
 static void updateLowFly(float dt) {
   size_t w = 0; for (size_t i = 0; i < wakeT.size(); i++) { wakeT[i].age += dt; if (wakeT[i].age < WAKE_TL) wakeT[w++] = wakeT[i]; } wakeT.resize(w);
-  float dep = 0; const float sp = vel.len(), want = S.state == 1 && shipVisible ? lowFlyStrength(shipPos, sp, dep) : 0.f; wakeK += (want - wakeK) * std::min(1.f, dt * 6.f); if (want <= 0 && dep < .4f) wakeK = 0;
+  float dep = 0; const float sp = vel.len(), want = S.state == 1 && shipVisible && !driving() ? lowFlyStrength(shipPos, sp, dep) : 0.f; wakeK += (want - wakeK) * std::min(1.f, dt * 6.f); if (want <= 0 && dep < .4f) wakeK = 0;
   if (S.state != 1) return; V3 dir(vel.x, 0, vel.z); const float hs = dir.len(); if (hs < 4.f) return; dir = dir * (1.f / hs); const V3 side(-dir.z, 0, dir.x);
   wakeD += hs * dt; const V3 g(shipPos.x, gTP.wl, shipPos.z);
   if ((wakeK > .015f || !wakeT.empty()) && (wakeT.empty() || wakeT.back().p.dist(g) > 2.f + hs * .03f)) { if (!wakeT.empty() && wakeT.back().p.dist(g) > 40.f) wakeT.clear(); if (wakeT.size() < 110) wakeT.push_back({g, side, wakeK, 0, wakeD, std::max(dep, 0.f)}); }

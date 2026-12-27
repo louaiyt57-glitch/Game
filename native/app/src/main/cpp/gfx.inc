@@ -451,7 +451,7 @@ struct Pool {
   }
   void lost() { vbo = 0; tex = 0; }
 };
-static Pool pFire, pSmoke, pRing, pGlow;
+static Pool pFire, pSmoke, pRing, pGlow, pDust;   // pDust: soft haze behind the wheels
 // smoke and fire together, sorted far to near, one premultiplied draw call. L: direction to the sun.
 static GLuint vVbo = 0;
 static void drawVolumePuffs(V3 right, V3 up, V3 L) {
@@ -655,7 +655,7 @@ static void initGfx() {
   for (int i = 0; i < U_N; i++) { wUSh[0][i] = glGetUniformLocation(progSh, wNames[i]); wUSh[1][i] = glGetUniformLocation(progShF, wNames[i]); }
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
   tSoft = texSoft(); tRing = texRing(); tWhite = texWhite(); tSkin = texSkin(); tFont = texFont(); tPuffs = texPuffs(); tGlow = texGlow(); tRingS = texRingSoft(); tDet = texDetail(); tWav = texWaves(); tHull = texHull();
-  pRing.tex = tRingS; pGlow.tex = tGlow;
+  pRing.tex = tRingS; pGlow.tex = tGlow; pDust.tex = tGlow;
   // sky dome (UV: v by elevation, 1x18 texture)
   std::vector<Vert> sv; const int SG = 64, SR = 32; const float R = 1800;
   for (int j = 0; j < SR; j++) for (int i = 0; i < SG; i++) {
@@ -668,12 +668,12 @@ static void initGfx() {
   std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
     pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
   groundMesh = makeMesh(gv);
-  pFire.init(560, true, true); pSmoke.init(340, false, true); pRing.init(24, true); pGlow.init(520, true);
+  pFire.init(560, true, true); pSmoke.init(340, false, true); pRing.init(24, true); pGlow.init(520, true); pDust.init(96, false);
 }
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); pDust.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }

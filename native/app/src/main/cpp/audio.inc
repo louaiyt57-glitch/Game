@@ -8,6 +8,8 @@ struct Voice { bool on = false; float t = 0, dur = 1, f0 = 1000, f1 = 100, gain 
 static const int NVOICE = 16; static Voice voices[NVOICE];
 static std::mutex audMx;
 static volatile float aEngOn = 0, aEngFreq = 60, aWind = 0, aMusic = 0, aMusicBpm = 100, aBurn = 0; static volatile bool aMuted = false;   // aBurn: afterburner roar 0..1
+static volatile float aVeh = 0, aVehF = 60, aVehLoad = 0, aSkid = 0; static volatile bool aVehEl = false;   // the vehicle: engine level, firing rate in Hz, load 0..1, tyre noise 0..1, electric
+static float aVehG = 0, aVehFs = 60, aVPh = 0, aVPh2 = 0, aVLp = 0, aVLp2 = 0, aVHp = 0, aSkG = 0, aSkL = 0, aSkB = 0, aVLd = 0; static int aVN = 0;
 static float aPh2 = 0, aPh3 = 0, aMusLv = 0, aMusT = 0, aBassPh = 0, aArpPh = 0, aBassF = 55, aArpF = 220, aBassE = 0, aArpE = 0; static int aMusStep = -1;
 static float aBurnG = 0, aLpB = 0, aLpB2 = 0, aKickE = 0, aKickPh = 0, aHatE = 0, aHatLp = 0; static float aDly[9000]; static int aDlyI = 0;
 static float aEngG = 0, aWindG = 0, aPh = 0, aLpE = 0, aLpW = 0, aLpW2 = 0; static uint32_t aSeed = 777; static float aMaster = .7f;
@@ -58,6 +60,13 @@ static void audioMix(short* out, int n) {
     aPh2 += ef * 1.012f / AR; if (aPh2 > 1) aPh2 -= 1; aPh3 += ef * 3.1f / AR; if (aPh3 > 1) aPh3 -= 1; aSubPh += ef * .5f / AR; if (aSubPh > 1) aSubPh -= 1;   // detuned second saw, turbine whine, sub octave
     float s = (aLpE2 * 1.15f + (aPh2 * 2 - 1) * .22f + std::sin(aSubPh * 6.2832f) * .3f) * aEngG + std::sin(aPh3 * 6.2832f) * aEngG * .08f + band * 2.2f * aWindG;
     aBurnG += (aBurn - aBurnG) * .0004f; if (aBurnG > .001f) { aLpB += (nz - aLpB) * kB1; aLpB2 += (aLpB - aLpB2) * kB2; s += (aLpB - aLpB2 * .6f) * 1.6f * aBurnG; }   // afterburner: deep rumbling roar
+    aVehG += (aVeh - aVehG) * .0006f; aSkG += (aSkid - aSkG) * .0012f;
+    if (aVehG > .001f) {   // piston engine: a short burst for every firing stroke, uneven from one cylinder to the next, through a pipe. The electric bike hums and whines instead.
+      aVehFs += (aVehF - aVehFs) * .0010f; aVLd += (aVehLoad - aVLd) * .0008f; float e;
+      if (aVehEl) { aVPh += aVehFs / AR; if (aVPh >= 1) aVPh -= 1; aVPh2 += aVehFs * 7.03f / AR; if (aVPh2 >= 1) aVPh2 -= 1; const float a = aVPh * 6.2832f, w = aVPh2 * 6.2832f; e = std::sin(a) * .34f + std::sin(2 * a + .5f * std::sin(a)) * .20f + (std::sin(w) + .4f * std::sin(w * 1.5f + 1)) * (.05f + .09f * aVLd); }
+      else { aVPh += aVehFs / AR; if (aVPh >= 1) { aVPh -= 1; aVN = (aVN + 1) & 3; } static const float cyl[4] = {1.f, .72f, .90f, .66f}; const float p = aVPh, pulse = std::exp(-p * 7.f) * (1.f - std::exp(-p * 60.f)) * cyl[aVN]; const float x = pulse * (1.5f + .7f * aVLd) + nz * pulse * (.35f + .5f * aVLd) - .19f; const float k1 = .075f + .10f * aVLd; aVLp += (x - aVLp) * k1; aVLp2 += (aVLp - aVLp2) * (k1 * 1.6f); aVHp += (aVLp2 - aVHp) * .004f; aVPh2 += aVehFs * .5f / AR; if (aVPh2 >= 1) aVPh2 -= 1; e = std::tanh((aVLp2 - aVHp) * 3.4f) * .85f + std::sin(aVPh2 * 6.2832f) * .16f; }
+      s += e * aVehG * .22f; }
+    if (aSkG > .002f) { aSkL += (nz - aSkL) * .23f; aSkB += (aSkL - aSkB) * .055f; s += (aSkL - aSkB) * aSkG * .55f; }   // tyres tearing at loose ground
     for (auto& v : voices) if (v.on) {
       float env = v.t < v.atk ? v.t / v.atk : v.t < v.hold ? 1.f : std::exp(-(v.t - v.hold) * v.dk); env *= v.gain;
       if (v.tone) { v.ph += v.fc / AR; if (v.ph > 1) v.ph -= 1; float a = v.ph * 6.2832f; s += (std::sin(a) + .12f * std::sin(2 * a)) * env * .6f; }
