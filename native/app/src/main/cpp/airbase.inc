@@ -35,12 +35,20 @@ static void roadsInto(std::vector<uint8_t>& gRoadD, const AirBase& gBase, float 
     for (size_t i = 0; i + 1 < P.size(); i++) roadSeg(gRoadD, RD_X0, RD_Z0, P[i], P[i + 1]); }
 }
 static void buildRoads(const std::vector<V3>& ends) { roadDirty = true; roadsInto(gRoadD, gBase, RD_X0, RD_Z0, gTP.wl, ends, [](float x, float z) { return terrainH(x, z); }); }
-static void owGroundUniforms();   // openenv.inc
-static void roadUniforms() {   // called with the ground shader bound
-  if (roadEpoch != glEpoch) { tRoad = 0; roadEpoch = glEpoch; roadDirty = true; }
-  if (roadDirty && gRoadPx) { roadDirty = false; freeTex(tRoad); tRoad = makeTex(RD_N, RD_N, gRoadPx->data(), false, false, true); }
-  if (roadDirty) { roadDirty = false; std::vector<uint8_t> px((size_t)RD_N * RD_N * 4, 255); if (!gRoadD.empty()) for (int i = 0; i < RD_N * RD_N; i++) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = gRoadD[i]; freeTex(tRoad); tRoad = makeTex(RD_N, RD_N, px.data(), false, false, true); }
-  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tRoad); GLuint p = progW[WV_GROUND]; glUniform1i(uLoc(p, "u_road"), 0); glUniform4f(uLoc(p, "u_rwp"), gBase.x, gBase.z, gBase.dx, gBase.dz); glUniform4f(uLoc(p, "u_rws"), gBase.on ? AB_HL : -1e6f, AB_HW, AB_APR, gBase.side); glUniform2f(uLoc(p, "u_rdo"), gRdX, gRdZ); if (owOn) owGroundUniforms();
+static const int GB_N = 64; static uint8_t gBuiltCell[GB_N * GB_N]; static bool gBuiltAny = false;   // 22 m squares with a road in them
+static int gBuilt(float x, float z, float hx) {   // 2: runway or apron in this square, 1: a road, 0: neither (terrain.inc)
+  if (gBase.on) { float u, v; gBase.local(x, z, u, v); const float e = hx * (std::fabs(gBase.dx) + std::fabs(gBase.dz)); if (std::fabs(u) < AB_HL + 30 + e && v > -40 - e && v < AB_APR + 20 + e) return 2; }
+  if (!gBuiltAny) return 0; const float C = RD_S / GB_N; const int i0 = std::max(0, (int)std::floor((x - hx - gRdX) / C)), i1 = std::min(GB_N - 1, (int)std::floor((x + hx - gRdX) / C)), j0 = std::max(0, (int)std::floor((z - hx - gRdZ) / C)), j1 = std::min(GB_N - 1, (int)std::floor((z + hx - gRdZ) / C));
+  for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (gBuiltCell[j * GB_N + i]) return 1; return 0;
+}
+static void roadPrepare() {   // before the land is drawn: the distance map goes to the GPU when it changed
+  if (roadEpoch != glEpoch) { tRoad = 0; roadEpoch = glEpoch; roadDirty = true; } if (!roadDirty) return; roadDirty = false; std::vector<uint8_t> px((size_t)RD_N * RD_N * 4, 255); std::memset(gBuiltCell, 0, sizeof gBuiltCell);
+  const std::vector<uint8_t>* src = gRoadPx; gBuiltAny = src || !gRoadD.empty(); if (src) px = *src;   // the open world brings its roads ready made
+  if (gBuiltAny) for (int i = 0; i < RD_N * RD_N; i++) { if (!src) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = gRoadD[i]; if (px[i * 4] < 180) for (int e = 0; e < 4; e++) { const int x = std::max(0, std::min(RD_N - 1, i % RD_N + (e & 1 ? 1 : -1))), z = std::max(0, std::min(RD_N - 1, i / RD_N + (e & 2 ? 1 : -1))); gBuiltCell[z * GB_N / RD_N * GB_N + x * GB_N / RD_N] = 1; } }
+  freeTex(tRoad); tRoad = makeTex(RD_N, RD_N, px.data(), false, false, true);
+}
+static void roadUniforms(int v) {   // v: the ground shader that is bound
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tRoad); GLuint p = progW[v]; glUniform1i(uLoc(p, "u_road"), 0); glUniform4f(uLoc(p, "u_rwp"), gBase.x, gBase.z, gBase.dx, gBase.dz); glUniform4f(uLoc(p, "u_rws"), gBase.on ? AB_HL : -1e6f, AB_HW, AB_APR, gBase.side); glUniform2f(uLoc(p, "u_rdo"), gRdX, gRdZ);
 }
 // ---------- buildings and machines, in world units, base at y = 0
 struct Bld { std::vector<Vert> v; float x, y, z, cs, sn; Bld(float X, float Y, float Z, float yaw) : x(X), y(Y), z(Z), cs(std::cos(yaw)), sn(std::sin(yaw)) {}

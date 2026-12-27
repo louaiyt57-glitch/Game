@@ -42,7 +42,7 @@ static void updateClouds(float dt) {   // flying through one: a soft white-out a
   if (in > .3f && cloudIn <= .3f && S.state == 1) sWhoosh();
   cloudIn += (in - cloudIn) * std::min(1.f, dt * 5.f);
 }
-static int cloudQuality() { return Q() <= 0 ? 0 : Q() < 1 ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
+static int cloudQuality() { return Q() <= 0 ? 0 : Q() < 1 || SAVE.set.lite ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
 // perf: the clouds are marched every second frame (the wide shadow map takes the other one). In between the last picture is turned to the new view (clH: from a point on
 // the screen to one in that picture); it was marched CL_PAD wider than the screen, and a turn that would look past its edge, or flying among the clouds, marches a new one at once.
 static const float CL_PAD = 1.08f; static V3 clF, clR, clU, clAt; static float clH[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; static int clLast = -1; static float clT = -1;

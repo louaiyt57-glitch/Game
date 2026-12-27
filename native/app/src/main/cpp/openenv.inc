@@ -1,11 +1,15 @@
 // ---- openenv.inc: the open world while you are in it: what grows and stands around you, sky, time of day and weather, and the moving origin. The ground itself: openworld.inc.
 // ---------- shaders and textures of its own, made the first time the mode is entered. The ordinary ground and water programs step aside while it runs.
-static GLuint owPrg[2] = {0, 0}, owPrgSky = 0, owPrgC[2] = {0, 0}, tOwBio = 0, tOwCir = 0; static GLint owUL[2][U_N]; static int owPEpoch = -1; static bool owPOn = false;
-static void owProgs() {   // before each frame: the right pair of ground / water programs is in place
-  if (owPEpoch != glEpoch) { owPEpoch = glEpoch; owPOn = false; owPrg[0] = owPrg[1] = owPrgSky = owPrgC[0] = owPrgC[1] = tOwBio = tOwCir = 0; }
-  if (owOn && !owPrg[0]) { static const char* const D[2] = {"#define GROUND\n#define RINGS\n#define OPEN\n", "#define WATER\n#define RINGS\n#define OPEN\n"}; for (int v = 0; v < 2; v++) { owPrg[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) owUL[v][i] = glGetUniformLocation(owPrg[v], wNames[i]); }
-    owPrgSky = makeProg(SVS, OSFS, {"a_pos", "a_uv"}); owPrgC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n#define OPEN\n"); owPrgC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n#define OPEN\n"); }
-  if (owOn != owPOn && owPrg[0]) { owPOn = owOn; const int W[2] = {WV_GROUND, WV_WATER}; for (int v = 0; v < 2; v++) { std::swap(progW[W[v]], owPrg[v]); for (int i = 0; i < U_N; i++) std::swap(wUV[W[v]][i], owUL[v][i]); } }
+struct OwVar { int v; const char* d; };   // the versions of the land and water shaders (gfx.inc) that need a twin here
+static const OwVar OWV[] = {{WV_GROUND, "#define NEAR\n#define WET\n#define LIT\n#define ROAD\n#define BASE\n#define OPEN\n"}, {WV_G0, "#define OPEN\n"}, {WV_G1, "#define WET\n#define OPEN\n"}, {WV_G2, "#define NEAR\n#define OPEN\n"}, {WV_G3, "#define NEAR\n#define WET\n#define OPEN\n"}, {WV_G4, "#define NEAR\n#define WET\n#define LIT\n#define OPEN\n"},
+  {WV_G5, "#define NEAR\n#define WET\n#define ROAD\n#define OPEN\n"}, {WV_G6, "#define NEAR\n#define WET\n#define ROAD\n#define BASE\n#define OPEN\n"}, {WV_WATER, "#define WATER\n#define RINGS\n#define LIT\n#define ODD\n#define OPEN\n"}, {WV_WAT0, "#define WATER\n#define RINGS\n#define OPEN\n"}, {WV_WAT1, "#define WATER\n#define RINGS\n#define LIT\n#define OPEN\n"}};
+static const int OWV_N = sizeof OWV / sizeof OWV[0];
+static GLuint owPrg[OWV_N], owPrgSky = 0, owPrgC[2] = {0, 0}, tOwBio = 0, tOwCir = 0; static GLint owUL[OWV_N][U_N]; static int owPEpoch = -1; static bool owPOn = false;
+static void owProgs() {   // before each frame: the right set of land and water programs is in place
+  if (owPEpoch != glEpoch) { owPEpoch = glEpoch; owPOn = false; for (GLuint& q : owPrg) q = 0; owPrgSky = owPrgC[0] = owPrgC[1] = tOwBio = tOwCir = 0; }
+  if (owOn && !owPrg[0]) { for (int k = 0; k < OWV_N; k++) { const bool wt = OWV[k].v == WV_WATER || OWV[k].v == WV_WAT0 || OWV[k].v == WV_WAT1; owPrg[k] = makeProg(wt ? WVS : GVS, wt ? WFS : GFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, OWV[k].d); for (int i = 0; i < U_N; i++) owUL[k][i] = glGetUniformLocation(owPrg[k], wNames[i]); }
+    owPrgSky = makeProg(SVS, OSFS, {"a_pos", "a_uv"}); owPrgC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n#define OPEN\n"); owPrgC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n#define OPEN\n"); warmAgain = true; }
+  if (owOn != owPOn && owPrg[0]) { owPOn = owOn; curW = -1; for (int k = 0; k < OWV_N; k++) { std::swap(progW[OWV[k].v], owPrg[k]); for (int i = 0; i < U_N; i++) std::swap(wUV[OWV[k].v][i], owUL[k][i]); } }
 }
 static GLuint owCloudProg(int q) { return owPrgC[q]; } static GLuint owSkyProg() { return owPrgSky; }
 
@@ -18,11 +22,19 @@ static void bioMake(BioJob& J) {
     auto put = [&](uint8_t* o, V3 c, float a) { o[0] = (uint8_t)(255 * clampf(c.x, 0, 1)); o[1] = (uint8_t)(255 * clampf(c.y, 0, 1)); o[2] = (uint8_t)(255 * clampf(c.z, 0, 1)); o[3] = (uint8_t)(255 * clampf(a, 0, 1)); };
     put(&J.px[((size_t)j * BIO_N + i) * 4], rk, 1); put(&J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4], wt, .5f + .5f * (ice - lava)); }
 }
-static void bioUpload(BioJob& J) { freeTex(tOwBio); tOwBio = makeTex(BIO_N, BIO_N * 2, J.px.data(), false, false, true); bioX = J.x; bioZ = J.z; }
-static void owBioUniforms(GLuint p) { glActiveTexture(GL_TEXTURE0 + 7); glBindTexture(GL_TEXTURE_2D, tOwBio); glActiveTexture(GL_TEXTURE0); glUniform1i(uLoc(p, "u_bio"), 7); glUniform3f(uLoc(p, "u_bic"), (float)(bioX - gOX), (float)(bioZ - gOZ), 1.f / BIO_L); }
-static void owGroundUniforms() { const GLuint p = progW[WV_GROUND]; owBioUniforms(p); glUniform1f(uLoc(p, "u_bw"), oe.wet); }
-static void owWaterUniforms() { owBioUniforms(progW[WV_WATER]); }
-static void owUnbind() { glActiveTexture(GL_TEXTURE0 + 7); glBindTexture(GL_TEXTURE_2D, tHull); glActiveTexture(GL_TEXTURE0); }
+static int bioSum[(BIO_N + 1) * (BIO_N + 1)];   // how many spots of lava or ice lie up and left of each corner: answers "any in this square?" at once
+static void bioUpload(BioJob& J) {
+  freeTex(tOwBio); tOwBio = makeTex(BIO_N, BIO_N * 2, J.px.data(), false, false, true); bioX = J.x; bioZ = J.z;
+  for (int j = 0; j < BIO_N; j++) for (int i = 0; i < BIO_N; i++) { const int a = J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4 + 3]; bioSum[(j + 1) * (BIO_N + 1) + i + 1] = (a < 104 || a > 151) + bioSum[j * (BIO_N + 1) + i + 1] + bioSum[(j + 1) * (BIO_N + 1) + i] - bioSum[j * (BIO_N + 1) + i]; }
+}
+static bool owOddWater(V3 c, V3 h) {
+  auto T = [](double w, double o, int e) { return std::max(0, std::min(BIO_N - 1, (int)std::floor((w - o) / BIO_S) + e)); }; const int i0 = T(gOX + c.x - h.x, bioX, -1), i1 = T(gOX + c.x + h.x, bioX, 1) + 1, j0 = T(gOZ + c.z - h.z, bioZ, -1), j1 = T(gOZ + c.z + h.z, bioZ, 1) + 1, W = BIO_N + 1;
+  return bioSum[j1 * W + i1] - bioSum[j0 * W + i1] - bioSum[j1 * W + i0] + bioSum[j0 * W + i0] > 0;
+}
+static void owBioUniforms(GLuint p, int unit) { glActiveTexture(GL_TEXTURE0 + unit); glBindTexture(GL_TEXTURE_2D, tOwBio); glActiveTexture(GL_TEXTURE0); glUniform1i(uLoc(p, "u_bio"), unit); glUniform3f(uLoc(p, "u_bic"), (float)(bioX - gOX), (float)(bioZ - gOZ), 1.f / BIO_L); }
+static void owGroundUniforms(int v) { const GLuint p = progW[v]; owBioUniforms(p, 1); glUniform1f(uLoc(p, "u_bw"), oe.wet); }   // the land does not read the shadow map itself, so its place is free
+static void owWaterUniforms(int v) { owBioUniforms(progW[v], 7); }                                                          // nor the water the hull texture
+static void owUnbind() { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gShadowOn ? shMap.t : tWhite); glActiveTexture(GL_TEXTURE0 + 7); glBindTexture(GL_TEXTURE_2D, tHull); glActiveTexture(GL_TEXTURE0); }
 
 // ---------- what grows and lies on it: squares of 240 m, made on the second background thread, nearest first
 static const double OWC = 240.0; static const float OWR = 1080.f;
@@ -60,8 +72,8 @@ static void owAdopt(OwJob& J, bool fade) {
   Chunk* c = newChunk("", (int)J.ci, (int)J.cj); for (OwCellData& D : J.cells) { D.c.far = uploadMesh(D.far.v, D.far.i); D.c.born = fade ? S.t : -1e9f; c->trees.push_back(std::move(D.c)); } J.cells.clear();
   for (auto& r : J.rocks) { StaticMesh m; m.key = r.first; m.m = uploadMesh(r.second.v, r.second.i, r.second.s); m.m.c = m.m.c * WK; m.m.r *= WK; c->meshes.push_back(m); } c->stones = J.stones;
 }
-static void owDrawTrees(size_t n, const std::function<std::pair<TreeCell*, bool>(size_t)>& get) {   // every group has its own bark and snow; a group that has just been made rises out of the ground, a kilometre away
-  Mat m; m.vc = true; m.tex = tFlora; setMat(m); for (size_t i = 0; i < n; i++) { const auto g = get(i); const TreeCell& q = *g.first; glUniform3f(wU[U_TINT], q.trunk.x, q.trunk.y, q.trunk.z); glUniform3f(wU[U_EMIS], q.snow, 0, 0); const float k = clampf((S.t - q.born) / 1.6f, 0.f, 1.f), y = -26.f * (1 - k) * (1 - k); drawMesh(g.second ? q.near : q.far, g.second ? mTrans(q.nx, y, q.nz) : mTrans(q.fx, y, q.fz)); }
+static void owDrawTree(const TreeCell& q, bool near) {   // every group has its own bark and snow; a group that has just been made rises out of the ground, a kilometre away
+  glUniform3f(wU[U_TINT], q.trunk.x, q.trunk.y, q.trunk.z); glUniform3f(wU[U_EMIS], q.snow, 0, 0); const float k = clampf((S.t - q.born) / 1.6f, 0.f, 1.f), y = -26.f * (1 - k) * (1 - k); drawMesh(near ? q.near : q.far, near ? mTrans(q.nx, y, q.nz) : mTrans(q.fx, y, q.fz));
 }
 
 // ---------- the airfield you are close to: found and its roads laid on the background thread, built when you are 3 km away
@@ -90,7 +102,7 @@ static void owChunks(bool force) {
   if (owJobOn && owJob.done.load(std::memory_order_acquire)) { owJobOn = false; if (!owHave(owJob.ci, owJob.cj)) owAdopt(owJob, true); }
   else if (bioOn && bioJob.done.load(std::memory_order_acquire)) { bioOn = false; bioUpload(bioJob); }
   else if (siteJobOn && siteJob.done.load(std::memory_order_acquire)) { siteJobOn = false; if (siteJob.s && siteJob.s != owBaseOn && std::hypot(siteJob.s->x - X, siteJob.s->z - Z) < 3200) owBaseBuild(siteJob.s); }
-  if (owBaseChunk && std::hypot(owBaseOn->x - X, owBaseOn->z - Z) > 3900) { owBaseDrop(); owBaseOn = nullptr; gBase = AirBase(); gPads.clear(); gRoadPx = nullptr; }
+  if (owBaseChunk && std::hypot(owBaseOn->x - X, owBaseOn->z - Z) > 3900) { owBaseDrop(); owBaseOn = nullptr; gBase = AirBase(); gPads.clear(); gRoadPx = nullptr; roadDirty = true; }
   if (owWantShift) return; const V3 v = driving() ? dr.hv : vel; const double AX = X + clampf(v.x * 1.5f, -200, 200), AZ = Z + clampf(v.z * 1.5f, -200, 200);
   if (!bioOn && std::max(std::fabs(X - bioX - BIO_L / 2), std::fabs(Z - bioZ - BIO_L / 2)) > 900) { bioOn = true; bioJob.x = std::floor(X / 768 + .5) * 768 - BIO_L / 2; bioJob.z = std::floor(Z / 768 + .5) * 768 - BIO_L / 2; bioJob.run = [] { bioMake(bioJob); }; bgStart(bioJob, 1); }
   if (!siteJobOn && std::hypot(X - siteAskX, Z - siteAskZ) > 350) { siteJobOn = true; siteAskX = siteJob.x = X; siteAskZ = siteJob.z = Z; siteJob.run = [] { owSiteJobRun(siteJob); }; bgStart(siteJob, 1); }
@@ -106,12 +118,13 @@ static void owRebase() {
   if (!bgIdle() || tJobOn || nearJobOn || owJobOn || bioOn || siteJobOn) { if (std::max(std::fabs(shipPos.x), std::fabs(shipPos.z)) < 29000.f) return; bgWait(); tJobOn = nearJobOn = owJobOn = bioOn = siteJobOn = false; }
   const float dx = std::fabs(shipPos.x) > lim ? (shipPos.x > 0 ? 1.f : -1.f) * (float)OW_SHIFT : 0.f, dz = std::fabs(shipPos.z) > lim ? (shipPos.z > 0 ? 1.f : -1.f) * (float)OW_SHIFT : 0.f; const V3 d(dx, 0, dz); gOX += dx; gOZ += dz; owWantShift = false; worldGen++;
   auto mv = [&](V3& p) { p.x -= dx; p.z -= dz; }; auto bx = [&](AABB& b) { b.x0 -= dx; b.x1 -= dx; b.z0 -= dz; b.z1 -= dz; };
-  for (V3* p : {&shipPos, &camPos, &camLook, &chP, &chL, &vCamP, &vCamL, &ms.p, &expLightPos, &env.pl0, &env.pl1, &lockPos, &prevLock, &hitMarkP, &dr.p, &dr.safeP, &dr.known, &ramp.p, &wave.p, &wxCam, &wxDrift, &clAt}) mv(*p);
+  for (V3* p : {&shipPos, &camPos, &camLook, &chP, &chL, &vCamP, &vCamL, &ms.p, &expLightPos, &env.pl0, &env.pl1, &lockPos, &prevLock, &hitMarkP, &dr.p, &dr.safeP, &dr.known, &ramp.p, &wave.p, &wxCam, &wxDrift, &clAt, &shAt}) mv(*p);
   for (TLevel& T : tlv) { T.cx -= dx; T.cz -= dz; T.ox -= dx; T.oz -= dz; } for (auto& L : tBlk) for (TBlk& b : L) mv(b.c);
   for (Chunk* c : chunks) { c->ox -= dx; c->oz -= dz; for (StaticMesh& m : c->meshes) mv(m.m.c); for (V3& s : c->stones) mv(s); for (AABB& b : c->ob) bx(b); for (TreeCell& q : c->trees) { mv(q.c); q.fx -= dx; q.fz -= dz; q.nx -= dx; q.nz -= dz; for (TInst& t : q.t) mv(t.pos); }
     for (Target* t : c->tg) { t->px -= dx; t->pz -= dz; mv(t->center); bx(t->b); bx(t->b0); } }
   for (Pool* p : {&pFire, &pSmoke, &pRing, &pGlow, &pDust}) for (Particle& q : p->p) mv(q.pos); for (Trail& t : trails) for (TrPt& q : t.t) mv(q.p); for (Frag& f : frags) mv(f.p); for (Scorch& s : scorch) { mv(s.c); for (int i = 0; i < s.n; i++) { s.v[i].x -= dx; s.v[i].z -= dz; } } for (Shell& s : shells) mv(s.p);
   for (auto& T : tipTrail) for (TrailPt& q : T) mv(q.p); for (WakePt& q : wakeT) mv(q.p); for (auto& T : vTracks) for (TrackPt& q : T) mv(q.p); for (Debris& q : debris) mv(q.pos); for (Delayed& q : delayed) mv(q.pos); for (Clone& q : clones) mv(q.p); for (WreckBit& q : wreck) mv(q.pos); for (Shot& q : shots) mv(q.p); for (Flare& q : flares) mv(q.p); for (Bolt& q : bolts) { mv(q.a); mv(q.b); }
+  for (LmRt& q : lmap) { q.x -= dx; q.z -= dz; } for (M4* q : {&gShVP, &gSsVP, &gDsVP}) *q = mul(*q, mTrans(dx, 0, dz));   // the stored shadows move along, nothing is drawn again
   owBasePlace(); radarShift(dx, dz);
 }
 
@@ -169,10 +182,11 @@ static void owSky() {   // colours of this moment
   const float fl = oe.flash * oe.flash * (.6f + .4f * std::sin(S.t * 71.f)); if (fl > 0) { const V3 c(.75f, .82f, 1.f); L.hemiS += c * (fl * .55f); L.fog += c * (fl * .22f); for (V3& q : L.sky) q += c * (fl * .20f); }
   for (int i = 0; i < 5; i++) oe.sky[i] = L.sky[i]; oe.haze = L.haze; oe.cirrus = clampf(L.cloud + cv * .3f, 0.f, 1.f); oe.star = tsm(.45f, .95f, night) * (1 - ov); oe.disc = L.sunC; oe.discK = 1 - .9f * ov;
   env.fogC = L.fog; env.fogD = L.fd; env.hemiS = L.hemiS; env.hemiG = L.hemiG; env.sunC = L.sunC; post.shT = L.shT; post.hiT = L.hiT; post.con = L.con; post.vib = L.vib; post.bloom = L.bloom; post.expo = L.expo; post.vig = L.vig; post.thr = L.thr; post.sunCol = L.disc * .95f; owCl = L.cl * lerpf(1.f, .8f, ov); owCd = L.cd;
-  // reflections: a small vertical slice of the same sky
-  static int ep = -1; static GLuint mine = 0; if (ep != glEpoch || mine != tEnv || !tEnv) { ep = glEpoch; freeTex(tEnv); std::vector<uint8_t> z(4 * 32 * 4, 128); tEnv = mine = makeTex(4, 32, z.data(), true, false, true); }
-  static int n = 0; if ((n++ & 3) == 0) { uint8_t px[32 * 4 * 4]; const V3 g = env.hemiG * .55f + env.fogC * .2f; static const float P[5] = {0, .42f, .5f, .54f, 1}; for (int y = 0; y < 32; y++) { V3 c; for (int q = -1; q <= 1; q++) { const float v = clampf((y + .5f + q) / 32.f, 0, 1); int k = 0; while (k < 3 && v > P[k + 1]) k++; V3 a = tmixv(L.sky[k], L.sky[k + 1], clampf((v - P[k]) / (P[k + 1] - P[k]), 0, 1)); const float ey = std::cos(v * PI_); a = tmixv(a, L.fog, std::min(1.f, std::exp(-std::fabs(ey) * 6.5f) * L.haze)); c += tmixv(a, g, fxSmooth(.5f, .56f, v)) * (1 / 3.f); } for (int x = 0; x < 4; x++) { uint8_t* o = &px[(y * 4 + x) * 4]; o[0] = (uint8_t)(255 * clampf(c.x * .664f, 0, 1)); o[1] = (uint8_t)(255 * clampf(c.y * .664f, 0, 1)); o[2] = (uint8_t)(255 * clampf(c.z * .664f, 0, 1)); o[3] = 255; } }
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tEnv); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 4, 32, GL_RGBA, GL_UNSIGNED_BYTE, px); }
+  // reflections: the same sky without its clouds, folded onto a square the way envc() in shaders.inc looks it up. 32 x 32, every fourth frame
+  const int EN = 32; static uint8_t row[EN * EN]; static bool rows = false; if (!rows) { rows = true; for (int y = 0; y < EN; y++) for (int x = 0; x < EN; x++) { float u = (x + .5f) / EN * 2 - 1, v = (y + .5f) / EN * 2 - 1, ry = 1 - std::fabs(u) - std::fabs(v); if (ry < 0) { const float a = u, b = v; u = 1 - std::fabs(b); v = 1 - std::fabs(a); } row[y * EN + x] = (uint8_t)clampf(std::acos(clampf(V3(u, ry, v).norm().y, -1.f, 1.f)) * .3183099f * 64.f, 0.f, 63.f); } }
+  static int ep = -1; static GLuint mine = 0; if (ep != glEpoch || mine != tEnv || !tEnv) { ep = glEpoch; freeTex(tEnv); std::vector<uint8_t> z(EN * EN * 4, 128); tEnv = mine = makeTex(EN, EN, z.data(), false, false, true); }
+  static int n = 0; if ((n++ & 3) == 0) { uint8_t lut[64][4]; static uint8_t px[EN * EN * 4]; const V3 g = env.hemiG * .55f + env.fogC * .2f; static const float P[5] = {0, .42f, .5f, .54f, 1}; for (int y = 0; y < 64; y++) { V3 c; for (int q = -1; q <= 1; q++) { const float v = clampf((y + .5f + q * 2) / 64.f, 0, 1); int k = 0; while (k < 3 && v > P[k + 1]) k++; V3 a = tmixv(L.sky[k], L.sky[k + 1], clampf((v - P[k]) / (P[k + 1] - P[k]), 0, 1)); const float ey = std::cos(v * PI_); a = tmixv(a, L.fog, std::min(1.f, std::exp(-std::fabs(ey) * 6.5f) * L.haze)); c += tmixv(a, g, fxSmooth(.5f, .56f, v)) * (1 / 3.f); } lut[y][0] = (uint8_t)(255 * clampf(c.x * .664f, 0, 1)); lut[y][1] = (uint8_t)(255 * clampf(c.y * .664f, 0, 1)); lut[y][2] = (uint8_t)(255 * clampf(c.z * .664f, 0, 1)); lut[y][3] = 255; }
+    for (int i = 0; i < EN * EN; i++) std::memcpy(&px[i * 4], lut[row[i]], 4); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tEnv); glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, EN, EN, GL_RGBA, GL_UNSIGNED_BYTE, px); }
 }
 static void owSkyUniforms(GLuint p) {
   static const char* const K[5] = {"u_k0", "u_k1", "u_k2", "u_k3", "u_k4"}; for (int i = 0; i < 5; i++) glUniform3f(uLoc(p, K[i]), oe.sky[i].x, oe.sky[i].y, oe.sky[i].z); const V3 f = env.fogC, d = sq3(oe.disc) * 1.85f; glUniform3f(uLoc(p, "u_hzc"), f.x, f.y, f.z); glUniform4f(uLoc(p, "u_ci"), oe.cirrus, oe.haze, oe.discK, 0); glUniform3f(uLoc(p, "u_cl"), owCl.x, owCl.y, owCl.z); glUniform3f(uLoc(p, "u_cd"), owCd.x, owCd.y, owCd.z);

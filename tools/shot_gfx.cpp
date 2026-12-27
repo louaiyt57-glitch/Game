@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
   std::string sv = "/tmp/br_gfx_" + std::to_string((long)getpid()) + ".dat"; gameSetSavePath(sv.c_str()); gameGlInit(VW, VH);
   if (getenv("MS")) {   // exercise the multisample path on a renderer without the extension: 1 = accepted (plain storage underneath), 2 = the driver refuses
     static bool refuse = atoi(getenv("MS")) == 2; pRbMs = [](GLenum a, GLsizei, GLenum f, GLsizei w, GLsizei h) { if (!refuse) glRenderbufferStorage(a, f, w, h); }; pFbMs = [](GLenum a, GLenum b, GLenum c, GLuint t, GLint l, GLsizei) { if (!refuse) glFramebufferTexture2D(a, b, c, t, l); }; }
+  if (getenv("LITE")) SAVE.set.lite = 1;
   if (getenv("SHADOW")) SAVE.set.shadow = atoi(getenv("SHADOW"));
   int fails = 0;
   std::vector<View> views = {
