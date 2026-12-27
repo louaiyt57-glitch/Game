@@ -2,16 +2,18 @@
 // high enough, the same button makes it a plane again. Drawing and the folding itself: vehdraw.inc. Included from play.inc before updatePlay.
 //   dr.st: DV_PLANE flying, DV_IN folding into the vehicle, DV_ON driving, DV_OUT unfolding (the plane already flies, only the picture is still changing)
 enum { DV_PLANE, DV_IN, DV_ON, DV_OUT };
-static const float DV_TIN = 1.5f, DV_TOUT = 1.2f, DV_MAXH = 30.f, DV_FLYH = 7.f, DV_G = 20.f;   // seconds each way; how low the plane must be; how high the vehicle must be; gravity
+static const float DV_TIN = 1.8f, DV_TOUT = 1.5f, DV_MAXH = 30.f, DV_FLYH = 7.f, DV_G = 20.f;   // seconds each way; how low the plane must be; how high the vehicle must be; gravity
 struct VSpec { const char* name; const char* hint; float vmax, acc, mu, steer, mass, noise, rpm; bool awd; };   // vmax m/s, mass: against tanks and trees, noise: how far it is heard, rpm: engine pitch
 static const VSpec VSP[RK_N] = {{"RALLY CAR", "Fast and loose on gravel", 60, 16, 1.02f, .60f, 1.f, 1.f, 62, true}, {"ARMOURED TRUCK", "Slow, heavy, rams tanks", 41, 11, .98f, .52f, 4.f, 1.25f, 38, true},
   {"MOUNTAIN BIKE", "Light: jumps and flips", 57, 17, 1.12f, .66f, .4f, .95f, 88, false}, {"SHADOW BIKE", "Fastest and hardest to spot", 74, 20, 1.18f, .60f, .5f, .6f, 120, false}, {"GIANT 4X4", "Climbs anything", 50, 15, 1.06f, .55f, 3.f, 1.15f, 44, true}};
+struct VSus { float wp, zp, wr, zr, kp, kr, tr; };   // the springs: how fast (rad/s) and how damped the body pitches and rolls on them, how far it dives / leans per m/s2, wheel travel in model units
+static const VSus VSU[RK_N] = {{10.f, .30f, 9.5f, .28f, .0040f, .0048f, .16f}, {7.6f, .30f, 7.f, .28f, .0034f, .0050f, .17f}, {10.f, .36f, 9.f, .80f, .0036f, 0, .12f}, {12.f, .50f, 10.f, .85f, .0026f, 0, .08f}, {6.8f, .22f, 6.2f, .21f, .0046f, .0062f, .22f}};
 struct Drive {
   int st = DV_PLANE, kind = 0; float t = 0; float s = 1.75f, cz = 1, wf = 2, wr = 2, tx = 1, len = 4, H = 2;   // sizes in world metres; cz: height of shipPos over the ground
   V3 p, hv, f = V3(0, 0, -1), r = V3(1, 0, 0), u = V3(0, 1, 0); float vy = 0, hd = 0, w = 0, steer = 0, ax = 0, slopeF = 0, slopeR = 0;   // p: ground point under the middle; hv: horizontal velocity; hd: heading; w: yaw rate (left positive)
-  bool air = false, wet = false; float airT = 0, topH = 0, pr = 0, rr = 0, yr = 0, aP = 0, aR = 0, aY = 0, pitO = 0, rolO = 0, prevP = 0;
+  bool air = false, wet = false; float airT = 0, topH = 0, pr = 0, rr = 0, yr = 0, aP = 0, aR = 0, aY = 0, pitO = 0, rolO = 0, pitV = 0, rolV = 0, latA = 0, prevP = 0;   // pitO, rolO: the body on its springs against the ground under the wheels, and how fast it is moving
   float spin[2] = {0, 0}, susp[4] = {0, 0, 0, 0}, rpm = 0, slip = 0, skid = 0, dust = 0; int gear = 1;
-  float sinkT = 0, safeCd = 0, safeHd = 0; V3 safeP; bool safeOn = false; float oldS = 0; float driftT = 0, driftP = 0, y0 = 0, vy0 = 0; V3 f0, u0;
+  float sinkT = 0, safeCd = 0, safeHd = 0; V3 safeP; bool safeOn = false; float oldS = 0, oldR = 0; float driftT = 0, driftP = 0, y0 = 0, vy0 = 0; V3 f0, u0;
   float expo = 0, seenT = 0; bool seen = false; V3 known, knownV; float gYaw = 0, gPit = 0, rampCd = 0, hurtCd = 0; bool missed = false, thrown = false, hinted = false, hintFly = false;
 };
 static Drive dr; static bool btnGas = false, btnBrk = false; static float vScaleK = 1.f;
@@ -52,7 +54,7 @@ static void driveIn() {
 }
 static void driveOut() {
   V3 h = dr.hv.len() > 4 ? dr.hv.norm() : hdF(dr.hd); const float sp = std::max(50.f, dr.hv.len()); fwdV = (h + V3(0, .30f, 0)).norm(); rgtV = fwdV.cross(V3(0, 1, 0)).norm(); upV = rgtV.cross(fwdV).norm(); vel = fwdV * sp; S.speed = sp; S.yaw = std::atan2(-fwdV.x, -fwdV.z); S.pitch = std::asin(fwdV.y); S.yawV = S.pitchV = S.roll = 0; gRollV = gPitchV = 0; S.sx = S.sy = 0;
-  S.throttle = std::max(S.throttle, .9f); S.energy = std::max(S.energy, .6f); S.grounded = false; dr.st = DV_OUT; dr.t = 0; btnGas = btnBrk = false; mountAnim[0] = mountAnim[1] = 0; knockV = V3(); sWhoosh(); sClank(1.2f); sServo(420, 980, .6f); toast(cur().name, "Airborne", 1.3f);
+  S.throttle = std::max(S.throttle, .9f); S.energy = std::max(S.energy, .6f); S.grounded = false; dr.st = DV_OUT; dr.t = 0; btnGas = btnBrk = false; mountAnim[0] = mountAnim[1] = 1; knockV = V3(); sWhoosh(); sClank(1.2f); sServo(420, 980, .6f); toast(cur().name, "Airborne", 1.3f);
 }
 // ---------- a ramp on call, so there is always a high place to jump from: it unfolds ahead where the ground allows it and throws the vehicle up at any speed.
 // Where nothing fits (a pit, a beach, a cliff edge) the charge goes off right under the wheels instead.
@@ -117,10 +119,13 @@ static void driveGround(float dt, float ix) {
   d.slopeF = clampf(sF, -3.f, 3.f); d.slopeR = clampf(sR, -2.f, 2.f); sF = d.slopeF; sR = d.slopeR; const float mu = Q.mu * surfGrip(fx, fz), dep = terrIce ? 0.f : std::max(0.f, gTP.wl - mid), cF = 1.f / std::sqrt(1 + sF * sF);
   const bool gas = btnGas && d.sinkT <= 0, brk = btnBrk && d.sinkT <= 0; const int n = std::max(1, (int)std::ceil(dt * 120.f)); const float h = dt / n; const bool wasAir = d.air; float gy = hc, hit = 0; bool touch = false; float axs = 0, sl = 0, lat = 0;
   if (!wasAir) { float vf = d.hv.dot(f); const float vr = d.hv.dot(r), k = std::sqrt((1 + d.oldS * d.oldS) / (1 + sF * sF)); if (vf * sF > 0 || k > 1) vf *= clampf(k, .5f, 1.25f); d.hv = f * vf + r * vr; }   // the speed is kept along the ground: driving into a slope turns forward speed into climb, not into extra energy
-  d.oldS = sF;
+  const VSus& U = VSU[d.kind]; const float limP = U.tr * d.s / d.wf * 1.15f, limR = std::min(.24f, U.tr * d.s / d.tx * .95f);
+  if (!wasAir) d.pitO -= clampf(std::atan(sF) - std::atan(d.oldS), -.12f, .12f) * .85f;   // the ground tilts at once, the heavy body follows on its springs
+  if (!wasAir && !bike) d.rolO += clampf(std::atan(sR) - std::atan(d.oldR), -.10f, .10f) * .85f; d.oldS = sF; d.oldR = sR; float latF = 0;
   for (int i = 0; i < n; i++) {
     float vf = d.hv.dot(f), vr = d.hv.dot(r); const float vg = sF * vf + sR * vr; gy = hc + vg * h * i; const float comp = gy - d.p.y, rel = d.vy - vg; float N = DV_G + 62.f * comp - 8.5f * rel; if (comp < -.34f || N < 0) N = 0; N = std::min(N, 5.f * DV_G); d.vy += (N - DV_G - (N <= 0 && d.airT < .4f && !d.thrown && d.vy - vg > 0 ? 20.f : 0.f)) * h; d.p.y += d.vy * h;
-    if (gy - d.p.y > .42f) { d.p.y = gy - .42f; if (d.vy < vg) { hit = std::max(hit, vg - d.vy); d.vy = vg; } }
+    if (gy - d.p.y > U.tr * d.s) { d.p.y = gy - U.tr * d.s;   // on the bump stops
+      if (d.vy < vg) { hit = std::max(hit, vg - d.vy); d.vy = vg; } }
     d.vy = std::min(d.vy, std::max(24.f, vg * .6f));
     if (N > 0 || comp > -.05f) {
       touch = true; const float Ng = std::min(N, 1.7f * DV_G), v2 = vf * vf + vr * vr, v = std::sqrt(v2);
@@ -129,34 +134,42 @@ static void driveGround(float dt, float ix) {
       a = clampf(a, -mu * Ng, mu * Ng * 1.05f); if (a > 0) a *= std::sqrt(std::max(.12f, 1 - .92f * lat * lat)); axs = a; const float grav = -DV_G * sF * cF * cF, gravR = -DV_G * sR / (1 + sR * sR); if (!gas && !brk && std::fabs(vf) < .8f && std::fabs(sF) < .45f) { vf *= std::exp(-h * 8); a = 0; } else vf += (a * cF + grav) * h; if (vf > 0 && sF > 1.5f) vf *= std::exp(-h * 5.f * (sF - 1.5f));   // a wall is a wall
       vf -= (.00055f * vf * std::fabs(vf) + dep * .9f * vf + 1.1f * std::max(0.f, vf - Q.vmax)) * h; vr -= dep * 1.5f * vr * h;
       if (v < 5.5f) { d.w += (-vf * std::tan(d.steer) / L - d.w) * (1 - std::exp(-h * 12)); vr *= std::exp(-h * 9); vr += std::fabs(sR) > .6f ? gravR * h : 0.f; }
-      else { const float A = d.wf, B = d.wr, cs = std::cos(d.steer), sn = std::sin(d.steer), fl = vr - d.w * A, share = clampf((bike ? B / L : .54f) - (bike ? .16f : d.kind == VK_RALLY ? .05f : .08f) * a / DV_G, .25f, .75f), Nf = Ng * share, Nr = Ng - Nf; const float af = std::atan2(fl * cs - vf * sn, std::fabs(vf) + 1.5f), ar = std::atan2(vr + d.w * B, std::fabs(vf) + 1.5f);
+      else { const float A = d.wf, B = d.wr, cs = std::cos(d.steer), sn = std::sin(d.steer), fl = vr - d.w * A, share = clampf((bike ? B / L : .54f) - (bike ? .16f : d.kind == VK_RALLY ? .05f : .08f) * d.pitO / (U.kp * DV_G), .25f, .75f), roll = bike ? 0.f : std::min(1.f, d.rolO * d.rolO / (U.kr * U.kr * DV_G * DV_G)), Nf = Ng * share * (1 - .04f * roll), Nr = Ng * (1 - share) * (1 - .04f * roll);   // what each axle carries comes from the springs: dive loads the front, squat the rear, leaning on one side costs grip
+        const float af = std::atan2(fl * cs - vf * sn, std::fabs(vf) + 1.5f), ar = std::atan2(vr + d.w * B, std::fabs(vf) + 1.5f);
         const float fr = a > 0 ? (Q.awd ? .80f : 1.f) : .55f, xr = clampf(a * fr / std::max(.5f, mu * Nr), -1.f, 1.f), xf = clampf(a * (1 - fr) / std::max(.5f, mu * Nf), -1.f, 1.f), pk = bike ? .10f : .135f, grR = d.kind == VK_ENDURO ? .86f : bike ? 1.0f : d.kind == VK_RALLY ? .93f : .91f; const float Ff = -mu * Nf * std::sqrt(std::max(.35f, 1 - xf * xf)) * tyre(af, pk), Fr = -mu * grR * Nr * std::sqrt(std::max(d.kind == VK_FUTURE ? .5f : .22f, 1 - xr * xr)) * tyre(ar, pk);
-        lat = clampf(std::fabs(Ff + Fr) / std::max(.5f, mu * Ng), 0.f, 1.f); vf -= Ff * sn * h; vr += (Ff * cs + Fr + gravR) * h; d.w += (-A * Ff * cs + B * Fr) / (A * B * 1.15f) * h; const float be = std::atan2(vr, std::max(1.f, vf)), lim = bike ? .34f : .50f; d.w *= std::exp(-h * (bike ? 1.2f : 1.0f)); if (std::fabs(be) > lim && vf > 0) d.w -= (be > 0 ? 1.f : -1.f) * (std::fabs(be) - lim) * 26.f * h; d.w = clampf(d.w, -3.2f, 3.2f); sl = std::max(sl, std::fabs(ar)); }
+        lat = clampf(std::fabs(Ff + Fr) / std::max(.5f, mu * Ng), 0.f, 1.f); vf -= Ff * sn * h; latF = Ff * cs + Fr; vr += (latF + gravR) * h; d.w += (-A * Ff * cs + B * Fr) / (A * B * 1.15f) * h; const float be = std::atan2(vr, std::max(1.f, vf)), lim = bike ? .34f : .50f; d.w *= std::exp(-h * (bike ? 1.2f : 1.0f)); if (std::fabs(be) > lim && vf > 0) d.w -= (be > 0 ? 1.f : -1.f) * (std::fabs(be) - lim) * 26.f * h; d.w = clampf(d.w, -3.2f, 3.2f); sl = std::max(sl, std::fabs(ar)); }
       d.hv = f * vf + r * vr; d.hd += d.w * h; f = hdF(d.hd); r = hdR(d.hd);
     }
+    { const float axN = touch ? axs : 0.f, wR = bike ? clampf(std::atan(-d.w * d.hv.dot(f) / DV_G) * .95f, -.82f, .82f) : -U.kr * latF;   // cars lean out of the bend, bikes into it
+      d.pitV += (U.wp * U.wp * (U.kp * axN - d.pitO) - 2 * U.zp * U.wp * d.pitV) * h; d.pitO += d.pitV * h; if (std::fabs(d.pitO) > limP) { d.pitO = clampf(d.pitO, -limP, limP); if (d.pitV * d.pitO > 0) d.pitV *= -.15f; }
+      d.rolV += (U.wr * U.wr * (wR - d.rolO) - 2 * U.zr * U.wr * d.rolV) * h; d.rolO += d.rolV * h; const float lr = bike ? .85f : limR; if (std::fabs(d.rolO) > lr) { d.rolO = clampf(d.rolO, -lr, lr); if (d.rolV * d.rolO > 0) d.rolV *= -.15f; } }
     d.p.x += d.hv.x * h; d.p.z += d.hv.z * h;
   }
   { const float g = vGround(d.p.x, d.p.z) - .4f; if (d.p.y < g) d.p.y = g; }
-  d.ax += (axs - d.ax) * std::min(1.f, dt * 8); d.slip = touch ? sl : 0; d.air = !touch; d.wet = dep > .15f; for (int i = 0; i < 4; i++) { const float a = i < 2 ? d.wf : -d.wr, b = bike ? 0.f : (i & 1) ? d.tx : -d.tx; const float at = d.p.y + (d.f.y * a + d.r.y * b); const float want = touch ? clampf((g4[i] - at) / d.s, -.13f, .16f) : -.13f; d.susp[i] += (want - d.susp[i]) * (1 - std::exp(-dt * 24)); }
+  d.ax += (axs - d.ax) * std::min(1.f, dt * 8); d.slip = touch ? sl : 0; d.air = !touch; d.wet = dep > .15f;
   if (d.air && !wasAir) { d.airT = 0; d.topH = d.p.y; d.aP = d.aR = d.aY = 0; d.pr = clampf((d.f.y - d.prevP) / std::max(dt, .004f) * .5f, -.7f, .7f); d.rr = d.yr = 0; }
   if (!d.air && wasAir) {   // touchdown
     { const float vf = d.hv.dot(f), v2 = (vf + d.vy * sF) / (1 + sF * sF); if (sF * vf > 0) d.hv += f * (clampf(v2, -std::fabs(vf), std::fabs(vf)) - vf); }   // landing against a slope takes the speed out
-    const V3 N = V3(-(f.x * sF + r.x * sR), 1, -(f.z * sF + r.z * sR)).norm(); const float up = d.u.dot(N); { V3 q(d.f.x, 0, d.f.z); if (d.airT > .3f && q.len() > .2f) { d.hd = std::atan2(-q.x, -q.z); } } d.w = 0;
+    const V3 N = V3(-(f.x * sF + r.x * sR), 1, -(f.z * sF + r.z * sR)).norm(); const float up = d.u.dot(N); { V3 q(d.f.x, 0, d.f.z); if (d.airT > .3f && q.len() > .2f) { d.hd = std::atan2(-q.x, -q.z); } } d.w = 0; d.oldR = sR;
+    d.pitO = clampf(std::asin(clampf(d.f.y, -1.f, 1.f)) - std::atan(sF), -limP, limP); if (!bike) d.rolO = clampf(-d.r.dot(N), -limR, limR); d.pitV = d.rolV = 0;   // it comes down the way it hangs in the air, nose or tail first, and settles on its springs
     if (d.airT > .25f) { const float k = clampf(hit / 14.f, .15f, 1.4f); sThud(); if (k > .5f) noiseHit(500, 80, .3f, .5f * k, false); for (int i = 0; i < (int)(10 * k); i++) driveDust(d.p + V3(frand() * 3 - 1.5f, .2f, frand() * 3 - 1.5f), 1.2f * k, d.hv * .4f + V3(frand() * 10 - 5, 1, frand() * 10 - 5)); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .25f * k); }
     if (up < .25f) { setAtt(hdF(d.hd), N); driveCrash("CRASH LANDING", 1.f); } else { if (up < .7f) d.hv = d.hv * .8f; if (d.airT > .7f) landStunt(); if (hit > 34) d.hv = d.hv * .7f; } d.airT = 0; d.thrown = false; }
 }
 static void driveAttitude(float dt) {
   Drive& d = dr; const bool bike = !VSP[d.kind].awd; d.prevP = d.f.y;
   if (!d.air) { const V3 f = hdF(d.hd), r = hdR(d.hd); const V3 N = V3(-(f.x * d.slopeF + r.x * d.slopeR), 1, -(f.z * d.slopeF + r.z * d.slopeR)).norm(); V3 tf = (f + V3(0, d.slopeF, 0)).norm(); V3 tr = tf.cross(N).norm(), tu = tr.cross(tf);
-    const float vf = d.hv.dot(f), lat = -d.w * vf; const float wantR = bike ? clampf(std::atan(lat / DV_G) * .95f, -.82f, .82f) : clampf(-lat * .0042f, -.09f, .09f), wantP = clampf(d.ax * (bike ? .0052f : .0036f), -.10f, .11f); d.rolO += (wantR - d.rolO) * std::min(1.f, dt * (bike ? 7 : 6)); d.pitO += (wantP - d.pitO) * std::min(1.f, dt * 6);
-    tf = rotAxis(tf, tr, d.pitO); tu = rotAxis(tu, tr, d.pitO); tu = rotAxis(tu, tf, d.rolO); const float k = 1 - std::exp(-dt * 13.f); setAtt(d.f * (1 - k) + tf * k, d.u * (1 - k) + tu * k); return; }
+    tf = rotAxis(tf, tr, d.pitO); tu = rotAxis(tu, tr, d.pitO); tu = rotAxis(tu, tf, d.rolO); const float k = 1 - std::exp(-dt * 26.f); setAtt(d.f * (1 - k) + tf * k, d.u * (1 - k) + tu * k); return; }
   // in the air: pull or push for flips, full left / right for a barrel roll (cars) or a spin (bikes); hands off and it turns wheels-down by itself
   d.airT += dt; d.topH = std::max(d.topH, d.p.y); const float sx = stick.x, sy = stick.y, tl = (d.vy + std::sqrt(std::max(0.f, d.vy * d.vy + 2 * DV_G * std::max(0.f, d.p.y - vGround(d.p.x, d.p.z))))) / DV_G; const bool pit = std::fabs(sy) > .5f, rol = std::fabs(sx) > .78f && std::fabs(sx) > std::fabs(sy);
   const float k = 1 - std::exp(-dt * 7.f); const bool ctl = d.st == DV_ON && (pit || rol) && d.airT > .15f; float wp = 0, wr = 0, wy = 0;
   if (ctl) { if (pit && !rol) wp = (sy > 0 ? 1.f : -1.f) * 5.6f; if (rol) { if (bike) wy = -(sx > 0 ? 1.f : -1.f) * 5.4f; else wr = (sx > 0 ? 1.f : -1.f) * 5.6f; } }
   else { const V3 q = d.p + d.hv * tl; V3 N = terrainN(q.x, q.z); if (N.y < .7f) N = V3(0, 1, 0); V3 ax = d.u.cross(N); const float s = ax.len(), c = d.u.dot(N); float an = std::atan2(s, c); if (s < .05f && c < 0) ax = d.r * (d.aP >= 0 ? 1.f : -1.f); ax = ax.norm(); const float g = std::min(an * 5.f, 4.6f); wp = ax.dot(d.r) * g; wr = ax.dot(d.f) * g; wy = ax.dot(d.u) * g; V3 h(d.f.x, 0, d.f.z); if (d.hv.len() > 6 && h.len() > .3f && c > .5f) { const float e = angDiff(std::atan2(-d.hv.x, -d.hv.z) - std::atan2(-h.x, -h.z)); wy += clampf(e * 3.f, -3.f, 3.f); } }
   d.pr += (wp - d.pr) * k; d.rr += (wr - d.rr) * k; d.yr += (wy - d.yr) * k; d.aP += d.pr * dt; d.aR += d.rr * dt; d.aY += d.yr * dt;
-  const V3 w = d.r * d.pr + d.f * d.rr + d.u * d.yr; const float a = w.len() * dt; if (a > 1e-6f) { const V3 ax = w.norm(); setAtt(rotAxis(d.f, ax, a), rotAxis(d.u, ax, a)); } { V3 q(d.f.x, 0, d.f.z); if (q.len() > .3f) d.hd = std::atan2(-q.x, -q.z); } d.rolO *= std::exp(-dt * 4); d.pitO *= std::exp(-dt * 4);
+  const V3 w = d.r * d.pr + d.f * d.rr + d.u * d.yr; const float a = w.len() * dt; if (a > 1e-6f) { const V3 ax = w.norm(); setAtt(rotAxis(d.f, ax, a), rotAxis(d.u, ax, a)); } { V3 q(d.f.x, 0, d.f.z); if (q.len() > .3f) d.hd = std::atan2(-q.x, -q.z); } d.rolO *= std::exp(-dt * 4); d.pitO *= std::exp(-dt * 4); d.pitV = d.rolV = 0;
+}
+static void driveWheels(float dt) {   // every wheel on its own spring: it goes to the ground under it as far as its travel lets it, and hangs down in the air
+  Drive& d = dr; const bool bike = !VSP[d.kind].awd; const float T = VSU[d.kind].tr;
+  for (int i = 0; i < 4; i++) { const float a = i < 2 ? d.wf : -d.wr, b = bike ? 0.f : (i & 1) ? d.tx : -d.tx; const V3 q = d.p + d.f * a + d.r * b; const float want = d.air ? -T * .85f : clampf((vGround(q.x, q.z) - q.y) / (d.s * std::max(.5f, d.u.y)), -T * .85f, T); d.susp[i] += (want - d.susp[i]) * (1 - std::exp(-dt * (d.air ? 9.f : 45.f))); }
 }
 static void drivePlay(float dt) {
   Drive& d = dr; const VSpec& Q = VSP[d.kind]; const Rocket& R = cur(); float ix = clampf(stick.x, -1, 1); ix = (ix < 0 ? -1.f : 1.f) * std::pow(std::fabs(ix), 1.3f) * clampf(SAVE.set.sens / 100.f, .7f, 1.4f); ix = clampf(ix, -1, 1);
@@ -170,12 +183,12 @@ static void drivePlay(float dt) {
     d.p.x += d.hv.x * dt; d.p.z += d.hv.z * dt; const float gy = std::max(vGround(d.p.x, d.p.z), terrIce ? -1e9f : gTP.wl - .5f), T = d.t * DV_TIN, yb = d.y0 + d.vy0 * T * .5f - 4.f * T * T; const float yn = std::max(lerpf(yb, gy + d.cz, e), gy + d.cz); d.vy = clampf((yn - shipPos.y) / std::max(dt, .004f), -40.f, 40.f);
     const V3 f = hdF(d.hd); const float a = 4.f, sF = (vGround(d.p.x + f.x * a, d.p.z + f.z * a) - vGround(d.p.x - f.x * a, d.p.z - f.z * a)) / (2 * a); d.slopeF = sF; const V3 N = terrainN(d.p.x, d.p.z); const float k = 1 - std::exp(-dt * (3.f + 9.f * e)); setAtt(d.f * (1 - k) + (f + V3(0, sF * e, 0)).norm() * k, d.u * (1 - k) + (V3(0, 1, 0) * (1 - e) + N * e).norm() * k);
     d.p.y = yn - d.cz; driveSync(); shipPos.y = yn; { static const float C[5] = {.16f, .34f, .52f, .70f, .86f}; const float t0 = d.t - dt / DV_TIN; for (int i = 0; i < 5; i++) if (t0 < C[i] && d.t >= C[i]) { sClank(.7f + .16f * i); if (i & 1) sServo(300 + 90 * i, 520 + 120 * i, .22f); } }
-    if (d.t >= 1) { d.st = DV_ON; d.t = 0; d.vy = 0; d.p.y = vGround(d.p.x, d.p.z); sThud(); noiseHit(900, 120, .35f, .7f, false); toneHit(160, 60, .3f, .4f); for (int i = 0; i < 16; i++) driveDust(d.p + V3(frand() * 5 - 2.5f, .3f, frand() * 5 - 2.5f), 1.4f, d.hv * .3f + V3(frand() * 18 - 9, 2, frand() * 18 - 9)); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .45f); if (!d.hintFly) { d.hintFly = true; toast("TO FLY AGAIN", "Jump off a height, or call a RAMP", 3.2f); } }
+    if (d.t >= 1) { d.st = DV_ON; d.t = 0; d.vy = -2.6f; d.p.y = vGround(d.p.x, d.p.z); sThud(); noiseHit(900, 120, .35f, .7f, false); toneHit(160, 60, .3f, .4f); for (int i = 0; i < 16; i++) driveDust(d.p + V3(frand() * 5 - 2.5f, .3f, frand() * 5 - 2.5f), 1.4f, d.hv * .3f + V3(frand() * 18 - 9, 2, frand() * 18 - 9)); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .45f); if (!d.hintFly) { d.hintFly = true; toast("TO FLY AGAIN", "Jump off a height, or call a RAMP", 3.2f); } }
   } else {
     if (knockV.len2() > .01f) { d.hv += V3(knockV.x, 0, knockV.z) * .35f; knockV = V3(); }
     if (d.sinkT > 0) { d.sinkT += dt; d.hv = d.hv * std::exp(-dt * 2.2f); d.vy += (-3.2f - d.vy) * std::min(1.f, dt * 2.5f); d.p += V3(d.hv.x, d.vy, d.hv.z) * dt; d.p.y = std::max(d.p.y, terrainH(d.p.x, d.p.z)); setAtt((d.f + V3(0, -.35f * dt, 0)).norm(), d.u); if (Q_FX() > 0 && frand() < dt * 30) { PEmit e; e.life = .8f; e.s0 = .6f; e.s1 = 2.2f; e.c0 = gTPal.lava ? 0xffa040 : 0xf0f8ff; e.c1 = gTPal.lava ? 0xff3000 : 0xb8d8ec; e.a = .6f; e.g = 2; pSmoke.emit(V3(d.p.x + frand() * 4 - 2, gTP.wl + .2f, d.p.z + frand() * 4 - 2), 0, 1.5f, 0, e); }
       driveSync(); if (d.sinkT > 2.0f) { driveRescue(); if (S.state != 1) return; driveSync(); } }
-    else { driveGround(dt, ix); driveAttitude(dt); if (S.state != 1) return; driveCollide(); if (S.state != 1) return; driveSync();
+    else { driveGround(dt, ix); driveAttitude(dt); if (S.state != 1) return; driveCollide(); if (S.state != 1) return; driveWheels(dt); driveSync();
       const float g = terrainH(d.p.x, d.p.z); if (!terrIce && d.p.y + d.H * .42f < gTP.wl && g < gTP.wl) { d.sinkT = .01f; d.air = false; d.driftT = 0; sWhoosh(); noiseHit(1800, 200, .8f, .7f, false); for (int i = 0; i < 6; i++) impactFx(V3(d.p.x + frand() * 6 - 3, gTP.wl, d.p.z + frand() * 6 - 3), 2); toast(gTPal.lava ? "INTO THE LAVA" : "SINKING", "", 1.4f); }
       d.safeCd -= dt; if (!d.air && d.safeCd <= 0 && !d.wet && dryAt(d.p.x, d.p.z, 1.6f) && terrainN(d.p.x, d.p.z).y > .86f) { d.safeCd = .5f; d.safeP = d.p; d.safeHd = d.hd; d.safeOn = true; }
       if (ramp.on && !d.air) { const float a = (d.p - ramp.p).dot(ramp.d), b = (d.p - ramp.p).dot(ramp.r); if (a > RAMP_L * .55f && a < RAMP_L + 3 && std::fabs(b) < RAMP_W + 1 && d.hv.dot(ramp.d) > 1 && !ramp.used) { ramp.used = true; ramp.end = ramp.t + 2.5f; const float al = std::max(30.f, d.hv.dot(ramp.d)); d.hv = ramp.d * al; d.p.y = std::max(d.p.y, ramp.g0 + RAMP_H); driveLaunch(24.f); } else if (a > -6 && a < RAMP_L && std::fabs(b) < RAMP_W && d.hv.dot(ramp.d) > 0 && d.hv.len() < 16) d.hv += ramp.d * (22.f * dt); } }
@@ -194,6 +207,6 @@ static void drivePlay(float dt) {
 }
 static M4 vehBody() { M4 m; m.m[0] = dr.r.x; m.m[1] = dr.r.y; m.m[2] = dr.r.z; m.m[4] = dr.f.x; m.m[5] = dr.f.y; m.m[6] = dr.f.z; m.m[8] = dr.u.x; m.m[9] = dr.u.y; m.m[10] = dr.u.z; m.m[12] = shipPos.x; m.m[13] = shipPos.y; m.m[14] = shipPos.z; return m; }   // x right, y forward, z up, world metres, centred on shipPos
 // ---------- the meshes of the vehicle in use (vehdraw.inc builds and draws them)
-struct VMesh { Mesh a, r, glow, gun, fork, wheel[2], wglow; std::vector<VWheel> wh; V3 gunP, forkO, forkAx; float s = 1, muzzle = 1, H = 1; bool bike = false; int key = -1, epoch = -1; };
+struct VMesh { Mesh a, r, glow, gun, fork, wheel[2], wglow, glass, inr, swh, axle[2], link[4]; std::vector<VWheel> wh; V3 gunP, forkO, forkAx, swP, swAx, bay; float s = 1, muzzle = 1, H = 1; bool bike = false; int key = -1, epoch = -1; };
 static VMesh vm; static void vehFxReset(); static void updateVehFx(float dt); static void vehPrepare(int kind);
 static V3 vehGunAt() { const V3 l((vm.bike ? 0.f : vm.gunP.x) * vm.s, vm.gunP.y * vm.s, vm.gunP.z * vm.s - dr.cz); return shipPos + dr.r * l.x + dr.f * l.y + dr.u * l.z; }   // where the gun sits

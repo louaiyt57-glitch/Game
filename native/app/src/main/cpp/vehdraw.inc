@@ -1,65 +1,47 @@
 // ---- vehdraw.inc: how the ground vehicle looks. Meshes of the plane's own vehicle, the folding between plane and vehicle, wheels on their springs, dust, tyre
 // tracks, the ramp, and the camera that drives along. The numbers come from drive.inc.
 static WreckSet wreckVeh; static Mesh rampMesh; static int rampEpoch = -1;
-// ---------- pieces for the folding: the plane and the vehicle, each cut into a dozen blocks along straight seams
-struct MPiece { Mesh m; V3 c, to, ax; float ang = 0, t0 = 0, t1 = 1; bool veh = false; };
-static std::vector<MPiece> mPieces;
 static void mSplit(const std::vector<Vert>& in, int axis, float at, std::vector<Vert>& lo, std::vector<Vert>& hi) {   // cut the triangles at a plane
   auto g = [&](const Vert& v) { return axis == 0 ? v.x : axis == 1 ? v.y : v.z; }; auto mix = [&](const Vert& p, const Vert& q) { const float t = (at - g(p)) / (g(q) - g(p)); Vert m = p; m.x = lerpf(p.x, q.x, t); m.y = lerpf(p.y, q.y, t); m.z = lerpf(p.z, q.z, t); m.nx = lerpf(p.nx, q.nx, t); m.ny = lerpf(p.ny, q.ny, t); m.nz = lerpf(p.nz, q.nz, t); m.u = lerpf(p.u, q.u, t); m.v = lerpf(p.v, q.v, t); return m; };
   for (size_t i = 0; i + 2 < in.size(); i += 3) { const Vert* v = &in[i]; int n = 0; for (int k = 0; k < 3; k++) n += g(v[k]) > at; if (n == 0 || n == 3) { std::vector<Vert>& o = n ? hi : lo; o.push_back(v[0]); o.push_back(v[1]); o.push_back(v[2]); continue; }
     int s = 0; for (int k = 0; k < 3; k++) if ((g(v[k]) > at) == (n == 1)) s = k; const Vert &a = v[s], &b = v[(s + 1) % 3], &c = v[(s + 2) % 3], p = mix(a, b), q = mix(a, c); std::vector<Vert>&one = n == 1 ? hi : lo, &two = n == 1 ? lo : hi; for (const Vert& w : {a, p, q}) one.push_back(w); for (const Vert& w : {p, b, c, p, c, q}) two.push_back(w); }
 }
-static void mCut(const std::vector<Vert>& in, std::initializer_list<float> xs, std::initializer_list<float> ys, float zc, std::vector<std::vector<Vert>>& out) {   // blocks by x, then y (the middle column also by height when zc is given)
-  std::vector<std::vector<Vert>> cols; std::vector<Vert> rest = in; for (float x : xs) { std::vector<Vert> lo, hi; mSplit(rest, 0, x, lo, hi); cols.push_back(lo); rest.swap(hi); } cols.push_back(rest);
-  for (size_t c = 0; c < cols.size(); c++) { std::vector<Vert> r2 = cols[c]; std::vector<std::vector<Vert>> rows; const bool mid = c == cols.size() / 2; int q = 0; for (float y : ys) { if (!mid && (q++ & 1)) continue; std::vector<Vert> lo, hi; mSplit(r2, 1, y, lo, hi); rows.push_back(lo); r2.swap(hi); } rows.push_back(r2);
-    for (auto& r : rows) { if (zc < 1e8f && mid) { std::vector<Vert> lo, hi; mSplit(r, 2, zc, lo, hi); out.push_back(lo); out.push_back(hi); } else out.push_back(r); } }
-}
-static void vehFree() { for (Mesh* m : {&vm.a, &vm.r, &vm.glow, &vm.gun, &vm.fork, &vm.wheel[0], &vm.wheel[1], &vm.wglow}) m->release(); for (MPiece& p : mPieces) p.m.release(); mPieces.clear(); }
-static void vehForgetGl() { vm = VMesh(); mPieces.clear(); for (Mesh& m : wreckVeh.m) m = Mesh(); wreckVeh.epoch = -1; rampMesh = Mesh(); }
+#include "morph.inc"
+static void vehFree() { for (Mesh* m : {&vm.a, &vm.r, &vm.glow, &vm.gun, &vm.fork, &vm.wheel[0], &vm.wheel[1], &vm.wglow, &vm.glass, &vm.inr, &vm.swh, &vm.axle[0], &vm.axle[1], &vm.link[0], &vm.link[1], &vm.link[2], &vm.link[3]}) m->release(); morphFree(); }
+static void vehForgetGl() { vm = VMesh(); mParts.clear(); for (Mesh& m : wreckVeh.m) m = Mesh(); wreckVeh.epoch = -1; rampMesh = Mesh(); }
 static void vehPrepare(int kind) {   // built when a run starts, together with the wreck pieces, so pressing the key costs nothing
   const int key = (int)((uint32_t)lookKeyX(kind, -1, -1) * 31u + (uint32_t)SAVE.size); if (vm.key == key && vm.epoch == glEpoch) return; vehFree(); for (WreckBit& b : wreck) if (b.set == &wreckVeh) b.life = 0; vm = VMesh(); vm.key = key; vm.epoch = glEpoch;
   const Look L = composeLook(kind); VehGeo G; buildVehicle(kind, L, G); const float k = clampf(shipK(), .7f, 1.4f); vm.s = G.s * k; vm.H = G.H * vm.s; vm.gunP = G.gunP; vm.forkO = G.forkO; vm.forkAx = G.forkAx; vm.muzzle = G.muzzle; vm.bike = G.bike; vm.wh = G.wh;
-  vm.a = makeMesh(G.a); vm.r = makeMesh(G.r); vm.glow = makeMesh(G.glow); vm.gun = makeMesh(G.gun); vm.fork = makeMesh(G.fork); vm.wheel[0] = makeMesh(G.wheel[0]); vm.wheel[1] = makeMesh(G.wheel[1]); vm.wglow = makeMesh(G.wglow);
+  vm.a = makeMesh(G.a); vm.r = makeMesh(G.r); vm.glow = makeMesh(G.glow); vm.gun = makeMesh(G.gun); vm.fork = makeMesh(G.fork); vm.wheel[0] = makeMesh(G.wheel[0]); vm.wheel[1] = makeMesh(G.wheel[1]); vm.wglow = makeMesh(G.wglow); vm.glass = makeMesh(G.glass); vm.inr = makeMesh(G.inr); vm.swh = makeMesh(G.swh); for (int i = 0; i < 2; i++) vm.axle[i] = makeMesh(G.axle[i]); for (int i = 0; i < 4; i++) vm.link[i] = makeMesh(G.link[i]); vm.swP = G.swP; vm.swAx = G.swAx; vm.bay = G.bay;
+  for (auto* o : {&G.axle[0], &G.axle[1], &G.link[0], &G.link[1], &G.link[2], &G.link[3]}) G.a.insert(G.a.end(), o->begin(), o->end()); for (Vert& q : G.swh) { q.x += G.swP.x; q.y += G.swP.y; q.z += G.swP.z; } G.inr.insert(G.inr.end(), G.swh.begin(), G.swh.end());   // from here on one solid body, for the wreck and the change
   // everything of the vehicle in world metres round its centre; everything of the plane too
-  const float cz = .45f * vm.H; std::vector<Vert> v; for (auto* o : {&G.a, &G.r, &G.fork}) v.insert(v.end(), o->begin(), o->end()); for (Vert q : G.gun) { q.x += G.gunP.x; q.y += G.gunP.y; q.z += G.gunP.z; v.push_back(q); }
+  const float cz = .45f * vm.H; std::vector<Vert> v; for (auto* o : {&G.a, &G.r, &G.fork, &G.glass}) v.insert(v.end(), o->begin(), o->end()); for (Vert q : G.gun) { q.x += G.gunP.x; q.y += G.gunP.y; q.z += G.gunP.z; v.push_back(q); }
   { std::vector<Vert> w = v; for (const VWheel& h : G.wh) for (Vert q : G.wheel[h.mesh]) { q.x += h.x; q.y += h.y; q.z += h.r; w.push_back(q); } for (Vert& q : w) q.z -= cz / vm.s; wreckTear(wreckVeh, w); }
-  for (Vert& q : v) { q.x *= vm.s; q.y *= vm.s; q.z = q.z * vm.s - cz; } std::vector<EngPt> se = shipEng; const float a0 = mntX, b0 = mntY, c0 = mntZ; std::vector<Vert> pa, pr; buildPlaneMesh(kind, L, pa, pr); pa.insert(pa.end(), pr.begin(), pr.end()); shipEng = se; mntX = a0; mntY = b0; mntZ = c0; const float ps = SHIP_S * shipK(); for (Vert& q : pa) { q.x *= ps; q.y *= ps; q.z *= ps; }
-  auto ext = [](const std::vector<Vert>& o, V3& lo, V3& hi) { lo = V3(1e9f, 1e9f, 1e9f); hi = V3(-1e9f, -1e9f, -1e9f); for (const Vert& q : o) { lo.x = std::min(lo.x, q.x); lo.y = std::min(lo.y, q.y); lo.z = std::min(lo.z, q.z); hi.x = std::max(hi.x, q.x); hi.y = std::max(hi.y, q.y); hi.z = std::max(hi.z, q.z); } }; V3 pl, ph, vl, vh; ext(pa, pl, ph); ext(v, vl, vh);
-  std::vector<std::vector<Vert>> P, W; const float pw = ph.x, pY = ph.y - pl.y, vw = vh.x, vY = vh.y - vl.y, cw = 1.15f * ps; auto py = [&](float t) { return pl.y + pY * t; }; auto vy = [&](float t) { return vl.y + vY * t; };
-  mCut(pa, {-lerpf(cw, pw, .52f), -cw, cw, lerpf(cw, pw, .52f)}, {py(.22f), py(.42f), py(.62f), py(.80f)}, 1e9f, P); if (vm.bike) mCut(v, {-vw * 2, vw * 2}, {vy(.2f), vy(.4f), vy(.6f), vy(.8f)}, lerpf(vl.z, vh.z, .52f), W); else mCut(v, {-vw * .52f, vw * .52f}, {vy(.2f), vy(.42f), vy(.62f), vy(.8f)}, lerpf(vl.z, vh.z, .55f), W);
-  auto add = [&](std::vector<std::vector<Vert>>& S, bool veh) { for (auto& o : S) { if (o.size() < 9) continue; MPiece m; V3 lo, hi; ext(o, lo, hi); m.c = (lo + hi) * .5f; m.veh = veh; for (Vert& q : o) { q.x -= m.c.x; q.y -= m.c.y; q.z -= m.c.z; } m.m = makeMesh(o); mPieces.push_back(m); } }; add(P, false); add(W, true);
-  const float vC = (vl.y + vh.y) * .5f, pC = (pl.y + ph.y) * .5f; Rng rn(77 + kind); for (MPiece& m : mPieces) {   // each block travels to the block it becomes: same side, same place along the length
-      float bd = 1e9f; for (const MPiece& o : mPieces) { if (o.veh == m.veh) continue; const float ya = (m.c.y - (m.veh ? vC : pC)) / (m.veh ? vY : pY), yb = (o.c.y - (o.veh ? vC : pC)) / (o.veh ? vY : pY), xa = m.c.x / (m.veh ? vw : pw * .5f), xb = o.c.x / (o.veh ? vw : pw * .5f); const float d = std::fabs(ya - yb) * 2 + std::fabs(clampf(xa, -1, 1) - clampf(xb, -1, 1)) * 1.3f; if (d < bd) { bd = d; m.to = o.c; } }
-      const float side = m.c.x > .6f ? 1.f : m.c.x < -.6f ? -1.f : 0.f; if (side != 0) { m.ax = V3(0, 1, 0); m.ang = side * (m.veh ? -2.3f : 1.95f); } else { m.ax = V3(1, 0, 0); m.ang = (m.c.y > (m.veh ? vC : pC) ? 1.f : -1.f) * (m.veh ? 1.7f : 1.45f); }
-      const float o = m.veh ? 0.f : clampf(std::fabs(m.c.x) / std::max(1.f, pw), 0.f, 1.f); if (!m.veh) { m.t0 = .02f + .16f * (1 - o) + .05f * rn(); m.t1 = m.t0 + .46f; } else { m.t0 = .24f + .22f * clampf(std::fabs(m.c.y - vC) / vY * 1.6f, 0.f, 1.f) + .06f * rn(); m.t1 = std::min(.98f, m.t0 + .46f); } }
+  morphBuild(kind, L, G);
 }
 static void vehLoad(int kind) {   // sizes for the driving, from the model
   vehPrepare(kind); dr.s = vm.s; dr.H = vm.H; dr.cz = .45f * vm.H; float yf = -1e9f, yb = 1e9f, x = 0; for (const VWheel& w : vm.wh) { yf = std::max(yf, w.y); yb = std::min(yb, w.y); x = std::max(x, w.x); } dr.wf = yf * vm.s; dr.wr = -yb * vm.s; dr.tx = std::max(.55f, x * vm.s); dr.len = (yf - yb) * vm.s * 1.6f;
 }
-static float mStep(float t) { return t < .5f ? .5f * tsm(0.f, .40f, t) : .5f + .5f * tsm(.55f, .97f, t); }   // two moves with a click between them, like a machine
-static void drawMorph(float t, bool lights) {   // t: 0 all plane, 1 all vehicle
-  const M4 B = vehBody(); Mat m; m.vc = m.metal = m.skin = true; setMat(m);
-  for (const MPiece& p : mPieces) { const float k = clampf((t - p.t0) / (p.t1 - p.t0), 0.f, 1.f), e = mStep(k); float sc; V3 pos; float an;
-    if (!p.veh) { if (k >= 1) continue; sc = 1.f - .88f * tsm(.55f, 1.f, k); pos = p.c * (1 - e) + p.to * e; an = p.ang * e; } else { if (k <= 0) continue; sc = .12f + .88f * tsm(0.f, .55f, k); pos = p.to * (1 - e) + p.c * e; an = p.ang * (1 - e); }
-    const float arc = std::sin(PI_ * k); pos.x += (p.c.x > .6f ? 1.f : p.c.x < -.6f ? -1.f : 0.f) * arc * 1.1f; pos.z += arc * (p.c.z > 0 ? 1.2f : .5f); const bool hot = !inShadow && k > .02f && k < .98f; if (hot) { m.emis = V3(.42f, .30f, .18f) * (arc * .13f); setMat(m); }
-    M4 R = plHinge(p.ax, an, V3()); drawMesh(p.m, mul(B, mul(mTrans(pos.x, pos.y, pos.z), mul(R, mScale(sc, sc, sc))))); if (hot) { m.emis = V3(); setMat(m); } }
-  const float wk = tsm(.40f, .82f, t); if (wk > .01f) for (const VWheel& w : vm.wh) { const float s = vm.s * (.25f + .75f * wk), o = wk * wk * (3 - 2 * wk); const M4 W = mul(B, mul(mTrans(w.x * vm.s * o, w.y * vm.s * (.35f + .65f * o), (w.r * vm.s - dr.cz) * o + .3f * (1 - o)), mul(mRotZ((1 - wk) * 1.6f * (w.x >= 0 ? 1.f : -1.f)), mul(mRotX(-dr.spin[w.steer ? 0 : 1] / std::max(.1f, w.r)), mScale(s, s, s))))); drawMesh(vm.wheel[w.mesh], W); }
-  if (lights && t > .8f && !inShadow) { Mat g; g.vc = g.unlit = true; g.tint = V3(1, 1, 1) * tsm(.8f, 1.f, t); setMat(g); drawMesh(vm.glow, mul(B, mul(mTrans(0, 0, -dr.cz), mScale(vm.s, vm.s, vm.s)))); setMat(m); }
-}
+static void vGlassOn() { Mat g; g.vc = g.metal = g.skin = true; g.alpha = .20f; g.blend = true; g.cullBack = true; setMat(g); glEnable(GL_CULL_FACE); glCullFace(GL_BACK); }   // clear panes with the sky and the sun lying on them
+static void vGlassOff() { glDisable(GL_CULL_FACE); }
 static void drawVehicle(bool lights) {
   const M4 M = mul(vehBody(), mul(mTrans(0, 0, -dr.cz), mScale(vm.s, vm.s, vm.s))); Mat a; a.vc = a.metal = a.skin = true; setMat(a); drawMesh(vm.a, M);
   const float st = -dr.steer * (vm.bike ? 1.f : 1.15f); const M4 F = vm.bike ? plHinge(vm.forkAx, st, vm.forkO) : M4(); if (vm.fork.vbo) drawMesh(vm.fork, mul(M, F));
   std::vector<M4> wm; for (size_t i = 0; i < vm.wh.size(); i++) { const VWheel& w = vm.wh[i]; const int sd = w.x > 0 ? 1 : 0; const float fr = clampf((w.y * vm.s + dr.wr) / (dr.wf + dr.wr), 0.f, 1.f), sus = lerpf(dr.susp[2 + sd], dr.susp[sd], fr); M4 W = mTrans(w.x, w.y, w.r + sus); if (w.steer) W = vm.bike ? mul(F, W) : mul(W, mRotZ(st)); W = mul(M, mul(W, mRotX(-dr.spin[w.steer ? 0 : 1] / w.r))); drawMesh(vm.wheel[w.mesh], W); wm.push_back(W); }
   { const float py = vm.bike ? 0.f : dr.gYaw; drawMesh(vm.gun, mul(M, mul(mTrans(vm.gunP.x * (vm.bike ? 0.f : 1.f), vm.gunP.y, vm.gunP.z), mul(mRotZ(-py), mRotX(dr.gPit * (vm.bike ? .35f : 1.f)))))); }
+  if (vm.axle[0].vbo) for (int q = 0; q < 2; q++) { const float l = dr.susp[q * 2], c = dr.susp[q * 2 + 1], zc = .86f, w = dr.tx / vm.s; drawMesh(vm.axle[q], mul(M, mul(mTrans(0, 0, zc + (l + c) * .5f), mul(mRotY(-std::atan2(c - l, 2 * w)), mTrans(0, 0, -zc))))); for (int k = 0; k < 2; k++) drawMesh(vm.link[q * 2 + k], mul(M, mul(mTrans(0, 0, 1.62f), mul(mScale(1, 1, (.74f - (k ? c : l)) / .74f), mTrans(0, 0, -1.62f))))); }   // the live axles tilt with their wheels, the springs shorten and stretch
+  const V3 toCam = camPos - shipPos; const bool blind = dr.kind == VK_TRUCK && -toCam.dot(dr.f) > .92f * std::sqrt(toCam.dot(dr.f) * toCam.dot(dr.f) + toCam.dot(dr.r) * toCam.dot(dr.r));   // the truck has no rear window: from straight behind nobody sees in
+  if (vm.inr.vbo && !inShadow && !blind && toCam.len() < 60) { drawMesh(vm.inr, M); drawMesh(vm.swh, mul(M, mul(mTrans(vm.swP.x, vm.swP.y, vm.swP.z), plHinge(vm.swAx, -dr.steer * 4.2f, V3())))); }
   Mat r; r.vc = r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(vm.r, M);
   if (lights && !inShadow) { Mat g; g.vc = g.unlit = true; setMat(g); drawMesh(vm.glow, M); if (vm.wglow.vbo) for (const M4& W : wm) drawMesh(vm.wglow, W); setMat(a); }
+  if (vm.glass.vbo && !inShadow) { vGlassOn(); drawMesh(vm.glass, M); vGlassOff(); setMat(a); }
 }
 static bool vehShown() { return dr.st != DV_PLANE && (S.state == 1 || S.state == 2); }
 static void drawPlayer(const M4& base, float flameL, bool on) {   // the player, whatever shape it has just now
   if (dr.st != DV_PLANE && vm.epoch != glEpoch) vehPrepare(dr.kind);
   if (dr.st == DV_PLANE || S.state == 3) { drawShipModel(base, flameL, on); return; }
   if (dr.st == DV_ON) { drawVehicle(on); return; }
-  if (dr.st == DV_OUT) { dr.f = fwdV; dr.r = rgtV; dr.u = upV; if (dr.t > .97f) { drawShipModel(base, flameL, on); return; } drawMorph(1.f - dr.t, on); return; }
+  if (dr.st == DV_OUT) { dr.f = fwdV; dr.r = rgtV; dr.u = upV; if (dr.t > .999f) { drawShipModel(base, flameL, on); return; } drawMorph(1.f - dr.t, on); return; }
   drawMorph(dr.t, on);
 }
 static void wreckVehicle() { wreckSpawn(wreckVeh, mul(vehBody(), mScale(vm.s, vm.s, vm.s)), vel + V3(0, 9, 0), false, 1.f); }
@@ -77,7 +59,7 @@ static void updateVehFx(float dt) {
   if (ramp.on && !driving()) { ramp.t += dt; if (ramp.t > 14.f || (ramp.used && ramp.t > ramp.end)) ramp.on = false; }
   if (S.state == 1 && dr.st == DV_PLANE && !dr.hinted && S.t > 0) { static float near = 0; near = canDrive() ? near + dt : 0; if (near > .4f) { dr.hinted = true; toast("PRESS DRIVE", std::string("Your plane becomes a ") + VSP[SAVE.rocket % RK_N].name, 2.4f); } }
   if (S.state != 1 || dr.st == DV_PLANE) return; const float v = dr.hv.len(), q = Q();
-  if (dr.st == DV_IN || dr.st == DV_OUT) { if (dr.t < .9f && frand() < dt * 90 * q) { const V3 p = shipPos + dr.r * (frand() * 8 - 4) + dr.f * (frand() * 12 - 6) + dr.u * (frand() * 3 - 1); sparkBurst(p, frand() - .5f, .6f, frand() - .5f, 2); if (frand() < .3f) addFlare(p, 2.6f, 0xffe0b0, .08f, vel); } if (dr.st == DV_OUT) return; }
+  if (dr.st == DV_IN || dr.st == DV_OUT) return;
   if (dr.st != DV_ON) return; const V3 f = hdF(dr.hd), r = hdR(dr.hd); static bool gap = true; if (dr.air || dr.sinkT > 0) { gap = true; return; }
   const V3 rear = dr.p - f * dr.wr; const float tx = vm.bike ? 0.f : dr.tx, sl = clampf((dr.slip - .12f) * 3.f, 0.f, 1.f); static float acc = 0; acc += dt * q * (v > 3 ? 5.f + v * .42f + sl * 34.f : 0.f) * (terrIce ? .5f : 1.f) + (btnGas && v < 10 ? dt * q * 14 : 0); while (acc >= 1) { acc -= 1; const float s = frand() < .5f ? -1.f : 1.f; const V3 p = rear + r * (s * tx) - f * (frand() * v * dt); driveDust(V3(p.x, vGround(p.x, p.z) + .25f, p.z), .55f + .35f * sl + v * .006f + (dr.kind == VK_MONSTER || dr.kind == VK_TRUCK ? .3f : 0.f), dr.hv * .48f - f * (btnGas ? 4.f : 1.f)); }
   static float dist = 0; dist += v * dt; if (dist > 1.1f + v * .02f && !dr.wet && rampH(dr.p.x, dr.p.z) < -1e8f) { dist = 0; for (int k = 0; k < (vm.bike ? 1 : 2); k++) { const V3 p = rear + r * ((k ? 1.f : -1.f) * tx); if (vTracks[k].size() > 110) vTracks[k].erase(vTracks[k].begin()); vTracks[k].push_back({V3(p.x, vGround(p.x, p.z) + .16f, p.z), r, .34f + .42f * sl, 0, gap}); } gap = false; }
