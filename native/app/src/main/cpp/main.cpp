@@ -1,5 +1,6 @@
 // Android NativeActivity platform layer: EGL context, touch input, main loop.
 #include <EGL/egl.h>
+#include <jni.h>
 #include <android/input.h>
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
@@ -56,7 +57,29 @@ struct Platform {
   int width = 0, height = 0;
   bool ready = false;
   bool focused = false;
+  float hzMax = 0, hzNow = 0, hzAsked = 0; double hzT = -10;
 };
+
+// ---- refresh rate. The screen's rates are read from the system; the game then asks for the one chosen in the settings (Android 11 and later; before that the phone decides).
+static JNIEnv* jni(android_app* app) {
+  JNIEnv* e = nullptr; JavaVM* vm = app->activity->vm; if (vm->GetEnv((void**)&e, JNI_VERSION_1_6) == JNI_OK) return e;
+  return vm->AttachCurrentThread(&e, nullptr) == JNI_OK ? e : nullptr;   // detached again when android_main returns
+}
+static void readScreen(android_app* app, float& highest, float& current) {
+  JNIEnv* e = jni(app); if (!e || e->PushLocalFrame(32) < 0) return;
+  auto call = [&](jobject o, const char* name, const char* sig) -> jobject { if (!o || e->ExceptionCheck()) return nullptr; jmethodID m = e->GetMethodID(e->GetObjectClass(o), name, sig); return m ? e->CallObjectMethod(o, m) : nullptr; };
+  auto num = [&](jobject o, const char* name) -> float { if (!o || e->ExceptionCheck()) return 0; jmethodID m = e->GetMethodID(e->GetObjectClass(o), name, "()F"); const float v = m ? e->CallFloatMethod(o, m) : 0; return e->ExceptionCheck() ? 0 : v; };
+  auto width = [&](jobject o) -> int { if (!o || e->ExceptionCheck()) return 0; jmethodID m = e->GetMethodID(e->GetObjectClass(o), "getPhysicalWidth", "()I"); const int v = m ? e->CallIntMethod(o, m) : 0; return e->ExceptionCheck() ? 0 : v; };
+  jobject disp = call(call(app->activity->clazz, "getWindowManager", "()Landroid/view/WindowManager;"), "getDefaultDisplay", "()Landroid/view/Display;");
+  current = num(disp, "getRefreshRate");
+  if (highest <= 0) { jobject mode = call(disp, "getMode", "()Landroid/view/Display$Mode;"); jobjectArray all = (jobjectArray)call(disp, "getSupportedModes", "()[Landroid/view/Display$Mode;"); const int w = width(mode);
+    highest = std::max(current, num(mode, "getRefreshRate")); if (all && !e->ExceptionCheck()) for (int i = 0, n = e->GetArrayLength(all); i < n; i++) { jobject m = e->GetObjectArrayElement(all, i); if (width(m) == w) highest = std::max(highest, num(m, "getRefreshRate")); e->DeleteLocalRef(m); } }
+  if (e->ExceptionCheck()) e->ExceptionClear(); e->PopLocalFrame(nullptr);
+}
+static void askRate(ANativeWindow* win, float hz) {
+  typedef int32_t (*SetRate)(ANativeWindow*, float, int8_t); static void* lib = dlopen("libandroid.so", RTLD_NOW); static SetRate setRate = lib ? (SetRate)dlsym(lib, "ANativeWindow_setFrameRate") : nullptr;
+  if (setRate && win) setRate(win, hz, 0);
+}
 
 static bool initEgl(android_app* app, Platform& p) {
   p.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -77,8 +100,6 @@ static bool initEgl(android_app* app, Platform& p) {
   eglQuerySurface(p.display, p.surface, EGL_WIDTH, &p.width);
   eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &p.height);
   eglSwapInterval(p.display, 1);
-  // 90 and 120 Hz panels: ask for 60 (Android 11 and later). Otherwise a frame that just misses a 90 Hz tick waits for the next one and the picture stutters.
-  typedef int32_t (*SetRate)(ANativeWindow*, float, int8_t); static void* lib = dlopen("libandroid.so", RTLD_NOW); static SetRate setRate = lib ? (SetRate)dlsym(lib, "ANativeWindow_setFrameRate") : nullptr; if (setRate) setRate(app->window, 60.f, 0);
   return true;
 }
 
@@ -90,7 +111,7 @@ static void termEgl(Platform& p) {
     eglTerminate(p.display);
   }
   p.display = EGL_NO_DISPLAY; p.context = EGL_NO_CONTEXT; p.surface = EGL_NO_SURFACE;
-  p.ready = false;
+  p.ready = false; p.hzAsked = 0; p.hzT = -10;
 }
 
 static void onCmd(android_app* app, int32_t cmd) {
@@ -155,7 +176,7 @@ void android_main(android_app* app) {
     android_poll_source* src = nullptr;
     while (ALooper_pollAll(p.ready ? 0 : -1, nullptr, &events, (void**)&src) >= 0) {
       if (src) src->process(app, src);
-      if (app->destroyRequested) { gameGlLost(); termEgl(p); return; }
+      if (app->destroyRequested) { gameGlLost(); termEgl(p); app->activity->vm->DetachCurrentThread(); return; }
     }
     if (p.ready) {
       double t = nowSec(); float dt = (float)(t - last); last = t;
@@ -163,6 +184,8 @@ void android_main(android_app* app) {
       eglQuerySurface(p.display, p.surface, EGL_WIDTH, &w);
       eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &h);
       if (w != p.width || h != p.height) { p.width = w; p.height = h; gameResize(w, h); }
+      if (t - p.hzT > 3) { p.hzT = t; readScreen(app, p.hzMax, p.hzNow); gameScreenRate(p.hzMax, p.hzNow); }
+      const float want = gameMaxRate() ? std::max(60.f, p.hzMax) : 60.f; if (want != p.hzAsked) { p.hzAsked = want; askRate(app->window, want); LOG("asked for %.0f Hz (screen: up to %.0f, now %.0f)", want, p.hzMax, p.hzNow); }
       gameFrame(pace(dt), dt);
       eglSwapBuffers(p.display, p.surface);
     } else {

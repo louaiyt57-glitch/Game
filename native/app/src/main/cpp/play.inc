@@ -612,13 +612,18 @@ static void perfTick(float raw) {   // looks at windows of 0.7 s; the two slowes
   if (perf.warm > 0) { perf.warm -= raw; perf.sum = perf.top = 0; perf.n = 0; return; }
   static float top2 = 0; const float msr = raw * 1000.f; perf.sum += msr; perf.n++; perf.sinceUp += raw; if (msr > perf.top) { top2 = perf.n > 1 ? perf.top : 0; perf.top = msr; } else top2 = std::max(top2, msr);
   if (perf.sum < 700.f || perf.n < 6) return;
-  const float ms = (perf.sum - perf.top - top2) / (perf.n - 2); perf.sum = perf.top = top2 = 0; perf.n = 0;
+  const float ms = (perf.sum - perf.top - top2) / (perf.n - 2); perf.sum = perf.top = top2 = 0; perf.n = 0; perf.best = std::min(perf.best, ms);
   if (ms > 19.5f && perf.lvl < PERF_N - 1) {
     if (perf.lvl >= 3 && ms < 24.f) return;   // above 40 fps the last steps are not worth their softness
     if (perf.sinceUp < 12.f) perf.upWait = std::min(600.f, perf.upWait * 3.f);   // the step up did not hold: try again much later
     const float want = PERF_K[perf.lvl] * std::sqrt(18.f / ms); int to = perf.lvl + 1; while (to < std::min(PERF_N - 2, perf.lvl + 2) && PERF_K[to] > want) to++;
     perf.lvl = to; perf.warm = .5f; perf.good = 0; perf.sinceUp = 1e9f; return; }
-  if (ms < 17.4f && perf.lvl > 0) { perf.good += .7f; if (perf.good > perf.upWait) { perf.lvl--; perf.good = 0; perf.sinceUp = 0; perf.warm = .5f; } } else perf.good = 0;
+  // Above 60 the slack can be seen, so a sharper picture is taken only when the frame rate stays over 60 with it. Nothing is ever taken away to get beyond 60: steps
+  // down start at the same 19.5 ms on every screen. PERFORMANCE is there for speed: it wants to stay over 80, tries a step when the screen is the limit, and takes it back if that costs too much.
+  const bool fast = SAVE.set.rate && perf.best < 15.2f, quick = fast && SAVE.set.lite; const float cap = 1000.f / (scrNow > 61 ? scrNow : 90.f) + .4f;
+  if (quick && ms > 12.4f && perf.sinceUp < 12.f && perf.lvl < PERF_N - 1) { perf.upWait = std::min(600.f, perf.upWait * 3.f); perf.lvl++; perf.warm = .5f; perf.good = 0; perf.sinceUp = 1e9f; return; }
+  const float up = !fast || perf.lvl <= 0 ? 17.4f : quick && ms < cap ? cap : (quick ? 12.2f : 16.2f) * (PERF_K[perf.lvl] * PERF_K[perf.lvl]) / (PERF_K[perf.lvl - 1] * PERF_K[perf.lvl - 1]);
+  if (ms < up && perf.lvl > 0) { perf.good += .7f; if (perf.good > perf.upWait) { perf.lvl--; perf.good = 0; perf.sinceUp = 0; perf.warm = .5f; } } else perf.good = 0;
 }
 static int msaaWant() { return perf.lvl < 3 ? 4 : perf.lvl < 5 ? 2 : 0; }
 static float renderScale() { return PERF_K[std::max(0, std::min(PERF_N - 1, perf.lvl))] * (SAVE.set.lite ? .8f : 1.f); }   // PERFORMANCE: a third fewer pixels in the 3D picture

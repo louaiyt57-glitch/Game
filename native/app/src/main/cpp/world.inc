@@ -35,7 +35,7 @@ static const int MODES_N = 5;
 enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
 enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE };   // campaign mission kinds (mission.inc)
 
-struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1, fog = 0, lite = 0; };   // lite: the PERFORMANCE choice
+struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1, fog = 0, lite = 0, rate = 1; };   // lite: the PERFORMANCE choice; rate: 0 = 60 frames per second, 1 = as many as the screen can show
 #define BR_FOG 1
 struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int cp = 1, stage = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
   int up[4] = {0, 0, 0, 0}; int elec = 0;   // shared upgrades: engine speed, boost, cannon damage, fire rate (0..5); electric cannon owned
@@ -53,15 +53,15 @@ static float upBoostK() { return 1.f + .06f * SAVE.up[1]; }   // afterburner spe
 static float upDmgK() { return 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
 static float upRateK() { return 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
 // adaptive quality: lvl = step on the resolution ladder (play.inc). Kept in the save file, so a phone starts every run where it settled last time.
-struct Perf { int lvl = 0; float sum = 0, top = 0, warm = 0, good = 0, upWait = 25, sinceUp = 1e9f; int n = 0; };
-static Perf perf;
+struct Perf { int lvl = 0; float sum = 0, top = 0, warm = 0, good = 0, upWait = 25, sinceUp = 1e9f, best = 1e9f; int n = 0; };   // best: the fastest window seen, tells whether the screen really runs above 60
+static Perf perf; static float scrMax = 0, scrNow = 0;   // refresh rate of the screen: the highest it offers and the one it runs at (0: not known)
 static void saveGame() {
   lkDirty = true;
   if (savePath.empty()) return;
   FILE* f = std::fopen(savePath.c_str(), "w"); if (!f) return;
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
-  const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\nfog %d\nlite %d\n", s.shadow, s.radar, s.music, s.fog, s.lite);
+  const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\nfog %d\nlite %d\nrate %d\n", s.shadow, s.radar, s.music, s.fog, s.lite, s.rate);
   std::fprintf(f, "perf %d\n", perf.lvl);
   std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
@@ -86,6 +86,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }
     else if (!std::strcmp(k, "parts")) { ensureOwn(); int n = 0; if (std::fscanf(f, "%d", &n) == 1) for (int i = 0; i < n && i < 4096; i++) { int id; if (std::fscanf(f, "%d", &id) != 1) break; if (id >= 0 && id < (int)SAVE.own.size()) SAVE.own[id] = 1; } }
+    else if (!std::strcmp(k, "rate")) { int v = 1; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.rate = v != 0; }
     else if (!std::strcmp(k, "lite")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.lite = v != 0; }
     else if (!std::strcmp(k, "fog")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.fog = std::max(0, std::min(2, v)); }
     else if (!std::strcmp(k, "gfx")) { Settings& s = SAVE.set; { int mu = 1; if (std::fscanf(f, "%d %d %d", &s.shadow, &s.radar, &mu) == 3) s.music = mu ? 1 : 0; } s.shadow = std::max(0, std::min(2, s.shadow)); s.radar = std::max(0, std::min(1, s.radar)); }

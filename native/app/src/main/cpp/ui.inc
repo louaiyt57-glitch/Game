@@ -75,7 +75,7 @@ static Rect rSizeM() { return {5 * U, 55.5f * U, 10 * U, 10 * U}; }
 static Rect rSizeP() { return {28 * U, 55.5f * U, 10 * U, 10 * U}; }
 static Rect rBuy() { return {SW - 47 * U, SH - 39 * U, 42 * U, 11 * U}; }
 static Rect rCard(int i) { float w = 17.5f * U, gap = 1.4f * U, tot = RK_N * w + (RK_N - 1) * gap, x0 = (SW - tot) / 2; return {x0 + i * (w + gap), SH - 24 * U, w, 21 * U}; }
-static Rect rSetRow(int i) { int col = i < 7 ? 0 : 1, row = i < 7 ? i : i == 14 ? 0 : i - 6; /* PERFORMANCE heads the graphics column */ float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 4 * U), 19 * U + row * 8.5f * U, w, 7.6f * U}; }
+static Rect rSetRow(int i) { int col = i < 7 || i == 13 ? 0 : 1, row = i < 7 ? i : i == 13 ? 7 : i >= 14 ? i - 14 : i - 5; /* PERFORMANCE and FRAME RATE head the graphics column, FPS COUNTER ends the other */ float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 4 * U), 19 * U + row * 8.5f * U, w, 7.6f * U}; }
 static Rect rSetBack() { return {SW - 33 * U, SH - 12.5f * U, 28 * U, 9.5f * U}; }
 static Rect rEnd() { return {5 * U, SH - 12.5f * U, 28 * U, 9.5f * U}; }
 static Rect rEndPanel() { return {SW * .5f - 40 * U, 13 * U, 80 * U, 74 * U}; }
@@ -88,16 +88,17 @@ static const char* const L_PX[] = {"Auto", "1", "2", "3", "4", "5", "6", "7", "8
 static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* const L_ONOFF[] = {"Off", "On"};
 static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
 static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"}; static const char* const L_FOG[] = {"Off", "Light", "Thick"};
+static const char* const L_RATE[] = {"60", "Max"};
 static int sensIdx = 0;
-static Row rows[15];
+static Row rows[16];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
   rows[0] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[1] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[2] = {"CAMERA", &s.cam, 5, L_CAM}; rows[3] = {"SOUND", &s.sound, 2, L_ONOFF};
   rows[4] = {"MUSIC", &s.music, 2, L_ONOFF}; rows[5] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[6] = {"RADAR", &s.radar, 2, L_ONOFF};
-  rows[14] = {"PERFORMANCE", &s.lite, 2, L_ONOFF}; rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
+  rows[14] = {"PERFORMANCE", &s.lite, 2, L_ONOFF}; rows[15] = {"FRAME RATE", &s.rate, 2, L_RATE}; rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
   rows[11] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[12] = {"FAR FOG", &s.fog, 3, L_FOG}; rows[13] = {"FPS COUNTER", &s.fps, 2, L_ONOFF};
 }
-static const int NROWS = 15;
+static const int NROWS = 16;
 
 // ---------- menu actions
 static void setMap(int i) {
@@ -272,7 +273,7 @@ static void drawHud() {
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1), w = std::max(heavyW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.4f * U)) + 9 * U, h = toastS.b.empty() ? 6.2f * U : 9.6f * U, y = std::max(hudY, 17.f) * U;   // message
     smokedBar(SW / 2 - w / 2, y, w, h, .78f * a); drawText(toastS.a.c_str(), SW / 2, y + 1.2f * U, 3.4f * U, rgba(0xffffff, a), 1, false, F_HEAVY); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, y + 5.7f * U, 2.4f * U, rgba(C_AMBER, a), 1, false); }
   if (SAVE.set.fps) { static std::string gpu; static int ep = -1; if (ep != glEpoch) { ep = glEpoch; const char* g = (const char*)glGetString(0x1F01 /* GL_RENDERER */); gpu = g ? std::string(g).substr(0, 24) : ""; }   // one line that says it all in a screenshot: speed, slowest frame of the last second, quality step, picture size, screen, GPU
-    std::snprintf(ro, 96, "%d FPS  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
+    std::snprintf(ro, 96, "%d FPS  %s  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), scrNow > 1 ? (std::to_string((int)std::lround(scrNow)) + " HZ").c_str() : "", (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
   drawControls();
 }
 
@@ -407,8 +408,8 @@ static void drawSettings() {   // also the pause screen
   dimWorld(settingsFromPlay ? .66f : .60f); screenTitle(settingsFromPlay ? "PAUSED" : "SETTINGS");
   { Rect a = rSetRow(0), b = rSetRow(14); drawText("GAME", a.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); drawText("GRAPHICS", b.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); metal(r.x, r.y, r.w, r.h, PN_SLAB); const float cy = r.y + r.h * .5f; drawText(rows[i].name, r.x + 3 * U, cy - 1.4f * U, 2.6f * U, rgba(0xffffff, 1));
-    std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
-    const bool sw = rows[i].n == 2; const float vx = r.x + r.w * .74f;
+    std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else if (rows[i].val == &SAVE.set.rate && SAVE.set.rate && scrMax > 1) v = "MAX (" + std::to_string((int)std::lround(scrMax)) + ")"; else v = rows[i].labels[*rows[i].val];
+    const bool sw = rows[i].labels == L_ONOFF; const float vx = r.x + r.w * .74f;
     if (sw) { bool on = *rows[i].val; float w = 13 * U, h = 5.2f * U, x = vx - w * .5f, y = cy - h * .5f; smokedBar(x, y, w, h, .9f); float kx = on ? x + w * .5f : x; Pt p[4] = {{kx + 1.9f * U, y + .7f * U}, {kx + w * .5f - .4f * U, y + .7f * U}, {kx + w * .5f - 1.6f * U, y + h - .7f * U}, {kx + .7f * U, y + h - .7f * U}}; uint32_t c = on ? rgba(C_CYAN, 1) : rgba(0x55646c, 1); polyFill(p, 4, c, c); drawText(on ? "ON" : "OFF", on ? x + w * .27f : x + w * .73f, cy - 1.15f * U, 2.2f * U, rgba(on ? 0xffffff : C_LABEL, 1), 1, false, F_HEAVY); }
     else { chevrons(vx - r.w * .20f, cy, 2.f * U, 2, rgba(C_CYAN, 1), 1); chevrons(vx + r.w * .20f, cy, 2.f * U, 3, rgba(C_CYAN, 1), 1); drawText(v.c_str(), vx, cy - 1.4f * U, 2.6f * U, rgba(0xffffff, 1), 1, false, F_HEAVY); } }
   if (settingsFromPlay) { drawBtn(rSetBack(), "RESUME", PN_MAIN, false, 3.2f * U, IC_PLAY); drawBtn(rEnd(), "END RUN", PN_WARN, false, 3.2f * U, IC_HOME); } else drawBtn(rSetBack(), "BACK", PN_MAIN, false, 3.2f * U);
@@ -538,7 +539,7 @@ static void settingsTap(float x, float y) {
   if (inRect(rSetBack(), x, y)) { toggleSettings(false); return; }
   if (settingsFromPlay && inRect(rEnd(), x, y)) { toggleSettings(false); endRun("Run ended", "Run Over"); return; }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .55f ? -1 : 1; int& v = *rows[i].val; v = (v + d + rows[i].n) % rows[i].n;
-    if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.px || rows[i].val == &SAVE.set.lite) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
+    if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.rate) { perf.best = 1e9f; perf.warm = 1.f; } if (rows[i].val == &SAVE.set.px || rows[i].val == &SAVE.set.lite) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
 }
 static void nextView() {   // camera button: behind, far behind, cockpit (Settings also has the top and orbit views)
   int& c = SAVE.set.cam; c = c == 0 ? 1 : c == 1 ? 2 : 0; saveGame(); S.snap = true; toast(c == 0 ? "Chase view" : c == 1 ? "Far view" : "Cockpit view", "", .9f);

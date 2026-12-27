@@ -18,6 +18,8 @@ void gameGlInit(int w, int h) {
   applyLookNow(SAVE.rocket); shipVisible = false; previewLevel(); resizeFbo();
 }
 void gameGlLost() { bgWait(); tJobOn = false; nearJobOn = false; glReady = false; gfxLost(); forgetGl(); }
+bool gameMaxRate() { return SAVE.set.rate != 0; }
+void gameScreenRate(float highest, float current) { if (highest > 1) scrMax = highest; if (current > 1) scrNow = current; }
 void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
 bool gameBack() {
   if (settingsOpen) { toggleSettings(false); return true; }
