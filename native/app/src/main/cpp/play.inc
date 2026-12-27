@@ -471,7 +471,7 @@ static void nextLevel();
 static float lockDist = 0; static bool btnGun = false, btnZap = false, lockOn = false; static V3 lockPos, lockVel;   // the gun's aim (enemy.inc) and the fire keys
 #include "drive.inc"
 static void updatePlay(float dt) {
-  if (driving()) { drivePlay(dt); return; } if (dr.st == DV_OUT) { dr.t += dt / DV_TOUT; if (dr.t >= 1) { dr.st = DV_PLANE; dr.t = 0; mountAnim[0] = mountAnim[1] = 0; } }
+  if (driving()) { drivePlay(dt); return; } if (dr.st == DV_OUT) { dr.t += dt / DV_TOUT; if (dr.t >= 1) { dr.st = DV_PLANE; dr.t = 0; } }
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
   const float vSp = R.speed * PL_SPD * upSpeedK(), vBo = R.boost * PL_SPD * upBoostK() * upSpeedK();
   fireCd = std::max(0.f, fireCd - dt); if (ms.on) updateMissile(dt);

@@ -2,7 +2,7 @@
 // high enough, the same button makes it a plane again. Drawing and the folding itself: vehdraw.inc. Included from play.inc before updatePlay.
 //   dr.st: DV_PLANE flying, DV_IN folding into the vehicle, DV_ON driving, DV_OUT unfolding (the plane already flies, only the picture is still changing)
 enum { DV_PLANE, DV_IN, DV_ON, DV_OUT };
-static const float DV_TIN = 1.5f, DV_TOUT = 1.2f, DV_MAXH = 30.f, DV_FLYH = 7.f, DV_G = 20.f;   // seconds each way; how low the plane must be; how high the vehicle must be; gravity
+static const float DV_TIN = 1.8f, DV_TOUT = 1.5f, DV_MAXH = 30.f, DV_FLYH = 7.f, DV_G = 20.f;   // seconds each way; how low the plane must be; how high the vehicle must be; gravity
 struct VSpec { const char* name; const char* hint; float vmax, acc, mu, steer, mass, noise, rpm; bool awd; };   // vmax m/s, mass: against tanks and trees, noise: how far it is heard, rpm: engine pitch
 static const VSpec VSP[RK_N] = {{"RALLY CAR", "Fast and loose on gravel", 60, 16, 1.02f, .60f, 1.f, 1.f, 62, true}, {"ARMOURED TRUCK", "Slow, heavy, rams tanks", 41, 11, .98f, .52f, 4.f, 1.25f, 38, true},
   {"MOUNTAIN BIKE", "Light: jumps and flips", 57, 17, 1.12f, .66f, .4f, .95f, 88, false}, {"SHADOW BIKE", "Fastest and hardest to spot", 74, 20, 1.18f, .60f, .5f, .6f, 120, false}, {"GIANT 4X4", "Climbs anything", 50, 15, 1.06f, .55f, 3.f, 1.15f, 44, true}};
@@ -52,7 +52,7 @@ static void driveIn() {
 }
 static void driveOut() {
   V3 h = dr.hv.len() > 4 ? dr.hv.norm() : hdF(dr.hd); const float sp = std::max(50.f, dr.hv.len()); fwdV = (h + V3(0, .30f, 0)).norm(); rgtV = fwdV.cross(V3(0, 1, 0)).norm(); upV = rgtV.cross(fwdV).norm(); vel = fwdV * sp; S.speed = sp; S.yaw = std::atan2(-fwdV.x, -fwdV.z); S.pitch = std::asin(fwdV.y); S.yawV = S.pitchV = S.roll = 0; gRollV = gPitchV = 0; S.sx = S.sy = 0;
-  S.throttle = std::max(S.throttle, .9f); S.energy = std::max(S.energy, .6f); S.grounded = false; dr.st = DV_OUT; dr.t = 0; btnGas = btnBrk = false; mountAnim[0] = mountAnim[1] = 0; knockV = V3(); sWhoosh(); sClank(1.2f); sServo(420, 980, .6f); toast(cur().name, "Airborne", 1.3f);
+  S.throttle = std::max(S.throttle, .9f); S.energy = std::max(S.energy, .6f); S.grounded = false; dr.st = DV_OUT; dr.t = 0; btnGas = btnBrk = false; mountAnim[0] = mountAnim[1] = 1; knockV = V3(); sWhoosh(); sClank(1.2f); sServo(420, 980, .6f); toast(cur().name, "Airborne", 1.3f);
 }
 // ---------- a ramp on call, so there is always a high place to jump from: it unfolds ahead where the ground allows it and throws the vehicle up at any speed.
 // Where nothing fits (a pit, a beach, a cliff edge) the charge goes off right under the wheels instead.
