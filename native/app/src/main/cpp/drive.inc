@@ -32,7 +32,7 @@ static bool dbgFlat = false;   // desktop tests: an endless flat plain
 #endif
 static float vGround(float x, float z) { VG_FLAT return std::max(terrIce ? gH(x, z) : terrainH(x, z), rampH(x, z)); }   // what the wheels stand on: the lake bed, not the water
 static bool dryAt(float x, float z, float m = .6f) { return terrIce || terrainH(x, z) > gTP.wl + m; }
-static float surfGrip(float x, float z) { if (terrIce) return terrainH(x, z) <= gTP.wl + .1f ? .34f : .74f; return SAVE.map == 1 || SAVE.map == 7 ? .88f : 1.f; }   // lake ice, snow, sand, soil
+static float surfGrip(float x, float z) { if (terrIce) return terrainH(x, z) <= gTP.wl + .1f ? .34f : .74f; return landId() == 1 || landId() == 7 ? .88f : 1.f; }   // lake ice, snow, sand, soil
 static V3 hdF(float h) { return V3(-std::sin(h), 0, -std::cos(h)); }
 static V3 hdR(float h) { return V3(std::cos(h), 0, -std::sin(h)); }
 

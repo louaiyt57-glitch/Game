@@ -30,9 +30,9 @@ static const int MAPS_N = 9;
 #include "terrain.inc"
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Strike, defend, escort, race · boss every 5 stages", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
-  {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}};
-static const int MODES_N = 5;
-enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
+  {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}, {"open", "Open world", "Every land in one · never ends · no enemies", true}};
+static const int MODES_N = 6;
+enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE, MD_OPEN };   // MD_OPEN is only chosen in the menu: while it runs S.mode is MD_FREE (no damage, no goal) and owOn is set
 enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE };   // campaign mission kinds (mission.inc)
 
 struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1, fog = 0; };
@@ -44,7 +44,8 @@ static bool lkDirty = true;
 static const int UP_MAX = 5, ELEC_COST = 3000;
 static int upCost(int i);
 static float upSpeedK(); static float upBoostK(); static float upDmgK(); static float upRateK();
-static Save SAVE; static std::string savePath;
+static Save SAVE; static std::string savePath; static uint32_t owCount = 0;   // open worlds entered so far
+static int landId() { return owOn ? owHere : SAVE.map; }
 static void ensureOwn() { partsInit(); if (SAVE.own.size() != PARTS.size()) SAVE.own.resize(PARTS.size(), 0); }
 static bool partOwned(int id) { ensureOwn(); return id >= 0 && id < (int)PARTS.size() && SAVE.own[id]; }
 static int upCost(int i) { int L = SAVE.up[i]; return 250 * (L + 1) * (L + 2) / 2; }   // 250, 750, 1500, 2500, 3750
@@ -62,7 +63,7 @@ static void saveGame() {
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\nfog %d\n", s.shadow, s.radar, s.music, s.fog);
-  std::fprintf(f, "perf %d\n", perf.lvl);
+  std::fprintf(f, "perf %d\nworlds %u\n", perf.lvl, owCount);
   std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
   ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
@@ -82,6 +83,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &SAVE.cp, &SAVE.stage);
     else if (!std::strcmp(k, "upg")) { std::fscanf(f, "%d %d %d %d %d", &SAVE.up[0], &SAVE.up[1], &SAVE.up[2], &SAVE.up[3], &SAVE.elec); for (int& u : SAVE.up) u = std::max(0, std::min(5, u)); }
     else if (!std::strcmp(k, "perf")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) perf.lvl = std::max(0, std::min(5, v)); }
+    else if (!std::strcmp(k, "worlds")) std::fscanf(f, "%u", &owCount);
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }
@@ -91,7 +93,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
-  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
+  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE && SAVE.mode != MD_OPEN) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
   SAVE.cp = std::max(1, std::min(496, SAVE.cp - (SAVE.cp - 1) % 5)); SAVE.stage = std::max(1, std::min(SAVE.cp, SAVE.stage - (SAVE.stage - 1) % 5));   // start stages are 1, 6, 11 ... up to the last boss beaten
   ensureOwn(); for (int c = 0; c < CT_N; c++) { int e = SAVE.equip[c]; if (e < -1 || e >= (int)PARTS.size() || (e >= 0 && (PARTS[e].cat != c || !SAVE.own[e]))) SAVE.equip[c] = -1; }
   lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
@@ -141,7 +143,7 @@ struct Target {
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
 #include "flora.inc"
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<V3> stones; };
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<V3> stones; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;

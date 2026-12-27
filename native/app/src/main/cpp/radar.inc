@@ -33,9 +33,11 @@ static bool radarTap(float x, float y) {   // true (and zoom cycled) when the to
 static inline void radarTriC(float ax, float ay, uint32_t ca, float bx, float by, uint32_t cb, float qx, float qy, uint32_t cq) { uiTri(ax, ay, ca, bx, by, cb, qx, qy, cq); }
 // terrain map: world-aligned polar grid around the player, sampled only when you have moved a little or the range changed (cheap), then
 // turned to the view every frame. Each vertex carries its colour, so the GPU blends it smoothly - no blocky mosaic.
+static uint32_t radarKey() { return owOn ? 0x4f570000u + ow.gen : gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map; }
 static const int RD_NR = 14, RD_NS = 48;
 static float rdOx[RD_NR + 1][RD_NS], rdOz[RD_NR + 1][RD_NS]; static uint32_t rdCol[RD_NR + 1][RD_NS]; static V3 rdP(1e9f, 0, 0); static float rdRng = -1, rdT = -1; static uint32_t rdMap = 0xffffffffu;
-static uint32_t radarLandC(float h, float lit) {
+static void radarShift(float dx, float dz) { rdP.x -= dx; rdP.z -= dz; }
+static uint32_t radarLandC(float h, float lit, const TPal& gTPal) {
   uint32_t c;
   if (h <= gTP.wl + .4f) { float d = clampf((h - (gTP.wl - 40.f)) / 40.f, 0.f, 1.f); c = gTPal.lava ? radarMixC(0x7a2a10, 0xd8641e, d) : radarMixC(radarMixC(gTPal.deep, 0x16365e, .35f), radarMixC(gTPal.water, 0x3a7fb8, .3f), d * .7f + .2f); lit = 1.f; }
   else { float t = clampf((h - gTP.wl) / 330.f, 0.f, 1.f); c = t < .36f ? radarMixC(gTPal.low, gTPal.mid, t / .36f) : t < .7f ? radarMixC(gTPal.mid, gTPal.rock, (t - .36f) / .34f) : radarMixC(gTPal.rock, gTPal.high, (t - .7f) / .3f);
@@ -46,7 +48,7 @@ static uint32_t radarLandC(float h, float lit) {
   return c;
 }
 static void radarSample(V3 P, float RNG) {   // heights on the polar grid, one light blur (broad shapes read better than every gully), then slope light from the grid itself
-  rdP = P; rdRng = RNG; rdT = S.t; rdMap = gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map; V3 sd(env.sunD.x, 0, env.sunD.z); sd = sd.len() < .05f ? V3(.6f, 0, .8f) : sd.norm();
+  rdP = P; rdRng = RNG; rdT = S.t; rdMap = radarKey(); V3 sd(env.sunD.x, 0, env.sunD.z); sd = sd.len() < .05f ? V3(.6f, 0, .8f) : sd.norm();
   static float h0[RD_NR + 1][RD_NS], h1[RD_NR + 1][RD_NS]; const float dr = RNG / RD_NR, dth = 6.2832f / RD_NS;
   for (int i = 0; i <= RD_NR; i++) for (int j = 0; j < RD_NS; j++) {
     float a = j * dth, r = dr * i, ox = std::cos(a) * r, oz = std::sin(a) * r; rdOx[i][j] = ox; rdOz[i][j] = oz;
@@ -61,7 +63,8 @@ static void radarSample(V3 P, float RNG) {   // heights on the polar grid, one l
       float dhr = (h1[ii][j] - h1[i - 1][j]) / (dr * (ii - i + 1)), dht = (h1[i][jp] - h1[i][jm]) / (2.f * dr * i * dth);
       float gx = dhr * cr - dht * sr, gz = dhr * sr + dht * cr; lit = .86f + (gx * sd.x + gz * sd.z) * 1.6f; }
     lit = clampf(lit, .5f, 1.3f); if (i == RD_NR) lit *= .8f; else if (i == RD_NR - 1) lit *= .93f;   // soft vignette at the rim
-    rdCol[i][j] = radarLandC(h1[i][j], lit);
+    if (owOn) { OwW W; static TPal q; owLands(gOX + P.x + rdOx[i][j], gOZ + P.z + rdOz[i][j], W); owPal(W, q); rdCol[i][j] = radarLandC(h1[i][j], lit, q); }
+    else rdCol[i][j] = radarLandC(h1[i][j], lit, gTPal);
   }
 }
 static void drawRadar() {
@@ -76,7 +79,7 @@ static void drawRadar() {
   const uint32_t NAVY = 0x060b0e;
   radarDisc(cx, cy, R + .4f * U, rgba(0x0d1418, .92f), 40);
   // terrain
-  { V3 dP = P - rdP; if (rdRng != RNG || rdT < 0 || rdMap != (gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map) || S.t < rdT || S.t - rdT > .6f || dP.x * dP.x + dP.z * dP.z > (RNG / RD_NR * .2f) * (RNG / RD_NR * .2f)) radarSample(P, RNG);
+  { V3 dP = P - rdP; if (rdRng != RNG || rdT < 0 || rdMap != radarKey() || S.t < rdT || S.t - rdT > .6f || dP.x * dP.x + dP.z * dP.z > (RNG / RD_NR * .2f) * (RNG / RD_NR * .2f)) radarSample(P, RNG);
     static float sx[RD_NR + 1][RD_NS], sy[RD_NR + 1][RD_NS]; float offx = rdP.x - P.x, offz = rdP.z - P.z;
     for (int i = 0; i <= RD_NR; i++) for (int j = 0; j < RD_NS; j++) {
       float ox = rdOx[i][j] + offx, oz = rdOz[i][j] + offz, a = ox * rH.x + oz * rH.z, b = ox * fH.x + oz * fH.z, x = a * k, y = -b * k;

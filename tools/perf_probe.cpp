@@ -1,7 +1,7 @@
 // What a frame costs the phone, counted on a desktop: geometry sent to the GPU per pass, bytes uploaded, and the main thread's own time per frame
 // (draw calls are swallowed, so only the game's work is timed). Runs on any version of the game, for before / after comparisons.
 //   WHEELS=1..5 in the environment: drive that plane's vehicle instead of flying (needs drive.inc); LOW=1: fly 12 m above the ground, to compare with it
-//   perf_probe <map 0-8> [seconds] [level]     build like shot_gfx (README)
+//   perf_probe <map 0-8, 9 = the open world> [seconds] [level]     build like shot_gfx (README)
 #define BR_DBG 1
 #include <GLES2/gl2.h>
 #include <cstdint>
@@ -27,7 +27,7 @@ static void xBD(GLenum t, GLsizeiptr n, const void* d, GLenum u) { upB += n; if 
 #include <EGL/egl.h>
 #include <unistd.h>
 int main(int argc, char** argv) {
-  const int W = 1230, H = 540, map = argc > 1 ? atoi(argv[1]) : 0; const float secs = argc > 2 ? atof(argv[2]) : 20; const int lvl = argc > 3 ? atoi(argv[3]) : 0;
+  const int W = 1230, H = 540, map = argc > 1 ? atoi(argv[1]) : 0, open = map == 9; const float secs = argc > 2 ? atof(argv[2]) : 20; const int lvl = argc > 3 ? atoi(argv[3]) : 0;
   EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, 0, 0); eglBindAPI(EGL_OPENGL_ES_API);
   EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE}; EGLConfig cfg; EGLint n; eglChooseConfig(d, ca, &cfg, 1, &n);
   EGLint pa[] = {EGL_WIDTH, W, EGL_HEIGHT, H, EGL_NONE}; EGLSurface s = eglCreatePbufferSurface(d, cfg, pa); EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
@@ -36,11 +36,11 @@ int main(int argc, char** argv) {
   bgSync = false;   // as on the phone
 #endif
   const int wheels = getenv("WHEELS") ? atoi(getenv("WHEELS")) : 0; const float alt = getenv("LOW") ? 12.f : 70.f; if (wheels) { SAVE.owned = 31; SAVE.rocket = wheels - 1; }
-  settingsOpen = false; S.pause = false; S.state = 0; SAVE.mode = MD_CAMPAIGN; setMap(map); gameFrame(1 / 60.f); gfxSeed = 777; gameTouch(0, 1, rLaunch().x + 5, rLaunch().y + 5); gameTouch(2, 1, 0, 0); gameFrame(1 / 60.f);
+  settingsOpen = false; S.pause = false; S.state = 0; SAVE.mode = open ? 5 : MD_CAMPAIGN; setMap(open ? 0 : map); gameFrame(1 / 60.f); gfxSeed = 777; gameTouch(0, 1, rLaunch().x + 5, rLaunch().y + 5); gameTouch(2, 1, 0, 0); gameFrame(1 / 60.f);
   std::map<GLuint, const char*> nm = {{progW[WV_GROUND], "ground"}, {progW[WV_WATER], "water"}, {progW[WV_OBJECT], "objects"}, {progW[WV_FOLIAGE], "trees"}, {progSh, "shadow solid"}, {progShF, "shadow trees"}};
   std::vector<double> ms; std::vector<long> up; const int N = (int)(secs * 60); V3 dir = V3(.25f, 0, -1).norm(), p(0, 0, 500); memset(nV, 0, sizeof nV); memset(nD, 0, sizeof nD);
   for (int i = 0; i < N; i++) { perf.lvl = lvl; perf.warm = 9; p += dir * (75.f / 60); V3 a = dir; if (i % 1200 > 600) a = V3(-dir.x, 0, -dir.z); if (i % 1200 == 601) {} dir = rotAxis(dir, V3(0, 1, 0), .0025f);
-    float h = -1e9f; for (int k = 0; k < 6; k++) h = std::max(h, gH(p.x + dir.x * k * 40, p.z + dir.z * k * 40)); p.y += (h + alt - p.y) * .02f; if (i == 0) p.y = h + alt;
+    if (i == 0 && open) p = shipPos; float h = -1e9f; for (int k = 0; k < 6; k++) h = std::max(h, gH(p.x + dir.x * k * 40, p.z + dir.z * k * 40)); p.y += (h + alt - p.y) * .02f; if (i == 0) p.y = h + alt;
 #if __has_include("../native/app/src/main/cpp/drive.inc")
     if (wheels) { S.hull = 5; S.invuln = 0; if (dr.st == DV_PLANE) for (int k = 0; k < 4000; k++) { const V3 q((mulberry(gfxSeed) % 1000 - 500.f) * .5f * WK, 0, (mulberry(gfxSeed) % 1000 - 500.f) * .5f * WK); shipPos = V3(q.x, gH(q.x, q.z) + 12, q.z); if (terrainN(q.x, q.z).y > .97f && canDrive() && !boxAt(shipPos, 9.f)) { driveButton(); break; } } btnGas = true; stick.id = 1; stick.x = std::sin(i * .02f) * .5f; } else
 #endif

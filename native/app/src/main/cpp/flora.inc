@@ -88,7 +88,7 @@ static void floraBuild() {
 }
 // ---------- forests: trees are kept as a list per 110 m cell. The far mesh always exists; the detailed one is made when you come near and dropped when you leave.
 struct TInst { V3 pos; float yaw, w, h, tint; uint8_t kind, var; V3 leafA, leafB; float snow; };
-struct TreeCell { V3 c; float r = 0; std::vector<TInst> t; Mesh far, near; bool vis = true; };
+struct TreeCell { V3 c; float r = 0; std::vector<TInst> t; Mesh far, near; bool vis = true; float fx = 0, fz = 0, nx = 0, nz = 0, born = -1e9f, snow = 0; V3 trunk; };   // open world: how far the origin moved since the far / near mesh was made; when it appeared; its own snow and bark
 static const float TCELL = 110.f; static bool treesFresh = true;   // treesFresh: a new world was just built, make all the detailed trees around you at once
 static void treeVert(std::vector<Vert>& o, const TInst& T, V3 lp, V3 n, float u, float v, V3 col, float sway, float cs, float sn) {
   V3 N(n.x * cs + n.z * sn, n.y, -n.x * sn + n.z * cs); auto b = [](float f) { return (uint8_t)(clampf(f, 0.f, 1.f) * 255.f); }; const float x = lp.x * T.w, z = lp.z * T.w; o.push_back({T.pos.x + x * cs + z * sn, T.pos.y + lp.y * T.h, T.pos.z - x * sn + z * cs, N.x, N.y, N.z, u, v, b(col.x), b(col.y), b(col.z), b(sway * .6f)});

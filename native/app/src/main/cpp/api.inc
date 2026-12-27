@@ -6,7 +6,7 @@ static void forgetGl() {   // the EGL context is gone: drop every GL id without 
   for (auto& r : houseGeos) for (auto& h : r) { h.m = Mesh(); h.built = false; }
   tankBody = Mesh(); tankTurret = Mesh(); beaconTall = Mesh(); beaconSmall = Mesh(); ringMesh = Mesh(); allyMesh[0] = Mesh(); allyMesh[1] = Mesh(); allyProp = Mesh(); shipA = Mesh(); shipR = Mesh(); shipSurf.clear(); cubeMesh = Mesh(); shipLookIdx = -1;
   for (int i = 0; i < 4; i++) texWallT[i] = 0; texConcT = texDarkT = texRustT = texGroundT = texHazT = 0; for (int i = 0; i < K_N; i++) matK[i] = Mat(); matGround = Mat();
-  curMapIdx = -1; tFlora = 0; enemyForgetGl(); vehForgetGl();
+  owForgetGl(); curMapIdx = -1; tFlora = 0; enemyForgetGl(); vehForgetGl();
 }
 void gameSetSavePath(const char* path) { savePath = path ? path : ""; loadGame(); initRows(); }
 void gameGlInit(int w, int h) {
@@ -17,7 +17,7 @@ void gameGlInit(int w, int h) {
   if (S.state == 1 || S.state == 2) { S.state = 0; S.pause = false; settingsOpen = false; }
   applyLookNow(SAVE.rocket); shipVisible = false; previewLevel(); resizeFbo();
 }
-void gameGlLost() { bgWait(); tJobOn = false; nearJobOn = false; glReady = false; gfxLost(); forgetGl(); }
+void gameGlLost() { bgWait(); tJobOn = false; nearJobOn = false; owJobsDrop(); glReady = false; gfxLost(); forgetGl(); }
 void gameResize(int w, int h) { SW = w; SH = h; U = SH / 100.0f; if (glReady) resizeFbo(); }
 bool gameBack() {
   if (settingsOpen) { toggleSettings(false); return true; }
@@ -33,6 +33,7 @@ void gameFrame(float rawDt, float realDt) {
   if (hitStop > 0 && S.state == 1) { hitStop -= dt; dt *= .06f; }   // impact frame
   if (S.state == 1 && !S.pause) perfTick(realDt);
   S.t += dt; frameDt = dt; postT = std::fmod(S.t, 64.f); bool paused = S.pause || settingsOpen;
+  if (owOn && !paused) owTick(dt);
   if (!paused) {
     if (S.state == 1) { throttleTick(dt); updatePlay(dt); updateClones(dt); }
     else if (S.state == 2) S.deadT -= dt;
@@ -42,7 +43,7 @@ void gameFrame(float rawDt, float realDt) {
     updateSurfaces(dt); updateJetFx(dt); S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14);
     flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
   }
-  bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aMusic = (SAVE.set.music && SAVE.set.sound) ? (S.state == 1 ? (S.pause ? .25f : 1.f) : .7f) : 0.f; aMusicBpm = bossActive() ? 142.f : S.state == 1 ? 120.f : 96.f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f; aBurn = on && S.boostOn ? .9f : 0.f;
+  bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aMusic = (SAVE.set.music && SAVE.set.sound) ? (S.state == 1 ? (S.pause ? .25f : 1.f) : .7f) : 0.f; aMusicBpm = bossActive() ? 142.f : S.state == 1 ? 120.f : 96.f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f; aBurn = on && S.boostOn ? .9f : 0.f; aRain = owOn && on ? oe.rain : 0.f; if (owOn && on) aWind = aWind + .05f * oe.wind;
   { const bool dv = on && driving(); aVeh = dv ? (dr.st == DV_IN ? .75f * tsm(.55f, .95f, dr.t) : .62f + .38f * (btnGas ? 1.f : dr.rpm * .4f)) : 0.f; aVehEl = dr.kind == VK_FUTURE; if (dv) { aVehF = VSP[dr.kind].rpm * (.42f + 1.75f * dr.rpm); aVehLoad = btnGas ? 1.f : .15f; } aSkid = dv ? clampf(dr.skid + (dr.air || dr.st != DV_ON ? 0.f : std::min(.16f, dr.hv.len() * .003f)), 0.f, 1.f) : 0.f; if (driving()) { aEngOn = dr.st == DV_IN && dr.t < .5f && on ? 1.f : 0.f; aBurn = 0; } }
   if (S.state == 0 || S.state == 4) updateCamera(dt, 0); else if (S.state == 3) updateCamera(dt, 1); else if (!paused || S.state == 1) updateCamera(dt, 2);
   static float cullT = 0; cullT += dt; if (cullT > .25f) { cullT = 0; distCull(); }

@@ -341,6 +341,7 @@ static void collideTargets(float R) {
     if (t->alive) { knockV = V3(nx, ny, nz) * 26; S.speed *= .5f; vel = vel * .55f; sparkBurst(p, nx, ny, nz, 14); }
   }
 }
+static void owChunks(bool force); static void owBegin(); static void owStart();   // openenv.inc
 static void modeTick(float dt) {
   int m = S.mode;
   if (m == MD_HOUSES) { S.timeLeft -= dt; if (S.timeLeft <= 0) { S.timeLeft = 0; int b = S.kills * 50; S.score += b; award(b); endRun("Time up", "Strike Over"); } }
@@ -359,7 +360,7 @@ static void modeTick(float dt) {
     }
   } else if (m == MD_FREE) S.dist += vel.len() * dt;
   else if (m == MD_CAMPAIGN) { missionTick(dt); if (S.state != 1) return; }
-  if (S.inf) updateChunks(false);
+  if (owOn) owChunks(false); else if (S.inf) updateChunks(false);
 }
 // ---------- pilot flight (CONTROLS: Free): the plane is a free rigid body - roll about the nose, pitch about the wings, any attitude incl. inverted and loops.
 //   stick X: up to 85% = bank angle (the plane holds the bank and carves the turn by itself), full deflection = continuous barrel roll.
@@ -635,13 +636,14 @@ static const char* modeToastA[5] = {nullptr, "Endless", "Free flight", "House st
 static const char* modeToastB[5] = {nullptr, "Infinite map - blast targets - survive", "No goal - no damage - just fly", "90 s - every house adds 2 s", "Fly through all 10 rings - beat the clock"};
 static void startRun() {
   const Rocket& R = cur(); applyLookNow(SAVE.rocket);
-  S.mode = SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, SAVE.stage) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
+  const bool open = SAVE.mode == MD_OPEN; S.mode = open ? MD_FREE : SAVE.mode; S.inf = MODES[SAVE.mode].inf; S.score = 0; S.runCoins = 0; S.hull = R.hull; S.level = SAVE.mode == MD_CAMPAIGN ? std::max(1, SAVE.stage) : 1; S.combo = 1; S.comboT = 0; S.clearT = 0; S.shake = 0; S.pause = false;
   jetFxReset(); vfxReset(); S.kills = 0; S.dist = 0; S.timeLeft = 90; S.raceT = 0; S.raceDone = false; S.ringI = 0; S.hasPrev = false; S.endKick.clear(); S.endTitle.clear();
   { const int keep = perf.lvl; perf = Perf(); perf.lvl = keep; perf.warm = 2; }   // start where the phone settled last time
   resizeFbo(); delayed.clear();
-  applyMap(SAVE.map); resetShip(); resetCombat(); if (S.inf) initInfinite(); else buildLevel(); missionInit();
+  applyMap(open ? 0 : SAVE.map); resetShip(); resetCombat(); if (open) owBegin(); else if (S.inf) initInfinite(); else buildLevel(); missionInit();
   S.state = 1; shipVisible = true; shipScale = SHIP_S * shipK(); shipBodyRoll = 0; resultsOpen = false; stageStatsReset();
-  if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
+  if (open) owStart();
+  else if (S.mode != MD_CAMPAIGN) toast(modeToastA[S.mode], modeToastB[S.mode], 2.6f);
   else if (gMission == MS_STRIKE) { int n = 0, k = 0; for (Target* t : targets) { if (!t->deco) n++; if (t->tank) k++; } toast("Stage " + std::to_string(S.level) + (bossStage(S.level) ? " - BOSS AT THE END" : ""), "Destroy " + std::to_string(n) + " targets - " + std::to_string(k) + " are tanks", 2.8f); }
 }
 // ---------- results after each campaign stage: 1 star for clearing, +1 for 30% accuracy, +1 for losing at most one hull point
@@ -664,10 +666,13 @@ static void ensurePreview() { if (infActive) previewLevel(); }
 
 // light of the current map in linear units, set once per frame. The palettes were picked by eye on screen, so they are squared to get back to light.
 static void fogScale(float k) { glUniform2f(wU[U_FG], fogS, fogK * k); }
+static void owSky();   // openenv.inc
 static void lightSetup() {
+  if (owOn) owSky();
   linSun = sq3(env.sunC) * 1.85f; linHemi = sq3(env.hemiS) * 1.12f + sq3(env.fogC) * .12f; linHemiG = sq3(env.hemiG) * .8f + linSun * (.035f * std::max(env.sunD.y, .2f)); linFogD = env.fogD * .30f; fogSetup(); nightK = 1.f - tsm(.25f, .32f, linHemi.y);
 }
 static V3 projectPt(V3 p, bool& behind);
+static GLuint skyProgBase() { return progS; }
 static uint32_t frameNo = 0;   // counts rendered frames
 #include "clouds.inc"
 #include "jetfx.inc"
@@ -732,16 +737,18 @@ struct NearJob : BgJob { uint32_t gen = 0; Chunk* c = nullptr; size_t k = 0; std
 static NearJob nearJob; static bool nearJobOn = false;
 static void treesUpdate(bool all) {   // the background thread makes the detailed cells a little before they are needed; they are swapped in complete
   static std::vector<Vert> v; float bd = 1e9f; Chunk* bc = nullptr; size_t bk = 0;
-  if (nearJobOn && nearJob.done.load(std::memory_order_acquire)) { nearJobOn = false; if (nearJob.gen == worldGen) { TreeCell& q = nearJob.c->trees[nearJob.k]; if (!q.near.vbo) q.near = uploadMesh(nearJob.d.v, nearJob.d.i); } }
+  if (nearJobOn && nearJob.done.load(std::memory_order_acquire)) { nearJobOn = false; if (nearJob.gen == worldGen) { TreeCell& q = nearJob.c->trees[nearJob.k]; if (!q.near.vbo) { q.near = uploadMesh(nearJob.d.v, nearJob.d.i); q.nx = q.nz = 0; } } }
   for (Chunk* c : chunks) for (size_t k = 0; k < c->trees.size(); k++) { TreeCell& q = c->trees[k]; const float d = std::max(0.f, q.c.dist(camPos) - q.r);
     if (q.near.vbo) { if (d > TREE_R + 130.f) q.near.release(); }
-    else if (d < TREE_R + 80.f) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); } else if (d < bd) { bd = d; bc = c; bk = k; } } }
-  if (bc && !nearJobOn) { NearJob& j = nearJob; j.gen = worldGen; j.c = bc; j.k = bk; j.t = bc->trees[bk].t; nearJobOn = true; j.run = [&j] { j.v.clear(); for (const TInst& T : j.t) stampTree(j.v, T); weldMesh(j.v, j.d); }; bgStart(j); }
+    else if (d < TREE_R + 80.f) { if (all) { v.clear(); for (const TInst& T : q.t) stampTree(v, T); q.near = makeMesh(v); q.nx = q.nz = 0; } else if (d < bd) { bd = d; bc = c; bk = k; } } }
+  if (bc && !nearJobOn && !owWantShift) { NearJob& j = nearJob; j.gen = worldGen; j.c = bc; j.k = bk; j.t = bc->trees[bk].t; nearJobOn = true; j.run = [&j] { j.v.clear(); for (const TInst& T : j.t) stampTree(j.v, T); weldMesh(j.v, j.d); }; bgStart(j); }
 }
+static void owDrawTrees(size_t n, const std::function<std::pair<TreeCell*, bool>(size_t)>& get);   // openenv.inc
 static void drawTrees(bool shadow) {
   struct Ref { float d; TreeCell* q; }; static std::vector<Ref> ord; ord.clear(); const float R = TREE_R + 20.f, far = std::min(3200.f, fogFar);
   for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; ord.push_back({d, &q}); }
   if (ord.empty()) return; if (!shadow) std::sort(ord.begin(), ord.end(), [](const Ref& a, const Ref& b) { return a.d < b.d; });   // perf: nearest first, what stands behind is rejected before it is shaded
+  if (owOn) { owDrawTrees(ord.size(), [&](size_t i) -> std::pair<TreeCell*, bool> { return {ord[i].q, !shadow && ord[i].q->near.vbo && ord[i].d < R}; }); return; }
   Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m);
   for (const Ref& o : ord) drawMesh(!shadow && o.q->near.vbo && o.d < R ? o.q->near : o.q->far, M4());
 }
@@ -749,7 +756,7 @@ static void drawPlayer(const M4& base, float flameL, bool on); static void drawR
 static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
-    for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
+    for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, c->ox != 0 || c->oz != 0 ? mul(mTrans(c->ox, 0, c->oz), sm) : sm); } }
   { drawSolid = false; std::memcpy(wU, wUSh[1], sizeof(GLint) * U_N); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N); glUseProgram(progSh); drawSolid = true; }
   for (Target* t : targets) {
     if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
@@ -810,11 +817,12 @@ static void warmShaders() {
   for (int v = 0; v < WV_N; v++) go(progW[v], v == WV_WATER ? 1 : 0); go(progW[WV_OBJECT], 1); go(progS, 0); go(progP, 1); go(progP, 2); go(progV, 3); go(progJ, 3); go(progK, 1); go(progQ, 3); go(progWk, 1); go(progT, 3); go(progR, 1); go(progX, 3);
   glDisable(GL_BLEND); glDepthMask(GL_TRUE); glDeleteBuffers(1, &vb); glUseProgram(0);
 }
+#include "openenv.inc"
 static void renderScene() {
-  resizeFbo(); warmShaders(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
+  owProgs(); resizeFbo(); warmShaders(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
   frameNo++; { static V3 last; V3 cv = (camPos - last) * (1.f / std::max(.004f, frameDt)); last = camPos; if (cv.len() > 400.f) cv = V3(); terrainUpdate(camPos, cv); } setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
-  const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != SAVE.map) buildClouds(SAVE.map);
+  const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != cloudKey()) buildClouds(cloudKey());
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   drawCalls = 0; glDisable(GL_CULL_FACE);
@@ -822,11 +830,11 @@ static void renderScene() {
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, T_LV - 1, fogFar); useW(WV_OBJECT); }
+  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, T_LV - 1, fogFar); if (owOn) owUnbind(); useW(WV_OBJECT); }
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
     for (int key = 0; key < K_N; key++) { bool set = false;
-      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (fogK > 0 && (m.m.c * WK).dist(camPos) - m.m.r * WK > fogFar) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); roadUniforms(); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
+      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (fogK > 0 && m.m.c.dist(camPos) - m.m.r > fogFar) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); roadUniforms(); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, c->ox != 0 || c->oz != 0 ? mul(mTrans(c->ox, 0, c->oz), sm) : sm); } if (set && key == K_ROCK) { if (owOn) owUnbind(); useW(WV_OBJECT); } } }
   useW(WV_FOLIAGE); drawTrees(false); useW(WV_OBJECT);
   if (fogK > 0) fogScale(.45f);
   // targets (opaque parts)
@@ -846,14 +854,14 @@ static void renderScene() {
   if (fogK > 0) fogScale(1.f);
   // sky (rotation-only view). perf: drawn after everything solid, on the far plane, so it is only shaded where it shows; the water comes after it because it lets things through
   { M4 vr = view; vr.m[12] = vr.m[13] = vr.m[14] = 0; M4 svp = mul(proj, vr);
-    glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
-    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform1f(uLoc(progS, "u_star"), nightK); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform4f(uLoc(progS, "u_fk"), sq3(env.fogC).x, sq3(env.fogC).y, sq3(env.fogC).z, fogEff() * 150.f); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f));
+    const GLuint progS = owOn ? owSkyProg() : skyProgBase(); glUseProgram(progS); glUniformMatrix4fv(uLoc(progS, "u_vp"), 1, GL_FALSE, svp.m); glUniform1i(uLoc(progS, "u_tex"), 0);
+    const V3 sk = linSun * (MAPS[curMapIdx].sunI > 0 ? 1.f : 0.f); glUniform1f(uLoc(progS, "u_star"), nightK); glUniform3f(uLoc(progS, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(progS, "u_sunC"), sk.x, sk.y, sk.z); glUniform4f(uLoc(progS, "u_fk"), sq3(env.fogC).x, sq3(env.fogC).y, sq3(env.fogC).z, fogEff() * 150.f); glUniform1f(uLoc(progS, "u_disc"), std::cos(MAPFX[curMapIdx].discR * .42f)); if (owOn) owSkyUniforms(progS);
     glDepthMask(GL_FALSE); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, owOn ? owSkyTex() : tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
     glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
   if (vehShown() || (ramp.on && S.state == 1)) drawRamp();
-  drawWater(camPos, fogFar);
+  drawWater(camPos, fogFar); if (owOn) owUnbind();
   if (fogK > 0) fogScale(.30f); drawEnemies(); drawEnemyMissiles(); if (fogK > 0) { useW(WV_OBJECT); fogScale(1.f); }
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
