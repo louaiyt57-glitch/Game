@@ -3,6 +3,8 @@
 void gameSetSavePath(const char* path);
 void gameGlInit(int w, int h);
 void gameGlLost();
+bool gameMaxRate();                                     // the player wants the highest refresh rate of the screen, not 60
+void gameScreenRate(float highest, float current);      // refresh rates in Hz
 void gameResize(int w, int h);
 void gameTouch(int action, int id, float x, float y);   // 0 down, 1 move, 2 up
 bool gameBack();                                        // true if handled
