@@ -7,27 +7,33 @@ static void mSplit(const std::vector<Vert>& in, int axis, float at, std::vector<
     int s = 0; for (int k = 0; k < 3; k++) if ((g(v[k]) > at) == (n == 1)) s = k; const Vert &a = v[s], &b = v[(s + 1) % 3], &c = v[(s + 2) % 3], p = mix(a, b), q = mix(a, c); std::vector<Vert>&one = n == 1 ? hi : lo, &two = n == 1 ? lo : hi; for (const Vert& w : {a, p, q}) one.push_back(w); for (const Vert& w : {p, b, c, p, c, q}) two.push_back(w); }
 }
 #include "morph.inc"
-static void vehFree() { for (Mesh* m : {&vm.a, &vm.r, &vm.glow, &vm.gun, &vm.fork, &vm.wheel[0], &vm.wheel[1], &vm.wglow}) m->release(); morphFree(); }
+static void vehFree() { for (Mesh* m : {&vm.a, &vm.r, &vm.glow, &vm.gun, &vm.fork, &vm.wheel[0], &vm.wheel[1], &vm.wglow, &vm.glass, &vm.inr, &vm.swh, &vm.axle[0], &vm.axle[1], &vm.link[0], &vm.link[1], &vm.link[2], &vm.link[3]}) m->release(); morphFree(); }
 static void vehForgetGl() { vm = VMesh(); mParts.clear(); for (Mesh& m : wreckVeh.m) m = Mesh(); wreckVeh.epoch = -1; rampMesh = Mesh(); }
 static void vehPrepare(int kind) {   // built when a run starts, together with the wreck pieces, so pressing the key costs nothing
   const int key = (int)((uint32_t)lookKeyX(kind, -1, -1) * 31u + (uint32_t)SAVE.size); if (vm.key == key && vm.epoch == glEpoch) return; vehFree(); for (WreckBit& b : wreck) if (b.set == &wreckVeh) b.life = 0; vm = VMesh(); vm.key = key; vm.epoch = glEpoch;
   const Look L = composeLook(kind); VehGeo G; buildVehicle(kind, L, G); const float k = clampf(shipK(), .7f, 1.4f); vm.s = G.s * k; vm.H = G.H * vm.s; vm.gunP = G.gunP; vm.forkO = G.forkO; vm.forkAx = G.forkAx; vm.muzzle = G.muzzle; vm.bike = G.bike; vm.wh = G.wh;
-  vm.a = makeMesh(G.a); vm.r = makeMesh(G.r); vm.glow = makeMesh(G.glow); vm.gun = makeMesh(G.gun); vm.fork = makeMesh(G.fork); vm.wheel[0] = makeMesh(G.wheel[0]); vm.wheel[1] = makeMesh(G.wheel[1]); vm.wglow = makeMesh(G.wglow);
+  vm.a = makeMesh(G.a); vm.r = makeMesh(G.r); vm.glow = makeMesh(G.glow); vm.gun = makeMesh(G.gun); vm.fork = makeMesh(G.fork); vm.wheel[0] = makeMesh(G.wheel[0]); vm.wheel[1] = makeMesh(G.wheel[1]); vm.wglow = makeMesh(G.wglow); vm.glass = makeMesh(G.glass); vm.inr = makeMesh(G.inr); vm.swh = makeMesh(G.swh); for (int i = 0; i < 2; i++) vm.axle[i] = makeMesh(G.axle[i]); for (int i = 0; i < 4; i++) vm.link[i] = makeMesh(G.link[i]); vm.swP = G.swP; vm.swAx = G.swAx; vm.bay = G.bay;
+  for (auto* o : {&G.axle[0], &G.axle[1], &G.link[0], &G.link[1], &G.link[2], &G.link[3]}) G.a.insert(G.a.end(), o->begin(), o->end()); for (Vert& q : G.swh) { q.x += G.swP.x; q.y += G.swP.y; q.z += G.swP.z; } G.inr.insert(G.inr.end(), G.swh.begin(), G.swh.end());   // from here on one solid body, for the wreck and the change
   // everything of the vehicle in world metres round its centre; everything of the plane too
-  const float cz = .45f * vm.H; std::vector<Vert> v; for (auto* o : {&G.a, &G.r, &G.fork}) v.insert(v.end(), o->begin(), o->end()); for (Vert q : G.gun) { q.x += G.gunP.x; q.y += G.gunP.y; q.z += G.gunP.z; v.push_back(q); }
+  const float cz = .45f * vm.H; std::vector<Vert> v; for (auto* o : {&G.a, &G.r, &G.fork, &G.glass}) v.insert(v.end(), o->begin(), o->end()); for (Vert q : G.gun) { q.x += G.gunP.x; q.y += G.gunP.y; q.z += G.gunP.z; v.push_back(q); }
   { std::vector<Vert> w = v; for (const VWheel& h : G.wh) for (Vert q : G.wheel[h.mesh]) { q.x += h.x; q.y += h.y; q.z += h.r; w.push_back(q); } for (Vert& q : w) q.z -= cz / vm.s; wreckTear(wreckVeh, w); }
   morphBuild(kind, L, G);
 }
 static void vehLoad(int kind) {   // sizes for the driving, from the model
   vehPrepare(kind); dr.s = vm.s; dr.H = vm.H; dr.cz = .45f * vm.H; float yf = -1e9f, yb = 1e9f, x = 0; for (const VWheel& w : vm.wh) { yf = std::max(yf, w.y); yb = std::min(yb, w.y); x = std::max(x, w.x); } dr.wf = yf * vm.s; dr.wr = -yb * vm.s; dr.tx = std::max(.55f, x * vm.s); dr.len = (yf - yb) * vm.s * 1.6f;
 }
+static void vGlassOn() { Mat g; g.vc = g.metal = g.skin = true; g.alpha = .20f; g.blend = true; g.cullBack = true; setMat(g); glEnable(GL_CULL_FACE); glCullFace(GL_BACK); }   // clear panes with the sky and the sun lying on them
+static void vGlassOff() { glDisable(GL_CULL_FACE); }
 static void drawVehicle(bool lights) {
   const M4 M = mul(vehBody(), mul(mTrans(0, 0, -dr.cz), mScale(vm.s, vm.s, vm.s))); Mat a; a.vc = a.metal = a.skin = true; setMat(a); drawMesh(vm.a, M);
   const float st = -dr.steer * (vm.bike ? 1.f : 1.15f); const M4 F = vm.bike ? plHinge(vm.forkAx, st, vm.forkO) : M4(); if (vm.fork.vbo) drawMesh(vm.fork, mul(M, F));
   std::vector<M4> wm; for (size_t i = 0; i < vm.wh.size(); i++) { const VWheel& w = vm.wh[i]; const int sd = w.x > 0 ? 1 : 0; const float fr = clampf((w.y * vm.s + dr.wr) / (dr.wf + dr.wr), 0.f, 1.f), sus = lerpf(dr.susp[2 + sd], dr.susp[sd], fr); M4 W = mTrans(w.x, w.y, w.r + sus); if (w.steer) W = vm.bike ? mul(F, W) : mul(W, mRotZ(st)); W = mul(M, mul(W, mRotX(-dr.spin[w.steer ? 0 : 1] / w.r))); drawMesh(vm.wheel[w.mesh], W); wm.push_back(W); }
   { const float py = vm.bike ? 0.f : dr.gYaw; drawMesh(vm.gun, mul(M, mul(mTrans(vm.gunP.x * (vm.bike ? 0.f : 1.f), vm.gunP.y, vm.gunP.z), mul(mRotZ(-py), mRotX(dr.gPit * (vm.bike ? .35f : 1.f)))))); }
+  if (vm.axle[0].vbo) for (int q = 0; q < 2; q++) { const float l = dr.susp[q * 2], c = dr.susp[q * 2 + 1], zc = .86f, w = dr.tx / vm.s; drawMesh(vm.axle[q], mul(M, mul(mTrans(0, 0, zc + (l + c) * .5f), mul(mRotY(-std::atan2(c - l, 2 * w)), mTrans(0, 0, -zc))))); for (int k = 0; k < 2; k++) drawMesh(vm.link[q * 2 + k], mul(M, mul(mTrans(0, 0, 1.62f), mul(mScale(1, 1, (.74f - (k ? c : l)) / .74f), mTrans(0, 0, -1.62f))))); }   // the live axles tilt with their wheels, the springs shorten and stretch
+  if (vm.inr.vbo && !inShadow && camPos.dist(shipPos) < 60) { drawMesh(vm.inr, M); drawMesh(vm.swh, mul(M, mul(mTrans(vm.swP.x, vm.swP.y, vm.swP.z), plHinge(vm.swAx, -dr.steer * 4.2f, V3())))); }
   Mat r; r.vc = r.metal = r.skin = true; r.emis = rgbV(shipAccC) * .05f; setMat(r); drawMesh(vm.r, M);
   if (lights && !inShadow) { Mat g; g.vc = g.unlit = true; setMat(g); drawMesh(vm.glow, M); if (vm.wglow.vbo) for (const M4& W : wm) drawMesh(vm.wglow, W); setMat(a); }
+  if (vm.glass.vbo && !inShadow) { vGlassOn(); drawMesh(vm.glass, M); vGlassOff(); setMat(a); }
 }
 static bool vehShown() { return dr.st != DV_PLANE && (S.state == 1 || S.state == 2); }
 static void drawPlayer(const M4& base, float flameL, bool on) {   // the player, whatever shape it has just now
