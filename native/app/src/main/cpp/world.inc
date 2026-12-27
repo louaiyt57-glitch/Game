@@ -51,6 +51,9 @@ static float upSpeedK() { return 1.f + .05f * SAVE.up[0]; }   // cruise speed
 static float upBoostK() { return 1.f + .06f * SAVE.up[1]; }   // afterburner speed (and it burns less fuel)
 static float upDmgK() { return 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
 static float upRateK() { return 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
+// adaptive quality: lvl = step on the resolution ladder (play.inc). Kept in the save file, so a phone starts every run where it settled last time.
+struct Perf { int lvl = 0; float sum = 0, top = 0, warm = 0, good = 0, upWait = 25, sinceUp = 1e9f; int n = 0; };
+static Perf perf;
 static void saveGame() {
   lkDirty = true;
   if (savePath.empty()) return;
@@ -58,6 +61,7 @@ static void saveGame() {
   std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
   const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\n", s.shadow, s.radar, s.music);
+  std::fprintf(f, "perf %d\n", perf.lvl);
   std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
   ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
@@ -76,6 +80,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "best")) std::fscanf(f, "%d %d %d", &SAVE.best[0], &SAVE.best[1], &SAVE.best[2]);
     else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &SAVE.cp, &SAVE.stage);
     else if (!std::strcmp(k, "upg")) { std::fscanf(f, "%d %d %d %d %d", &SAVE.up[0], &SAVE.up[1], &SAVE.up[2], &SAVE.up[3], &SAVE.elec); for (int& u : SAVE.up) u = std::max(0, std::min(5, u)); }
+    else if (!std::strcmp(k, "perf")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) perf.lvl = std::max(0, std::min(5, v)); }
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }
@@ -105,9 +110,7 @@ static Look composeLook(int af, int ovCat = -1, int ovId = -1) {
 static Look LK;
 static const Look& look() { if (lkDirty) { LK = composeLook(SAVE.rocket); lkDirty = false; } return LK; }
 static const Rocket& cur() { return look().R; }
-struct Perf { int lvl = 0; float ema = 16, slow = 0, warm = 0; };
-static Perf perf;
-static float Q() { static const float b[3] = {0, .5f, 1}; float q = b[std::max(0, std::min(2, SAVE.set.fx))]; return perf.lvl >= 2 ? std::min(q, .5f) : q; }
+static float Q() { static const float b[3] = {0, .5f, 1}; return b[std::max(0, std::min(2, SAVE.set.fx))]; }   // effects follow the setting only: the adaptive quality never thins them out
 
 // ---- constants
 static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CELL = 84, WK = 1.7f, RING_R = 26, LODD = 260;
@@ -136,7 +139,7 @@ struct Target {
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
 #include "flora.inc"
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; };
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<V3> stones; };
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -336,7 +339,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees;
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees; std::vector<V3> stones;   // stones: boulders big enough to stop a car, as x, radius, z
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;
@@ -506,7 +509,7 @@ struct Gen {
   void flush(Chunk& ch) {
     for (auto& e : acc) { StaticMesh sm; sm.key = e.first % 16; sm.m = makeMesh(e.second); sm.m.c = sm.m.c * WK; sm.m.r *= WK; ch.meshes.push_back(sm); }
     for (auto& o : ob) { o.x0 *= WK; o.x1 *= WK; o.y0 *= WK; o.y1 *= WK; o.z0 *= WK; o.z1 *= WK; }
-    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob;
+    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob; ch.stones = stones;
     for (Target* t : tg) {
       if (!t->tank) { t->px *= WK; t->pz *= WK; t->sc = WK; t->center = t->center * WK; t->b.x0 *= WK; t->b.x1 *= WK; t->b.y0 *= WK; t->b.y1 *= WK; t->b.z0 *= WK; t->b.z1 *= WK; t->h *= WK; t->w *= WK; t->d *= WK; }
       for (auto& p : t->parts) if (p.owns) p.mesh = &p.own;
@@ -742,7 +745,9 @@ struct State {
 static State S;
 static V3 shipPos, vel, knockV, fwdV, rgtV, upV(0, 1, 0);
 
+static uint32_t worldGen = 0;   // changes whenever chunks go away: a tree job that comes back for an old world is dropped
 static void clearWorld() {
+  worldGen++;
   for (Chunk* c : chunks) { for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; } delete c; }
   chunks.clear(); targets.clear(); raceRings.clear(); course.clear();
 }
@@ -826,6 +831,7 @@ static bool jobStep() {   // returns true when the job is finished
   return true;
 }
 static void unloadChunk(Chunk* c) {
+  worldGen++;
   for (auto& m : c->meshes) m.m.release(); for (TreeCell& q : c->trees) { q.far.release(); q.near.release(); } for (Target* t : c->tg) { t->release(); delete t; }
   chunks.erase(std::find(chunks.begin(), chunks.end(), c)); delete c;
 }

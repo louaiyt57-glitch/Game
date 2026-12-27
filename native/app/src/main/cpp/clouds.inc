@@ -41,12 +41,24 @@ static void updateClouds(float dt) {   // flying through one: a soft white-out a
   if (in > .3f && cloudIn <= .3f && S.state == 1) sWhoosh();
   cloudIn += (in - cloudIn) * std::min(1.f, dt * 5.f);
 }
-static int cloudQuality() { return Q() <= 0 ? 0 : perf.lvl >= 2 || Q() < 1 ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
+static int cloudQuality() { return Q() <= 0 ? 0 : Q() < 1 ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
+// perf: the clouds are marched every second frame (the wide shadow map takes the other one). In between the last picture is turned to the new view (clH: from a point on
+// the screen to one in that picture); it was marched CL_PAD wider than the screen, and a turn that would look past its edge, or flying among the clouds, marches a new one at once.
+static const float CL_PAD = 1.08f; static V3 clF, clR, clU, clAt; static float clH[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; static int clLast = -1; static float clT = -1;
+static void cloudMatrix(V3 f, V3 r, V3 u) {   // rows: x and y in the marched picture (times w), w
+  const V3 c[3] = {r, u, f}; const float ir = 1.f / clR.len2(), iu = 1.f / clU.len2(); for (int k = 0; k < 3; k++) { clH[k * 3] = c[k].dot(clR) * ir; clH[k * 3 + 1] = c[k].dot(clU) * iu; clH[k * 3 + 2] = c[k].dot(clF); }
+}
 static void cloudPass() {   // before the scene: march the layer into a small buffer (a third of the scene resolution at most)
   if (cloudMap != SAVE.map || cloudEpoch != glEpoch) buildClouds(SAVE.map);
-  const int q = cloudQuality(), dv = q == 2 ? (perf.lvl ? 4 : 3) : 5; rtCloud.setup((fbW + dv - 1) / dv, (fbH + dv - 1) / dv); rtCloud.bind();
-  glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); const GLuint p = progC[q == 2 ? 0 : 1]; glUseProgram(p);
-  const V3 rt = camFwd.cross(camUp).norm(), up = rt.cross(camFwd); const float ty = std::tan(camFov * PI_ / 360.f), tx = ty * SW / SH; const V3 r = rt * tx, u = up * ty, w = cloudWind(), sc = linSun * (1.f - .34f * nightK), ha = linHemi, fc = sq3(env.fogC);
+  const int q = cloudQuality(), dv = q == 2 ? (perf.lvl ? 4 : 3) : 5; const int cw = (int)(fbW * CL_PAD + dv - 1) / dv, ch = (int)(fbH * CL_PAD + dv - 1) / dv;
+  const V3 rt = camFwd.cross(camUp).norm(), up = rt.cross(camFwd); const float ty = std::tan(camFov * PI_ / 360.f), tx = ty * SW / SH;
+  { const int key = SAVE.map * 64 + cloudEpoch * 8 + q; const V3 r1 = rt * tx, u1 = up * ty;
+    if (clLast == key && rtCloud.f && rtCloud.w == std::max(4, cw) && rtCloud.h == std::max(4, ch) && !(frameNo & 1) && S.t - clT < .12f && clAt.dist(camPos) < 12.f && (camPos.y < CL_BASE - 30.f || camPos.y > CL_TOP + 30.f)) {
+      cloudMatrix(camFwd, r1, u1); bool in = true; for (int k = 0; k < 4; k++) { const float x = k & 1 ? 1.f : -1.f, y = k & 2 ? 1.f : -1.f, w = clH[2] * x + clH[5] * y + clH[8]; in = in && w > .1f && std::fabs(clH[0] * x + clH[3] * y + clH[6]) < w && std::fabs(clH[1] * x + clH[4] * y + clH[7]) < w; }
+      if (in) return; }
+    clLast = key; clT = S.t; clAt = camPos; clF = camFwd; clR = r1 * CL_PAD; clU = u1 * CL_PAD; cloudMatrix(camFwd, r1, u1); }
+  rtCloud.setup(cw, ch); rtCloud.bind(); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); const GLuint p = progC[q == 2 ? 0 : 1]; glUseProgram(p);
+  const V3 r = clR, u = clU, w = cloudWind(), sc = linSun * (1.f - .34f * nightK), ha = linHemi, fc = sq3(env.fogC);
   glUniform1i(uLoc(p, "u_n"), 0); glUniform1i(uLoc(p, "u_w"), 1); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tCloudMap); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tNoise3);
   glUniform3f(uLoc(p, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(p, "u_f"), camFwd.x, camFwd.y, camFwd.z); glUniform3f(uLoc(p, "u_r"), r.x, r.y, r.z); glUniform3f(uLoc(p, "u_u"), u.x, u.y, u.z);
   glUniform3f(uLoc(p, "u_sunD"), env.sunD.x, env.sunD.y, env.sunD.z); glUniform3f(uLoc(p, "u_sunC"), sc.x, sc.y, sc.z);
@@ -54,7 +66,7 @@ static void cloudPass() {   // before the scene: march the layer into a small bu
   glUniform4f(uLoc(p, "u_p"), CL_BASE, CL_TOP, std::fmod(w.x, CL_TILE), std::fmod(w.z, CL_TILE)); glUniform4f(uLoc(p, "u_q"), linFogD, std::fmod(S.t, 160.f), lerpf(5200.f, 3400.f, nightK), lerpf(2600.f, 1100.f, nightK));   // night: the far, flat-seen part of the layer melts into the dark instead of lying as a band on the horizon
   fullTri();
   if (nightK > .5f) {   // against a dark sky every step of the small buffer shows: soften it once more, two cheap passes at its own size
-    static Rt tmp; static int ep = -1; if (ep != glEpoch) { tmp = Rt(); ep = glEpoch; } tmp.setup(rtCloud.w, rtCloud.h); rtCloudN.setup(rtCloud.w, rtCloud.h); glUseProgram(progQ); glUniformMatrix4fv(uLoc(progQ, "u_vp"), 1, GL_FALSE, M4().m); glUniform1i(uLoc(progQ, "u_tex"), 0);
+    static Rt tmp; static int ep = -1; if (ep != glEpoch) { tmp = Rt(); ep = glEpoch; } tmp.setup(rtCloud.w, rtCloud.h); rtCloudN.setup(rtCloud.w, rtCloud.h); glUseProgram(progQ); glUniformMatrix4fv(uLoc(progQ, "u_vp"), 1, GL_FALSE, M4().m); glUniform1i(uLoc(progQ, "u_tex"), 0); { static const float I[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; glUniformMatrix3fv(uLoc(progQ, "u_h"), 1, GL_FALSE, I); }
     for (int i = 0; i < 2; i++) { (i ? rtCloudN : tmp).bind(); glBindTexture(GL_TEXTURE_2D, i ? tmp.t : rtCloud.t); const float o = i ? 1.f : .5f; glUniform4f(uLoc(progQ, "u_t"), 1.f / rtCloud.w, 1.f / rtCloud.h, o / rtCloud.w, o / rtCloud.h); glBindBuffer(GL_ARRAY_BUFFER, triVbo); fullTri(); } }
 }
 static void drawClouds(const M4& proj) {   // inside the scene: the buffer goes on the plane where the view enters the layer, so the depth test sorts it against hills and planes without a depth texture
@@ -63,7 +75,7 @@ static void drawClouds(const M4& proj) {   // inside the scene: the buffer goes 
   if (below || above) { const float R = 6400.f, y = below ? CL_BASE : CL_TOP, x0 = camPos.x - R, x1 = camPos.x + R, z0 = camPos.z - R, z1 = camPos.z + R; const V3 q[4] = {V3(x0, y, z0), V3(x1, y, z0), V3(x1, y, z1), V3(x0, y, z1)}; int k = 0; for (int i : {0, 1, 2, 0, 2, 3}) v[k++] = q[i]; }
   else { const float d = 95.f, z = (proj.m[10] * -d + proj.m[14]) / d; const V3 q[4] = {V3(-1, -1, z), V3(1, -1, z), V3(1, 1, z), V3(-1, 1, z)}; int k = 0; for (int i : {0, 1, 2, 0, 2, 3}) v[k++] = q[i]; vp = M4(); }
   glUseProgram(progQ); glUniformMatrix4fv(uLoc(progQ, "u_vp"), 1, GL_FALSE, vp.m); glUniform1i(uLoc(progQ, "u_tex"), 0); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, nightK > .5f ? rtCloudN.t : rtCloud.t);
-  glUniform4f(uLoc(progQ, "u_t"), 1.f / fbW, 1.f / fbH, .9f / rtCloud.w, .9f / rtCloud.h);
+  glUniformMatrix3fv(uLoc(progQ, "u_h"), 1, GL_FALSE, clH); glUniform4f(uLoc(progQ, "u_t"), 1.f / fbW, 1.f / fbH, .9f / rtCloud.w, .9f / rtCloud.h);
   glEnable(GL_BLEND); glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); glDepthMask(GL_FALSE);
   glBindBuffer(GL_ARRAY_BUFFER, vb); glBufferData(GL_ARRAY_BUFFER, sizeof(v), v, GL_STREAM_DRAW); glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(V3), (void*)0); glEnableVertexAttribArray(0); glDisableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
   glDrawArrays(GL_TRIANGLES, 0, 6); drawCalls++; glDepthMask(GL_TRUE); glDisable(GL_BLEND);

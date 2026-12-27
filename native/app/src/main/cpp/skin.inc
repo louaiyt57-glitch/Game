@@ -4,8 +4,9 @@
 static const int SK_N = 1024;
 struct SkR { int x, y, w, h; };
 static const SkR SK_STICK = {16, 0, 320, 320}, SK_KNOB = {344, 0, 144, 144}, SK_RIM = {344, 152, 272, 272}, SK_SHELL = {632, 0, 264, 160}, SK_MSL = {632, 168, 264, 150}, SK_ZAP = {632, 326, 264, 150}, SK_GRAIN = {632, 484, 128, 100};
-enum { IC_CAM, IC_LOCK, IC_ROLL, IC_BOOST, IC_GEAR, IC_JET, IC_UP, IC_CLONE, IC_WARP, IC_NOVA, IC_COIN, IC_PLAY, IC_HOME, IC_RETRY, IC_CHECK, IC_CART, IC_ICONS };
-static SkR skIcon(int i) { return {8 + (i % 9) * 104, 600 + (i / 9) * 104, 96, 96}; }
+enum { IC_CAM, IC_LOCK, IC_ROLL, IC_BOOST, IC_GEAR, IC_JET, IC_UP, IC_CLONE, IC_WARP, IC_NOVA, IC_COIN, IC_PLAY, IC_HOME, IC_RETRY, IC_CHECK, IC_CART, IC_CAR, IC_BIKE, IC_RAMP, IC_HIDE, IC_ICONS };
+static const SkR SK_GAS = {714, 824, 140, 192}, SK_BRK = {868, 850, 148, 140};   // the pedals of the ground vehicle
+static SkR skIcon(int i) { if (i >= 18) return {916, 4 + (i - 18) * 104, 96, 96}; return {8 + (i % 9) * 104, 600 + (i / 9) * 104, 96, 96}; }
 typedef std::vector<uint8_t> SkPx;
 static void skOver(SkPx& P, int x, int y, V3 c, float a) {   // straight-alpha "over"; colours 0..1
   if (x < 0 || y < 0 || x >= SK_N || y >= SK_N || a <= 0) return; uint8_t* p = &P[((size_t)y * SK_N + x) * 4]; a = std::min(a, 1.f); float b = p[3] / 255.f, o = a + b * (1 - a); if (o <= 0) return;
@@ -60,6 +61,10 @@ static float skIconD(int i, float x, float y) {   // icons as distance fields, x
     case IC_RETRY: { float a = std::atan2(y, x); return mn(a < -1.05f || a > -.25f ? ring(0, 2, 27, 5.5f) : 99.f, sdPoly(x, y, {{8, -40}, {38, -24}, {10, -8}})); }
     case IC_CHECK: return mn(sdSg(x, y, -30, 4, -9, 26, 7), sdSg(x, y, -9, 26, 32, -22, 7));
     case IC_CART: return mn(mn(sdPoly(x, y, {{-24, -20}, {38, -20}, {28, 12}, {-16, 12}}), sdSg(x, y, -40, -32, -28, -32, 4)), mn(sdSg(x, y, -28, -32, -14, 18, 4), mn(sdSg(x, y, -14, 18, 28, 18, 3), mn(std::hypot(x + 8, y - 31) - 7, std::hypot(x - 22, y - 31) - 7))));
+    case IC_CAR: return mn(std::max(std::max(sdPoly(x, y, {{-44, 4}, {-40, -4}, {-22, -8}, {-10, -25}, {17, -25}, {30, -8}, {43, -3}, {44, 14}, {-44, 14}}), -sdPoly(x, y, {{-13, -8}, {-5, -19}, {2, -19}, {2, -8}})), std::max(-sdPoly(x, y, {{7, -8}, {7, -19}, {15, -19}, {22, -8}}), -mn(std::hypot(x + 25, y - 16) - 15, std::hypot(x - 26, y - 16) - 15))), mn(std::max(std::hypot(x + 25, y - 16) - 12, 4.5f - std::hypot(x + 25, y - 16)), std::max(std::hypot(x - 26, y - 16) - 12, 4.5f - std::hypot(x - 26, y - 16))));
+    case IC_BIKE: { float o = mn(ring(-27, 14, 14.5f, 3.6f), ring(27, 14, 14.5f, 3.6f)); o = mn(o, mn(sdSg(x, y, 27, 14, 15, -24, 3.f), sdSg(x, y, 15, -24, 5, -29, 2.6f))); o = mn(o, sdPoly(x, y, {{-38, -16}, {-10, -11}, {4, -16}, {17, -15}, {12, 2}, {6, 14}, {-10, 14}, {-14, -3}, {-36, -9}})); return mn(o, sdSg(x, y, -27, 14, -4, 10, 3.f)); }
+    case IC_RAMP: return mn(sdPoly(x, y, {{-42, 30}, {-14, 24}, {8, 10}, {24, -10}, {31, -6}, {31, 30}}), sdPoly(x, y, {{-28, 4}, {-6, -18}, {-14, -26}, {14, -34}, {8, -6}, {0, -12}, {-22, 10}}));
+    case IC_HIDE: { float e = std::max(std::hypot(x, y - 26) - 46, std::hypot(x, y + 26) - 46); float o = mn(std::fabs(e) - 3.4f, std::hypot(x, y) - 10); o = std::max(o, -sdSg(x, y, -30, -32, 32, 30, 8)); return mn(o, sdSg(x, y, -32, -32, 32, 32, 3.8f)); }
   } return 99;
 }
 static GLuint texSkin() {
@@ -100,9 +105,19 @@ static GLuint texSkin() {
         [](float t) { return t < .05f ? V3(.62f, .93f, 1.f) : t < .20f ? V3(.24f, .38f, .74f) : t < .28f ? V3(.78f, .84f, .92f) : t < .74f ? (std::fmod(t * 25.f, 1.f) < .55f ? V3(.80f, .86f, .95f) : V3(.10f, .30f, .52f)) : t < .77f ? V3(.12f, .2f, .34f) : V3(.70f, .78f, .90f); }, 1.f); }
     skShape(P, R.x, R.y, R.w, R.h, [&](float x, float y, V3& c, float& a) { const float zx[7] = {20, 32, 23, 38, 24, 35, 20}; float d = 99; for (int i = 0; i < 6; i++) d = std::min(d, sdSg(x, y, zx[i], 46 + i * 9.8f, zx[i + 1], 46 + (i + 1) * 9.8f, 1.4f)); if (d < 0) { c = V3(.93f, 1, 1); return d; } c = V3(.25f, .82f, 1.f); a = .75f * std::exp(-d / 5.f); return d < 22 ? -1.f : 9.f; }); }
   { const SkR& R = SK_GRAIN; for (int y = -2; y < R.h + 2; y++) for (int x = -2; x < R.w + 2; x++) { float v = 0; for (int k = 0; k < 14; k++) v += skRnd(((x + k) & 127) / 2, y); v /= 14; skOver(P, R.x + x, R.y + y, V3(1, 1, 1), clampf((v - .30f) * 2.f, 0, 1)); } }   // brushed streaks
+  for (int k = 0; k < 2; k++) {   // the pedals: a tall drilled alloy plate for gas, a wide one with rubber bars for brake
+    const SkR& R = k ? SK_BRK : SK_GAS; const float W = R.w, H = R.h; skShape(P, R.x, R.y, R.w, R.h, [&](float x, float y, V3& c, float& a) {
+      const float t = y / H, hw = k ? .44f * W - 10.f * t : (.27f + .10f * t) * W, cx = W * .5f; const float d = std::max(std::fabs(x - cx) - hw, std::fabs(y - H * .5f) - H * .46f), rd = sdBx(x, y, cx, H * .5f, hw, H * .46f, 15); (void)d;
+      if (rd > 0) { c = V3(.01f, .02f, .03f); a = rd < 6 ? .5f * (1 - rd / 6) * (1 - rd / 6) : 0; return rd < 6 ? -1.f : 9.f; } a = clampf(-rd + .5f, 0, 1);
+      V3 m = V3(.72f, .77f, .80f) * (.96f - .52f * t) + V3(.18f, .2f, .22f) * skBand(t, .16f, .10f); m = m * (.95f + .1f * skRnd((int)x, 3)); if (rd > -4.5f) m = m * (1.f + .45f * (.5f - t)) + V3(.12f, .13f, .14f) * (1 - t); if (rd < -5.f && rd > -7.f) m = m * .55f; c = m;
+      const int n = k ? 3 : 6; const float gy = (t - .10f) / .80f * n, fy = gy - std::floor(gy); if (gy > 0 && gy < n && rd < -10.f) {
+        if (k || ((int)gy & 1)) { const float b = std::fabs(fy - .5f) * (H * .8f / n), hb = k ? 11.f : 8.f; if (b < hb) { const float u = (fy - .5f) * (H * .8f / n) / hb; c = V3(.085f, .095f, .105f) * (1.5f - .9f * u) + V3(.16f, .17f, .18f) * skBand(u, -.7f, .22f); if (std::fabs(std::fmod(x + 200, 12.f) - 6) < 1.2f) c = c * .5f; } }
+        else { const float sx = std::fabs(std::fmod(x - cx + 220, 22.f) - 11), sy = (fy - .5f) * (H * .8f / n), r = std::hypot(sx, sy); if (r < 7.5f) c = r > 5.6f ? m * (sy > 0 ? 1.35f : .45f) : V3(.03f, .05f, .06f); } }
+      return -1.f; }); }
   for (int i = 0; i < IC_ICONS; i++) { SkR R = skIcon(i); skShape(P, R.x, R.y, R.w, R.h, [&](float x, float y, V3&, float&) { return skIconD(i, x - 48, y - 48); }); }
   // see-through texels take the colour of a painted neighbour, so scaling never drags in black fringes: icons are pure white, the rest already carries a dark rim
   for (int y = 596; y < 812; y++) for (int x = 0; x < SK_N; x++) { uint8_t* p = &P[((size_t)y * SK_N + x) * 4]; p[0] = p[1] = p[2] = 255; }
+  for (int y = 0; y < 212; y++) for (int x = 910; x < SK_N; x++) { uint8_t* p = &P[((size_t)y * SK_N + x) * 4]; p[0] = p[1] = p[2] = 255; }
   GLuint t = makeTex(SK_N, SK_N, P.data(), false, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR); return t;
 }
 // ---------- drawing with the atlas

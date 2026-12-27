@@ -5,8 +5,10 @@
 #include <SLES/OpenSLES_Android.h>
 #include <android/log.h>
 #include <cstdlib>
+#include <algorithm>
 #include <android_native_app_glue.h>
 #include <time.h>
+#include <dlfcn.h>
 #include <string>
 
 #include "game.h"
@@ -60,7 +62,7 @@ static bool initEgl(android_app* app, Platform& p) {
   p.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
   if (!eglInitialize(p.display, nullptr, nullptr)) return false;
   const EGLint attrs[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT, EGL_BLUE_SIZE, 8, EGL_GREEN_SIZE, 8,
-                          EGL_RED_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE};
+                          EGL_RED_SIZE, 8, EGL_DEPTH_SIZE, 0, EGL_NONE};   // no depth on the screen itself: the 3D picture has its own buffer
   EGLConfig config = nullptr;
   EGLint num = 0;
   if (!eglChooseConfig(p.display, attrs, &config, 1, &num) || num < 1) return false;
@@ -75,6 +77,8 @@ static bool initEgl(android_app* app, Platform& p) {
   eglQuerySurface(p.display, p.surface, EGL_WIDTH, &p.width);
   eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &p.height);
   eglSwapInterval(p.display, 1);
+  // 90 and 120 Hz panels: ask for 60 (Android 11 and later). Otherwise a frame that just misses a 90 Hz tick waits for the next one and the picture stutters.
+  typedef int32_t (*SetRate)(ANativeWindow*, float, int8_t); static void* lib = dlopen("libandroid.so", RTLD_NOW); static SetRate setRate = lib ? (SetRate)dlsym(lib, "ANativeWindow_setFrameRate") : nullptr; if (setRate) setRate(app->window, 60.f, 0);
   return true;
 }
 
@@ -142,7 +146,10 @@ void android_main(android_app* app) {
   app->userData = &p;
   app->onAppCmd = onCmd;
   app->onInputEvent = onInput;
-  double last = nowSec();
+  double last = nowSec(); float smooth = 1.f / 60, owed = 0;
+  // Frames are shown at an even pace, but the moments the loop wakes up jitter by several milliseconds. Moving the world by the raw gap makes a steady 60 look shaky,
+  // so it moves by a running average, and what that misses is paid back little by little (game time and real time never drift apart).
+  auto pace = [&](float dt) { if (dt > .1f) { smooth = std::min(smooth, 1.f / 30); owed = 0; return dt; } smooth += (dt - smooth) * .12f; owed += dt - smooth; const float back = owed * .1f; owed -= back; return std::max(.001f, smooth + back); };
   while (true) {
     int events = 0;
     android_poll_source* src = nullptr;
@@ -156,7 +163,7 @@ void android_main(android_app* app) {
       eglQuerySurface(p.display, p.surface, EGL_WIDTH, &w);
       eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &h);
       if (w != p.width || h != p.height) { p.width = w; p.height = h; gameResize(w, h); }
-      gameFrame(dt);
+      gameFrame(pace(dt), dt);
       eglSwapBuffers(p.display, p.surface);
     } else {
       last = nowSec();

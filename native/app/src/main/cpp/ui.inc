@@ -61,6 +61,12 @@ static Rect rBoost() { return rKey(hasThrottle() ? 1 : 0, 0); }
 static Rect rDodge() { return rKey(hasThrottle() ? 1 : 0, 1); }
 static bool narrow() { return SW < 205.f * U; }   // 16:9 and squarer screens
 static Rect rSpecial() { return narrow() ? rKey(hasThrottle() ? 2 : 1, 1) : rKey(0, -1); }
+// ---- on wheels: gas where the cannon was, the gun above it, brake to the left; one key changes the plane into its vehicle and back
+static Plate plGas() { return plGun(); }
+static Plate plVGun() { return {SW - 17.5f * U, 54.f * U, 27 * U, 15.f * U, -.03f}; }
+static Plate plBrk() { return {SW - 45.f * U, 83.5f * U, 14.5f * U, 19.f * U, .04f}; }
+static Rect rForm() { return SW >= 221.f * U ? Rect{SW - 45.5f * U, 37.5f * U, 13.f * U, 12.f * U} : rKey(hasThrottle() ? 2 : 1, 0); }
+static int gasId = -1, brkId = -1;
 static Rect rGear() { return {SW - 12.5f * U, 3.f * U, 8.5f * U, 7.5f * U}; }
 static Rect rCam() { return {SW - 12.5f * U, 12.f * U, 8.5f * U, 7.5f * U}; }
 static Rect rWsOpen() { return {SW - 47 * U, 14 * U, 42 * U, 11 * U}; }
@@ -106,7 +112,7 @@ static void openHangar() {
 }
 static void closeHangar() { applyLookNow(SAVE.rocket); shipVisible = false; shipScale = SHIP_S; shipBodyRoll = 0; S.state = 0; ensurePreview(); }
 static const float STICK_R = 9.f;   // stick travel in U
-static void letGo() { stick = Stick(); btnBoost = false; btnGun = false; gunId = boostId = thrUpId = thrDnId = -1; }   // forget every finger that was on the play screen
+static void letGo() { stick = Stick(); btnBoost = false; btnGun = false; btnZap = btnGas = btnBrk = false; gunId = boostId = thrUpId = thrDnId = zapId = gasId = brkId = -1; }   // forget every finger that was on the play screen
 // throttle keys: hold to move it (full range in about a second); the setting stays where you let go
 static void throttleTick(float dt) { if (S.state != 1 || S.pause || !hasThrottle()) return; if (thrUpId >= 0) S.throttle = std::min(1.f, S.throttle + dt * .9f); if (thrDnId >= 0) S.throttle = std::max(0.f, S.throttle - dt * .9f); }
 static bool settingsOpen = false;
@@ -160,7 +166,28 @@ static void weaponPlate(const Plate& p, const SkR& pic, float pw, const std::str
   if (level >= 0) { float bx = x + 2.2f * U, bw = p.w - 4.4f * U, yb = y + p.h - 1.55f * U; fillRect(bx, yb, bw, .8f * U, rgba(0x000000, .55f)); fillRect(bx, yb, bw * clampf(level, 0, 1), .8f * U, rgba(lc, 1)); }
   hudText(count.c_str(), x + .2f * U, y - 4.7f * U, 4.4f * U, ready ? 0xffffff : 0xffb0a0);
 }
+static void drawForm() {   // DRIVE near the ground, then RAMP on the ground and FLY in a high jump
+  const Rect r = rForm(); const float beat = .5f + .5f * std::sin(S.t * 9.f); const bool bike = !VSP[SAVE.rocket % RK_N].awd;
+  if (dr.st == DV_PLANE || dr.st == DV_OUT) { const char* w; const bool ok = canDrive(&w); const float h = driveClear(); keyBtn(r, bike ? IC_BIKE : IC_CAR, "DRIVE", clampf(1 - (h - DV_MAXH) / 220.f, 0, 1), ok ? 0x5fe08a : C_CYAN, ok && beat > .75f, ok); return; }
+  if (dr.st == DV_IN) { keyBtn(r, bike ? IC_BIKE : IC_CAR, "DRIVE", dr.t, 0x5fe08a, true, true); return; }
+  if (dr.air) { const bool ok = canFly(); keyBtn(r, IC_JET, "FLY", clampf((dr.p.y - gH(dr.p.x, dr.p.z)) / DV_FLYH, 0, 1), ok ? 0x5fe08a : C_AMBER, ok && beat > .5f, ok); if (ok) hudText("FLY", r.x + r.w * .5f, r.y - 4.6f * U, 3.6f * U, 0x5fe08a, 1, .55f + .45f * beat); }
+  else keyBtn(r, IC_RAMP, "RAMP", 1 - dr.rampCd / 4.f, 0xffc838, ramp.on && !ramp.used, dr.rampCd <= 0 && dr.sinkT <= 0);
+}
+static void drawPauseCamStick();
+static void pedal(const Plate& p, const SkR& pic, float ph, const char* name, bool down, uint32_t col) {
+  UiTilt T(p.cx, p.cy, p.ang); const float x = p.cx - p.w * .5f, y = p.cy - p.h * .5f, k = 1.1f * U; Pt q[4] = {{x, y}, {x + p.w, y}, {x + p.w - k, y + p.h}, {x + k, y + p.h}}; smoked(q, 4, down ? .80f : .58f, down ? 0xffffff : col, down ? .95f : .55f); if (down) polyFill(q, 4, rgba(col, .08f), rgba(col, .42f));
+  const float s = down ? .93f : 1.f, h = ph * s, w = h * pic.w / pic.h; skImg(pic, p.cx - w * .5f, p.cy - h * .5f + (down ? .5f * U : 0), w, h, rgba(down ? 0xffffff : 0xe8eef0, 1)); hudText(name, x + .4f * U, y - 4.2f * U, 3.4f * U, 0xffffff);
+}
+static void drawDriveControls() {
+  char b[24]; std::snprintf(b, 24, "%d%%", (int)std::lround((1 - gunHeat) * 100)); weaponPlate(plVGun(), SK_SHELL, 19.f * U, gunHot ? "OVERHEAT" : b, btnGun && !gunHot, !gunHot && dr.st == DV_ON, 1 - gunHeat, gunHot ? C_RED : gunHeat > .7f ? C_AMBER : C_CYAN);
+  pedal(plGas(), SK_GAS, 18.6f * U, "GAS", btnGas, 0x5fe08a); pedal(plBrk(), SK_BRK, 11.8f * U, "BRAKE", btnBrk, 0xff7a5a); drawForm(); drawPauseCamStick();
+}
+static void drawDriveTags() {   // hidden or spotted, and the slide that is being counted
+  if (!driving()) return; if (hostileMode() && dr.st == DV_ON) { const bool sp = dr.seenT > 0; const uint32_t c = sp ? 0xff6a50 : 0x5fe0a8; const float w = 24.f * U, h = 5.2f * U, x = SW * .5f - w * .5f, y = hudY * U; smokedBar(x, y, w, h, .8f); icon(sp ? IC_CAM : IC_HIDE, x + 4.4f * U, y + h * .5f, 4.6f * U, rgba(c, 1)); drawText(sp ? "SPOTTED" : "HIDDEN", x + 14.2f * U, y + h * .5f - 1.38f * U, 2.6f * U, rgba(c, 1), 1, false, F_HEAVY); hudY += 6.2f; }
+  if (dr.driftT > .7f) { hudText(("DRIFT +" + std::to_string((int)(dr.driftP / 10) * 10)).c_str(), SW * .5f, hudY * U, 3.f * U, C_AMBER, 1); hudY += 4.2f; } else if (dr.air && dr.airT > .7f) { char b[24]; std::snprintf(b, 24, "AIR %.1f S", dr.airT); hudText(b, SW * .5f, hudY * U, 3.f * U, C_CYAN, 1); hudY += 4.2f; }
+}
 static void drawControls() {
+  if (driving()) { drawDriveControls(); return; }
   const Rocket& R = cur(); char b[24]; const int am = ammoLeft();
   // missiles under the wings
   { float f = ms.on ? clampf(ms.life / MSL_LIFE, 0, 1) : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / (RELOAD_T * look().mRel); std::snprintf(b, 24, "%02d", am); weaponPlate(plMsl(), SK_MSL, 21.f * U, ms.on ? "DETONATE" : am ? b : "RELOAD", ms.on, ms.on || am > 0, f, ms.on || am > 0 ? C_CYAN : C_AMBER); }
@@ -175,6 +202,9 @@ static void drawControls() {
   keyBtn(rBoost(), IC_BOOST, ms.on ? "SPEED" : "BOOST", ms.on ? 1.f : S.energy, 0xff9a3c, btnBoost, ms.on || S.energy > .05f);
   keyBtn(rDodge(), IC_ROLL, "ROLL", R.dcd > 0 ? 1 - S.dodgeCd / R.dcd : 1, C_CYAN, S.dodgeT > 0, S.dodgeCd <= 0);
   if (R.special) keyBtn(rSpecial(), R.special == SP_CLONE ? IC_CLONE : R.special == SP_WARP ? IC_WARP : IC_NOVA, R.sname, R.cd > 0 ? 1 - S.spCd / R.cd : 1, C_AMBER, false, S.spCd <= 0);
+  drawForm(); drawPauseCamStick();
+}
+static void drawPauseCamStick() {
   // pause and camera
   { Rect g = rGear(), c = rCam(); for (Rect r : {g, c}) { Pt p[8]; float k = 1.3f * U; p[0] = {r.x + k, r.y}; p[1] = {r.x + r.w - k, r.y}; p[2] = {r.x + r.w, r.y + k}; p[3] = {r.x + r.w, r.y + r.h - k}; p[4] = {r.x + r.w - k, r.y + r.h}; p[5] = {r.x + k, r.y + r.h}; p[6] = {r.x, r.y + r.h - k}; p[7] = {r.x, r.y + k}; polyFill(p, 8, rgba(0x2a3338, .74f), rgba(0x12181c, .74f)); polyLine(p, 8, std::max(1.f, .16f * U), rgba(0xc6d6dc, .30f)); }
     float cx = g.x + g.w * .5f, cy = g.y + g.h * .5f; for (int s = -1; s <= 1; s += 2) rRect(cx + s * 1.25f * U - .75f * U, cy - 2.1f * U, 1.5f * U, 4.2f * U, .2f * U, rgba(0xffffff, 1)); icon(IC_CAM, c.x + c.w * .5f, c.y + c.h * .5f, 6.4f * U, rgba(0xffffff, 1)); }
@@ -191,6 +221,7 @@ static void arcTag(bool left, float f, const std::string& num, const char* unit)
   float bx = left ? X(tw) : X(tw + w); Pt b[4] = {{bx, y - h * .5f}, {bx + w, y - h * .5f}, {bx + w, y + h * .5f}, {bx, y + h * .5f}}; polyFill(b, 4, rgba(0x05090b, .82f), rgba(0x05090b, .82f)); polyLine(b, 4, .34f * U, rgba(C_CYAN, 1)); drawText(s.c_str(), bx + w * .5f, y - px * .53f, px, rgba(0xffffff, 1), 1, false, F_HEAVY);
 }
 static void drawFlightData() {
+  if (driving()) { char b[24]; std::snprintf(b, 24, "%d", (int)std::lround(vel.len() * 3.6f)); arcTag(true, dr.hv.len() / (VSP[dr.kind].vmax * 1.15f), b, "KPH"); const bool rev = dr.hv.dot(hdF(dr.hd)) < -1.f; std::snprintf(b, 24, "%d", dr.gear); arcTag(false, dr.rpm, "GEAR", rev ? "R" : dr.kind == VK_FUTURE ? "E" : b); return; }
   const Rocket& R = cur(); const float sp = ms.on ? ms.speed : vel.len(), top = ms.on ? 180.f : R.boost * PL_SPD * upBoostK() * upSpeedK() * 1.5f; char b[24]; std::snprintf(b, 24, "%d", (int)std::lround(sp * 3.6f));   // the world is in metres: metres per second -> KPH
   arcTag(true, sp / std::max(1.f, top), b, "KPH"); float alt = std::max(0.f, focusPos().y); std::snprintf(b, 24, "%d", (int)std::lround(alt)); arcTag(false, alt / 620.f, b, "M");
   if (hasThrottle() && !ms.on && std::fabs(vel.y) > 6.f) { float x = SW * .5f + 53.f * U, y = SH * .5f + (vel.y > 0 ? -2.f : 2.f) * U; chevrons(x, y, 1.5f * U, vel.y > 0 ? 0 : 1, rgba(vel.y < -18 ? 0xff7a5a : C_CYAN, 1), std::fabs(vel.y) > 25.f ? 2 : 1); }   // climbing or sinking
@@ -232,7 +263,7 @@ static void drawWorldMarks() {   // brackets, arrows and distances that sit on t
 static void drawBossHud();
 static void drawHud() {
   drawFunHud(); drawWorldMarks(); uiLayer(); hudY = 11.8f; char ro[96];
-  drawFlightData(); drawTopBar(); drawRadar(); drawMissionHud(); drawBossHud(); drawPowerTags();
+  drawFlightData(); drawTopBar(); drawRadar(); drawMissionHud(); drawBossHud(); drawPowerTags(); drawDriveTags();
   if (S.comboT > 0 && S.combo > 1) { hudText(("COMBO x" + std::to_string(S.combo)).c_str(), SW / 2, hudY * U, 3.f * U, C_AMBER, 1); hudY += 4.2f; }
   if (ms.on) {   // missile view: crosshair and what is left of its fuel
     float cx = SW / 2.f, cy = SH / 2.f, a = 2 * U; fillRect(cx - a, cy - .15f * U, a * .8f, .3f * U, rgba(C_CYAN, 1)); fillRect(cx + a * .2f, cy - .15f * U, a * .8f, .3f * U, rgba(C_CYAN, 1)); fillRect(cx - .15f * U, cy - a, .3f * U, a * .8f, rgba(C_CYAN, 1)); fillRect(cx - .15f * U, cy + a * .2f, .3f * U, a * .8f, rgba(C_CYAN, 1)); softArc(cx, cy, 5.5f * U, .3f * U, 0, 6.2832f, rgba(C_CYAN, .6f));
@@ -240,7 +271,8 @@ static void drawHud() {
   if (S.warn) { hudText("LEAVING AREA - TURN BACK", SW / 2, hudY * U, 3.2f * U, 0xff7a5a, 1); hudY += 4.6f; }
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1), w = std::max(heavyW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.4f * U)) + 9 * U, h = toastS.b.empty() ? 6.2f * U : 9.6f * U, y = std::max(hudY, 17.f) * U;   // message
     smokedBar(SW / 2 - w / 2, y, w, h, .78f * a); drawText(toastS.a.c_str(), SW / 2, y + 1.2f * U, 3.4f * U, rgba(0xffffff, a), 1, false, F_HEAVY); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, y + 5.7f * U, 2.4f * U, rgba(C_AMBER, a), 1, false); }
-  if (SAVE.set.fps) { std::snprintf(ro, 96, "%d FPS  %d DC", (int)S.fps, drawCalls); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
+  if (SAVE.set.fps) { static std::string gpu; static int ep = -1; if (ep != glEpoch) { ep = glEpoch; const char* g = (const char*)glGetString(0x1F01 /* GL_RENDERER */); gpu = g ? std::string(g).substr(0, 24) : ""; }   // one line that says it all in a screenshot: speed, slowest frame of the last second, quality step, picture size, screen, GPU
+    std::snprintf(ro, 96, "%d FPS  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
   drawControls();
 }
 
@@ -363,6 +395,7 @@ static void drawHangar() {   // metal side panels, the real 3D plane turns in th
   float y = 23.f * U; for (auto& l : wrapText(R.perk, pw - 6 * U, 2.2f * U)) { drawText(l.c_str(), 8 * U, y, 2.2f * U, rgba(0xc4d2d8, 1)); y += 3.2f * U; }
   y = std::max(y + .8f * U, 33.5f * U); const char* bn[3] = {"SPEED", "HANDLING", "HULL"};
   for (int i = 0; i < 3; i++) { drawText(bn[i], 8 * U, y, 2.2f * U, rgba(C_LABEL, 1)); for (int k = 0; k < 5; k++) { float x = 24 * U + k * 5.4f * U; Pt p[4] = {{x + .5f * U, y + .1f * U}, {x + 4.8f * U, y + .1f * U}, {x + 4.3f * U, y + 2.3f * U}, {x, y + 2.3f * U}}; uint32_t c = k < R.st[i] ? rgba(C_CYAN, 1) : rgba(0xffffff, .13f); polyFill(p, 4, c, c); } y += 3.7f * U; }
+  { const VSpec& q = VSP[S.hSel % RK_N]; icon(q.awd ? IC_CAR : IC_BIKE, 10.6f * U, 48.f * U, 5.6f * U, rgba(C_AMBER, 1)); drawText("TURNS INTO", 14.8f * U, 45.5f * U, 1.9f * U, rgba(C_LABEL, 1)); drawText(q.name, 14.8f * U, 47.7f * U, 2.7f * U, rgba(0xffffff, 1), 0, true, F_HEAVY); }
   drawBtn(rBack(), "BACK", PN_DARK); drawBtn(rWsOpen(), "WORKSHOP", PN_DARK, false, 3.2f * U, IC_GEAR);
   { drawBtn(rSizeM(), "-", PN_DARK, SAVE.size <= 50, 4 * U); drawBtn(rSizeP(), "+", PN_DARK, SAVE.size >= 200, 4 * U); drawText("SIZE", 21.5f * U, 56.4f * U, 2.1f * U, rgba(C_LABEL, 1), 1); drawText((std::to_string(SAVE.size) + "%").c_str(), 21.5f * U, 60.f * U, 3.2f * U, rgba(0xffffff, 1), 1, true, F_HEAVY); }
   for (int i = 0; i < RK_N; i++) { Rect r = rCard(i); bool sel = i == S.hSel, eq = SAVE.rocket == i, own = SAVE.owned & (1u << i); metal(r.x, r.y, r.w, r.h, sel ? PN_SEL : PN_DARK); float cx = r.x + r.w / 2; drawPlaneIconAF(cx, r.y + 7.2f * U, 12.f * U, i);
@@ -538,6 +571,9 @@ static void handleTouch(int action, int id, float x, float y) {
     if (inRect({rCam().x - 1.5f * U, rCam().y - .75f * U, SW - rCam().x + 1.5f * U, rCam().h + 1.5f * U}, x, y)) { nextView(); return; }
     if (radarTap(x, y)) return;
     const float m = .9f * U;   // a little slack round every key, less than half the gap to its neighbour
+    if (inRect(grow(rForm(), m), x, y)) { const int st = dr.st; driveButton(); if (dr.st != st) { const Stick keep = stick; letGo(); stick = keep; } return; }
+    if (driving()) { if (inPlate(plGas(), x, y, 1.5f * U)) { btnGas = true; gasId = id; return; } if (inPlate(plBrk(), x, y, 1.f * U)) { btnBrk = true; brkId = id; return; } if (inPlate(plVGun(), x, y, 1.f * U)) { btnGun = true; gunId = id; return; } }
+    else {
     if (hasThrottle() && inRect(grow(rThrUp(), m), x, y)) { thrUpId = id; S.throttle = std::min(1.f, S.throttle + .04f); return; } if (hasThrottle() && inRect(grow(rThrDn(), m), x, y)) { thrDnId = id; S.throttle = std::max(0.f, S.throttle - .04f); return; }
     if (inRect(grow(rBoost(), m), x, y)) { btnBoost = true; boostId = id; return; }
     if (inRect(grow(rDodge(), m), x, y)) { dodge(); return; }
@@ -545,12 +581,17 @@ static void handleTouch(int action, int id, float x, float y) {
     if (inPlate(plGun(), x, y, 1.5f * U)) { btnGun = true; gunId = id; return; }
     if (inPlate(plMsl(), x, y, 1.f * U)) { fireMissile(); return; }
     if (inPlate(plZap(), x, y, 1.f * U)) { if (SAVE.elec) { btnZap = true; zapId = id; } else toast("Electric cannon locked", "Buy it in UPGRADES", 1.4f); return; }
+    }
     if (SAVE.set.cam == 4 && x > SW * .5f && y < SH * .6f && orbId < 0) { orbId = id; orbX = x; orbY = y; return; }
     if (stick.id < 0 && x < SW * .55f) { stick.id = id; stick.ox = stickCX(); stick.oy = stickCY(); float dx = x - stick.ox, dy = y - stick.oy, R2 = STICK_R * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }
   } else if (action == 1) {
     if (id == stick.id) { float dx = x - stick.ox, dy = y - stick.oy, R2 = STICK_R * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }
+    else if (driving() && (id == gasId || id == brkId || id == gunId)) {   // one thumb drives: slide from gas up to the gun to fire with the pedal still down, or across to the brake
+      if (id == gasId) { if (inPlate(plVGun(), x, y, 0)) { btnGun = true; gunId = id; } else if (gunId == id) { btnGun = false; gunId = -1; } if (inPlate(plBrk(), x, y, 0)) { btnGas = false; gasId = -1; btnBrk = true; brkId = id; } }
+      else if (id == brkId) { if (inPlate(plGas(), x, y, 0)) { btnBrk = false; brkId = -1; btnGas = true; gasId = id; } }
+      else if (inPlate(plGas(), x, y, 0)) { btnGun = false; gunId = -1; btnGas = true; gasId = id; } }
     else if (id == orbId) { S.orbYaw -= (x - orbX) * .009f; S.orbPit = clampf(S.orbPit + (y - orbY) * .006f, -.25f, 1.3f); orbX = x; orbY = y; }
   } else {
-    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == gunId) { btnGun = false; gunId = -1; } if (id == zapId) { btnZap = false; zapId = -1; } if (id == orbId) orbId = -1; if (id == thrUpId) thrUpId = -1; if (id == thrDnId) thrDnId = -1;
+    if (id == stick.id) stick = Stick(); if (id == boostId) { btnBoost = false; boostId = -1; } if (id == gunId) { btnGun = false; gunId = -1; } if (id == zapId) { btnZap = false; zapId = -1; } if (id == gasId) { btnGas = false; gasId = -1; } if (id == brkId) { btnBrk = false; brkId = -1; } if (id == orbId) orbId = -1; if (id == thrUpId) thrUpId = -1; if (id == thrDnId) thrDnId = -1;
   }
 }

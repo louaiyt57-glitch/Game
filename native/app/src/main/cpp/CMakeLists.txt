@@ -10,5 +10,5 @@ target_include_directories(native_app_glue PUBLIC ${APP_GLUE_DIR})
 set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -u ANativeActivity_onCreate")
 
 add_library(breakerrun SHARED main.cpp game.cpp)
-target_compile_options(breakerrun PRIVATE -O2 -Wall)
-target_link_libraries(breakerrun native_app_glue android log EGL GLESv2 OpenSLES)
+target_compile_options(breakerrun PRIVATE -O2 -Wall -fno-math-errno)
+target_link_libraries(breakerrun native_app_glue android log dl EGL GLESv2 OpenSLES)
