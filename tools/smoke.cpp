@@ -12,7 +12,7 @@ int main(int argc, char** argv) {
   SAVE.owned = 127; SAVE.coins = 99999; uint32_t rs = 99; auto R = [&]() { return (mulberry(rs) % 10000) / 10000.f; };
   int drives = 0, flights = 0, drove = 0, inWall = 0, total = 0, kills = 0, deaths = 0;
   for (int map = argc > 2 ? atoi(argv[2]) : 0; map < (argc > 3 ? atoi(argv[3]) : MAPS_N); map++) for (int mode = 0; mode < MODES_N; mode++) {
-    SAVE.map = map; SAVE.mode = mode; SAVE.rocket = (map + mode) % RK_N; S.state = 0; settingsOpen = false; S.pause = false; setMap(map);
+    SAVE.map = map; SAVE.mode = mode; SAVE.set.fog = (map + mode) % 3; SAVE.rocket = (map + mode) % RK_N; S.state = 0; settingsOpen = false; S.pause = false; setMap(map);
     startRun();
     for (int f = 0; f < frames; f++) {
       if (S.state == 1) {

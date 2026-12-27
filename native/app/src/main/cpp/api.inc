@@ -38,8 +38,8 @@ void gameFrame(float rawDt, float realDt) {
     else if (S.state == 2) S.deadT -= dt;
     else if (S.state == 3) { shipBasisOn = false; shipScale = (wsOpen ? 1.15f : .95f) * clampf(SAVE.size / 100.f, .7f, 1.25f); shipPitch = .15f; shipYaw = S.t * .9f; shipBodyRoll = std::sin(S.t) * .15f; flameLen = (1 + .22f * std::sin(S.t * 55)) * RK[S.hSel].flame; S.boostOn = false; S.warpT = 0; }
     updateTargets(dt); if (S.state == 1) updateCombat(dt);   // after updateTargets: the tank guns own the turret angle
-    updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); pDust.update(dt); updateDebris(dt); updateWreck(dt);
-    updateSurfaces(dt); updateJetFx(dt); S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14); ambient(dt);
+    updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); pDust.update(dt); updateDebris(dt); updateWreck(dt); updateVfx(dt);
+    updateSurfaces(dt); updateJetFx(dt); S.shake = std::max(0.f, S.shake - dt * 2.2f); expLightI = std::max(0.f, expLightI - dt * 14);
     flashA = std::max(0.f, flashA - dt * 1.8f); if (toastS.t > 0) toastS.t -= dt;
   }
   bool on = S.state == 1 && !S.pause; aEngOn = on ? (SAVE.set.ctrl == 4 ? (S.throttle > .03f || S.boostOn ? 1.f : 0.f) : 1.f) : 0.f; float sp = vel.len(); aEngFreq = SAVE.set.ctrl == 4 ? 40 + S.throttle * 55 + sp * .4f : 48 + sp * 1.5f; aMusic = (SAVE.set.music && SAVE.set.sound) ? (S.state == 1 ? (S.pause ? .25f : 1.f) : .7f) : 0.f; aMusicBpm = bossActive() ? 142.f : S.state == 1 ? 120.f : 96.f; aWind = on ? .02f + std::min(1.f, sp / 66) * .05f : 0.f; aBurn = on && S.boostOn ? .9f : 0.f;

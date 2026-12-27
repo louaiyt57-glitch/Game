@@ -2,7 +2,7 @@
 // dark ribs inside); the pieces tumble with the speed the plane had, burn, trail smoke, bounce or splash, and lie smoking on the ground for a while.
 enum { WP_NOSE, WP_MID, WP_TAIL, WP_WL, WP_WR, WP_N };
 struct WreckSet { Mesh m[WP_N]; V3 c[WP_N]; int epoch = -1; };
-struct WreckBit { const WreckSet* set = nullptr; int mask = 0; V3 pos, vel, ax[3], c, w; float life = 0, age = 0, burn = 0, trail = 0; bool down = false, wet = false; };
+struct WreckBit { const WreckSet* set = nullptr; int mask = 0; V3 pos, vel, ax[3], c, w; float life = 0, age = 0, burn = 0, trail = 0; uint32_t tr = 0; bool down = false, wet = false; };
 static WreckSet wreckJet[3], wreckShip, wreckDrone; static WreckBit wreck[24]; static Mesh plateMesh[3];
 static float wkN(int i, int s) { return fxHash(i * 7 + s * 131, i ^ (s * 57)); }
 static void wreckTear(WreckSet& W, const std::vector<Vert>& in) {   // in: the plane in its own frame (x right, y forward, z up)
@@ -49,14 +49,14 @@ static void updateWreck(float dt) {
       b.pos += b.vel * dt; const float wl = b.w.len(); if (wl > 1e-3f) { V3 a = b.w * (1 / wl); for (V3& x : b.ax) x = rotAxis(x, a, wl * dt); }
       if (big) { V3 f = b.ax[1].norm(), to = f.cross(b.vel.norm()); for (V3& x : b.ax) x = x + to.cross(x) * std::min(.2f, dt * 1.1f); b.w = f * b.w.dot(f); }   // the nose follows the fall
       const float g = gH(b.pos.x, b.pos.z); if (b.pos.y < g + (big ? 1.f : .5f)) { const bool sea = terrainH(b.pos.x, b.pos.z) < gTP.wl - .3f; b.pos.y = g + .4f;
-        if (sea) { b.wet = true; b.age = 0; b.burn = 0; for (int i = 0; i < 3; i++) impactFx(b.pos + V3(frand() * 6 - 3, 0, frand() * 6 - 3), 2); if (big && q > 0) { PEmit e; e.life = 1.6f; e.s0 = 4; e.s1 = 20; e.ease = true; e.c0 = 0xf0f8ff; e.c1 = 0xb0cce0; e.a = .7f; e.g = -8; e.drag = 1.2f; for (int i = 0; i < 6; i++) pSmoke.emit(b.pos, frand() * 10 - 5, 9 + frand() * 12, frand() * 10 - 5, e); } }
+        if (sea) { b.wet = true; b.age = 0; b.burn = 0; for (int i = 0; i < 3; i++) impactFx(b.pos + V3(frand() * 6 - 3, 0, frand() * 6 - 3), 2); if (big && q > 0) { splash(b.pos, 3.2f); } }
         else if (big) { explode(b.pos + V3(0, 2, 0), 2.6f); b.mask &= (1 << WP_MID) | (1 << WP_TAIL); b.down = true; b.burn = 7; b.vel = V3(b.vel.x, 0, b.vel.z) * .25f; }   // it hits the ground whole: fuel and all
         else if (b.vel.y < -9 && b.age < 9) { impactFx(b.pos, 2); b.vel.y *= -.24f; b.vel.x *= .62f; b.vel.z *= .62f; b.w = V3(frand() - .5f, frand() - .5f, frand() - .5f) * (b.vel.len() * .28f); } else { b.down = true; b.vel = V3(b.vel.x, 0, b.vel.z) * .5f; } }
     } else { const float s = b.vel.len(); if (s > .4f) { b.pos += b.vel * dt; b.vel = b.vel * (1 - std::min(1.f, dt * 2.4f)); if (q > 0 && frand() < dt * 18 * q && s > 4) { PEmit e; e.life = 1.3f; e.s0 = 1.4f; e.s1 = 6; e.c0 = 0xa89a80; e.c1 = 0x6a5e4e; e.a = .4f; e.drag = 1.5f; pSmoke.emit(b.pos, 0, 2, 0, e); } } b.pos.y += (gH(b.pos.x, b.pos.z) + .3f - b.pos.y) * std::min(1.f, dt * 12); }
-    b.burn -= dt; if (q > 0 && b.burn > 0 && b.pos.dist(camPos) < 900) { const float s = big ? 1.7f : 1.f, st = b.down ? 0.f : std::min(1.f, dt * 60);
-      const float sp = b.down ? 0.f : b.vel.len(), gap = 1.15f * s; b.trail += b.down ? dt * 14 * q : std::min(9.f, sp * dt / gap * q); const int n = (int)b.trail; b.trail -= n;   // a closed column: one puff per step along the path, however fast it falls
-      for (int i = 0; i < n; i++) { const float u = (i + frand()) / n; PEmit e; e.life = 1.5f + frand() * 1.5f; e.s0 = (1.5f + frand() * .9f) * s; e.s1 = (4.5f + frand() * 3) * s; e.spin = 1.2f; e.c0 = 0x35302c; e.c1 = 0x77736e; e.a = .55f * std::min(1.f, b.burn); e.g = 2.2f; e.drag = 1.3f; pSmoke.emit(b.pos - b.vel * (dt * u * st) + V3(frand() - .5f, frand() - .5f, frand() - .5f) * (.9f * s), b.vel.x * .10f + frand() * 2 - 1, b.vel.y * .10f + 1.f, b.vel.z * .10f + frand() * 2 - 1, e); }
-      if (frand() < dt * (big ? 60 : 34) * q * std::min(1.f, b.burn * .5f)) { PEmit e; e.life = .16f + frand() * .18f; e.s0 = (1.0f + frand()) * s; e.s1 = .4f * s; e.spin = 3; e.c0 = 0xffb050; e.c1 = 0xc83808; e.a = .8f; e.g = 3; e.drag = .5f; pFire.emit(b.pos + V3(frand() - .5f, frand() * .5f, frand() - .5f) * s, b.vel.x * .8f, b.vel.y * .8f + 1, b.vel.z * .8f, e); } } }
+    b.burn -= dt; if (q > 0 && b.burn > 0 && b.pos.dist(camPos) < 900) { const float s = big ? 1.7f : 1.f;
+      if (!b.down) trailFeed(b.tr, big ? TS_BIGWRECK : TS_WRECK, b.pos, b.vel * .08f);   // an unbroken column behind it, however fast it falls
+      else { b.trail += dt * 8 * q; while (b.trail >= 1) { b.trail -= 1; PEmit e; e.life = 2.4f + 1.6f * vr(); e.s0 = 1.6f * s; e.s1 = (6.f + 3 * vr()) * s; e.ease = true; e.spin = .7f; e.c0 = 0x2c2723; e.c1 = 0x6a645e; e.a = .6f * std::min(1.f, b.burn); e.g = 1.8f; e.drag = 1.f; e.heat = .8f; e.cool = .4f; pSmoke.emit(b.pos + V3(vr() - .5f, .5f * vr(), vr() - .5f) * (1.6f * s), vr() * 2 - 1, 2.5f, vr() * 2 - 1, e); } }
+      if (frand() < dt * (big ? 34 : 20) * q * std::min(1.f, b.burn * .5f)) { PEmit e; e.life = .22f + frand() * .2f; e.s0 = (1.3f + frand()) * s; e.s1 = 2.2f * s; e.spin = 3; e.c0 = 0x2a2420; e.c1 = 0x2a2420; e.heat = 1.f; e.cool = .42f; e.a = .85f; e.g = 3; e.drag = .5f; pFire.emit(b.pos + V3(frand() - .5f, frand() * .5f, frand() - .5f) * s, b.vel.x * .8f, b.vel.y * .8f + 1, b.vel.z * .8f, e); } } }
 }
 static M4 wreckM(const WreckBit& b) { const float k = std::min(1.f, b.life * .7f); const V3 X = b.ax[0] * k, Y = b.ax[1] * k, Z = b.ax[2] * k, o = b.pos - X * b.c.x - Y * b.c.y - Z * b.c.z; M4 m; m.m[0] = X.x; m.m[1] = X.y; m.m[2] = X.z; m.m[4] = Y.x; m.m[5] = Y.y; m.m[6] = Y.z; m.m[8] = Z.x; m.m[9] = Z.y; m.m[10] = Z.z; m.m[12] = o.x; m.m[13] = o.y; m.m[14] = o.z; return m; }
 static void drawWreck() {

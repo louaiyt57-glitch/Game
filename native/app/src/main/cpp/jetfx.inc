@@ -60,7 +60,7 @@ static void updateJetFx(float dt) {
     PEmit e; e.life = .22f; e.s0 = 2.2f; e.s1 = 5.f; e.c0 = e.c1 = 0xf4f8ff; e.a = .30f * tsm(85.f, 150.f, g); e.drag = 0; V3 p = shipLocal(shipPos, (frand() * 2 - 1) * shipTip.x * .7f, shipTip.y + .8f, .5f); pSmoke.emit(p, vel.x * .82f, vel.y * .82f, vel.z * .82f, e); }
   float k = tsm(.90f, 1.0f, m) * (1.f - .72f * tsm(1.06f, 1.35f, m)); machK += (k - machK) * std::min(1.f, dt * 5.f);
   const bool sup = m > 1.f; if (sup && !wasSuper && S.warpT <= 0) {   // through the sound barrier: a pressure ring and a deep double thump
-    sBoom(1.1f); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .35f); if (q > 0) { PEmit e; e.life = .55f; e.s0 = 6.f; e.s1 = 46.f; e.ease = true; e.c0 = 0xffffff; e.c1 = 0xcfe4ff; e.a = .34f; pRing.emit(shipPos, vel.x * .8f, vel.y * .8f, vel.z * .8f, e); } }
+    sBoom(1.1f); if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .35f); if (q > 0) { PEmit e; e.life = .55f; e.s0 = 6.f; e.s1 = 46.f; e.ease = true; e.c0 = 0xffffff; e.c1 = 0xcfe4ff; e.a = .22f; pRing.emit(shipPos, vel.x * .8f, vel.y * .8f, vel.z * .8f, e); addWave(shipPos, 44.f, .5f, .012f); } }
   if (sup || m < .92f) wasSuper = sup;
   const float kick = (S.boostOn ? 7.f : 0.f) + 5.f * tsm(.95f, 1.3f, m); fovKick += (kick - fovKick) * std::min(1.f, dt * (kick > fovKick ? 5.f : 2.2f));   // the lens opens fast when the burner lights and relaxes slowly
 }
@@ -86,6 +86,7 @@ static void setupPostCam(const M4& vp) {
   for (int i = 0; i < 4; i++) for (int r = 0; r < 4; r++) pcam.m[i][r] = prevVP.m[r] * c[i].x + prevVP.m[4 + r] * c[i].y + prevVP.m[8 + r] * c[i].z + (i == 0 ? prevVP.m[12 + r] : 0.f);
   const bool on = prevOk && S.state == 1 && !S.pause && Q() >= 1 && frameDt > .002f; const float shutter = .011f + .010f * clampf(vel.len() / machSpeed(), 0.f, 1.2f);
   pcam.blur = on ? std::min(1.f, shutter / frameDt) : 0.f; pcam.near = (ms.on ? camPos.dist(ms.p) : camPos.dist(shipPos)) + 11.f; pcam.maxLen = .034f; prevVP = vp; prevOk = S.state == 1;
+  pcam.sw[3] = 0; if (wave.t < wave.life && S.state == 1 && Q() >= 1) { const float k = wave.t / wave.life, d = wave.p.dist(camPos), r = wave.r * (1.f - (1.f - k) * (1.f - k)); bool hd; const V3 s = projectPt(wave.p, hd); const float z = (wave.p - camPos).dot(camFwd); if (!hd && z > 3.f && d < 420.f) { pcam.sw[0] = s.x * .5f + .5f; pcam.sw[1] = s.y * .5f + .5f; pcam.sw[2] = r / (z * ty * 2.f); pcam.sw[3] = wave.k * std::pow(1.f - k, 1.4f) * clampf(90.f / d, .15f, 1.f); } }
   pcam.hAmp = 0; if (S.state == 1 && shipVisible && Q() >= 1 && !ms.on && dr.st == DV_PLANE && SAVE.set.cam != 2) { const float k = S.boostOn || S.warpT > 0 ? 1.f : .45f * tsm(.35f, 1.f, S.throttle); V3 a = shipLocal(shipPos, 0, -4.9f, 0), b = a - fwdV * (7.f + 7.f * k); bool h0, h1; V3 s0 = projectPt(a, h0), s1 = projectPt(b, h1); const float da = (a - camPos).dot(camFwd), db = (b - camPos).dot(camFwd);
     if (k > .05f && !h0 && !h1 && da > 1.5f && db > 1.5f) { pcam.hz[0] = s0.x * .5f + .5f; pcam.hz[1] = s0.y * .5f + .5f; pcam.hz[2] = s1.x * .5f + .5f; pcam.hz[3] = s1.y * .5f + .5f; pcam.hAmp = .00105f * k; pcam.hw0 = 1.6f * shipScale / (da * ty * 2.f); pcam.hw1 = std::min(.5f, 2.3f * shipScale / (db * ty * 2.f)); } }
 }
