@@ -5,13 +5,13 @@ static void bsFire(V3 from, V3 d, float spd, int kind, float dmg, float r, uint3
   if (shots.size() > 300) return; Shot s; s.p = from; s.v = d * spd; s.life = life; s.r = r; s.kind = kind; s.dmg = dmg; s.col = col; shots.push_back(s);
 }
 static void bsShoot(V3 from, float spd, float spread, int kind = 1, float dmg = 0, float r = 1.3f) {   // aimed shot with lead
-  float t = from.dist(shipPos) / spd; V3 d = (shipPos + vel * (t * .8f) - from).norm(); d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * spread).norm();
+  float t = from.dist(tgtP()) / spd; V3 d = (tgtP() + tgtV() * (t * .8f) - from).norm(); d = (d + V3(frand() - .5f, frand() - .5f, frand() - .5f) * spread).norm();
   bsFire(from, d, spd, kind, dmg, r, 0); addFlare(from + d * 1.5f, kind == 2 ? 8.f : 4.5f, kind == 2 ? 0xffc070 : 0xff9060, .08f); if (kind == 2) sShell(); else sEnemyGun();
 }
 static void bsOrb(V3 from, V3 d, float spd, float life, uint32_t col, float r = 2.6f, float dmg = .5f) { bsFire(from, d, spd, 3, dmg, r, col, life); }
 static void bsMissile(V3 from, V3 d, float speed = 70.f) { if (emsls.size() >= 8) return; EMsl m; m.p = from; m.d = d.norm(); m.life = 7.f; m.speed = speed; emsls.push_back(m); sWhoosh(); addFlare(from, 6.f, 0xffd090, .1f); }
 static void bsRing(V3 c, V3 axis, int n, float spd, float ph, bool gap, uint32_t col) {
-  V3 a = axis.norm(), u = (std::fabs(a.y) < .9f ? a.cross(V3(0, 1, 0)) : a.cross(V3(1, 0, 0))).norm(), w = a.cross(u); V3 to = shipPos - c; float ga = std::atan2(to.dot(w), to.dot(u));
+  V3 a = axis.norm(), u = (std::fabs(a.y) < .9f ? a.cross(V3(0, 1, 0)) : a.cross(V3(1, 0, 0))).norm(), w = a.cross(u); V3 to = tgtP() - c; float ga = std::atan2(to.dot(w), to.dot(u));
   for (int k = 0; k < n; k++) { float an = ph + k * 2 * PI_ / n; if (gap && std::fabs(angDiff(an - ga)) < .3f) continue; bsOrb(c, u * std::cos(an) + w * std::sin(an), spd, 7.f, col); }
   sShell();
 }
@@ -63,7 +63,7 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
   const uint32_t bc = BOSSD[bs.id].col; const float t = bs.actT; const int ph = bs.phase, ex = std::min(3, (bs.lvl - 1) / 8); const V3 mz = bs.p, Y(0, 1, 0);
   V3 hd(dir.x, 0, dir.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1); const V3 side = hd.cross(Y).norm();
   auto tick = [&](float per) { bs.st[0] -= dt; if (bs.st[0] <= 0) { bs.st[0] += per; return true; } return false; };
-  auto aimD = [&](V3 from, float spd) { float tt = from.dist(shipPos) / spd; return (shipPos + vel * (tt * .8f) - from).norm(); };
+  auto aimD = [&](V3 from, float spd) { float tt = from.dist(tgtP()) / spd; return (tgtP() + tgtV() * (tt * .8f) - from).norm(); };
   if (k == 6) {   // ---- shared laser: locks on, then sweeps across you. More beams as the boss gets stronger
     float wind = 1.15f - .05f * ex, burn = 1.55f + .12f * ex; int nb = bs.nAb >= 6 ? 3 : bs.nAb >= 4 ? 2 : 1; gHold = true; bs.v = bs.v * (1.f - std::min(1.f, dt * 2.5f));
     if (t < wind) {
@@ -96,14 +96,14 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
       if (bs.cnt[0] == 0 && t >= 2.3f) { bs.cnt[0] = 1; bsRing(mz, rotAxis(Y, side, .25f), 28 + 2 * ex, 64.f, frand() * 6.f, true, bc); flash(bc, .15f); }
       return t > 2.7f; }
     case 5: {   // lattice: a slow grid of orbs aimed around you
-      gPc = t < .7f ? 1.f : .2f; for (int i = 0; i < 5; i++) if (bs.cnt[0] == i && t >= .7f + i * .2f) { bs.cnt[0]++; for (int j = 0; j < 3; j++) { V3 tp = shipPos + vel * .9f + side * ((i - 2) * 26.f) + Y * ((j - 1) * 22.f); bsOrb(mz, (tp - mz).norm(), 50.f, 8.f, bc); } sShell(); }
+      gPc = t < .7f ? 1.f : .2f; for (int i = 0; i < 5; i++) if (bs.cnt[0] == i && t >= .7f + i * .2f) { bs.cnt[0]++; for (int j = 0; j < 3; j++) { V3 tp = tgtP() + tgtV() * .9f + side * ((i - 2) * 26.f) + Y * ((j - 1) * 22.f); bsOrb(mz, (tp - mz).norm(), 50.f, 8.f, bc); } sShell(); }
       return t > 2.1f; }
     // ================= THORN (green): the darting trickster
     case 6: {   // thorn volley
       int vol = 3 + (ex >= 2); if (bs.cnt[0] < vol && t >= .5f + bs.cnt[0] * .5f) { bs.cnt[0]++; V3 d = aimD(mz, SHELL_SPD); for (int j = -3; j <= 3; j++) bsFire(mz, rotAxis(d, Y, j * .07f), SHELL_SPD, 2, .8f, 2.4f, 0, 4.5f); addFlare(mz, 20.f, bc, .12f); sShell(); }
       gPo = 1; return t > .5f + vol * .5f + .4f; }
     case 7: {   // spore mines: orbs bloom in a ball around you and hang there
-      gPc = .5f; if (t > .5f && tick(.14f)) { V3 o(frand() - .5f, (frand() - .5f) * .6f, frand() - .5f); o = o.norm() * (45.f + frand() * 95.f); V3 q = shipPos + vel * .5f + o; bsFire(q, (shipPos - q).norm(), 7.f, 3, .5f, 3.2f, bc, 12.f); addFlare(q, 12.f, bc, .35f); bs.cnt[0]++; }
+      gPc = .5f; if (t > .5f && tick(.14f)) { V3 o(frand() - .5f, (frand() - .5f) * .6f, frand() - .5f); o = o.norm() * (45.f + frand() * 95.f); V3 q = tgtP() + tgtV() * .5f + o; bsFire(q, (tgtP() - q).norm(), 7.f, 3, .5f, 3.2f, bc, 12.f); addFlare(q, 12.f, bc, .35f); bs.cnt[0]++; }
       return bs.cnt[0] >= 8 + 2 * ex; }
     case 8: {   // vine lash: three lines mark the sky, then orbs rush down them
       if (t < .95f) { gPo = 1; V3 want = aimD(mz, 100.f); bs.aux = bs.aux.len() < .1f ? want : (bs.aux + (want - bs.aux) * std::min(1.f, dt * 4.f)).norm(); for (int i = -1; i <= 1; i++) bsBeam(mz, rotAxis(bs.aux, Y, i * .3f), .25f, .45f, bc, false, dt); if (bs.cnt[1] == 0) { bs.cnt[1] = 1; sAlarm(); } return false; }
@@ -117,14 +117,14 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
       gPs = 1; if (tick(.065f)) { float an = t * 7.f; for (int a = 0; a < 2 + (ph >= 2); a++) { float aa = an + a * (PI_ * 2.f / (2 + (ph >= 2))); bsOrb(mz, V3(std::cos(aa), .1f * std::sin(t * 2.f), std::sin(aa)), 72.f, 6.f, bc); } }
       return t > 2.5f + .3f * ex; }
     case 11: {   // poison rain: spots glow above you, then orbs fall
-      gPc = t < .8f ? 1.f : .3f; if (t > .8f && tick(.1f)) { float a = frand() * 6.283f, rr = std::sqrt(frand()) * 125.f; V3 q = shipPos + vel * 1.f + V3(std::cos(a) * rr, 170.f, std::sin(a) * rr); addFlare(q, 14.f, bc, .25f); bsFire(q, V3(0, -1, 0), 55.f, 3, .5f, 3.f, bc, 5.f); bs.cnt[0]++; }
+      gPc = t < .8f ? 1.f : .3f; if (t > .8f && tick(.1f)) { float a = frand() * 6.283f, rr = std::sqrt(frand()) * 125.f; V3 q = tgtP() + tgtV() * 1.f + V3(std::cos(a) * rr, 170.f, std::sin(a) * rr); addFlare(q, 14.f, bc, .25f); bsFire(q, V3(0, -1, 0), 55.f, 3, .5f, 3.f, bc, 5.f); bs.cnt[0]++; }
       return bs.cnt[0] >= 14 + 2 * ex; }
     // ================= FORGE (orange): the brute
     case 12: {   // blade fan
       int vol = 2 + (ph >= 1) + (ex >= 2); gPo = 1; if (bs.cnt[0] < vol && t >= .5f + bs.cnt[0] * .7f) { bs.cnt[0]++; V3 d = aimD(mz, SHELL_SPD); for (int j = -2; j <= 2; j++) bsFire(mz, rotAxis(d, Y, j * .15f), SHELL_SPD, 2, 1.f, 2.6f, 0, 4.5f); bsOrb(mz, d, 80.f, 5.f, bc); addFlare(mz, 26.f, bc, .14f); sShell(); }
       return t > .5f + vol * .7f + .4f; }
     case 13: {   // meteors: shards fall in a line across your path
-      gPo = 1; gPc = t < .7f ? 1.f : .2f; if (t > .7f && tick(.12f)) { V3 q = shipPos + vel * 1.5f + hd * (frand() * 160.f - 40.f) + side * ((frand() - .5f) * 120.f) + Y * 210.f; bsFire(q, V3(0, -1, 0), 88.f, 3, .5f, 2.8f, bc, 4.5f); addFlare(q, 12.f, bc, .25f); bs.cnt[0]++; }
+      gPo = 1; gPc = t < .7f ? 1.f : .2f; if (t > .7f && tick(.12f)) { V3 q = tgtP() + tgtV() * 1.5f + hd * (frand() * 160.f - 40.f) + side * ((frand() - .5f) * 120.f) + Y * 210.f; bsFire(q, V3(0, -1, 0), 88.f, 3, .5f, 2.8f, bc, 4.5f); addFlare(q, 12.f, bc, .25f); bs.cnt[0]++; }
       return bs.cnt[0] >= 12 + 2 * ex; }
     case 14: {   // flame wheel: rings of fire that roll toward you
       gPs = 1; int rings = 2 + (ex >= 1); if (bs.cnt[0] < rings && t >= .7f + bs.cnt[0] * .8f) { bs.cnt[0]++; bsRing(mz, dir, 26, 58.f, frand() * 6.f, true, bc); addFlare(mz, 30.f, bc, .15f); }
@@ -161,13 +161,13 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
     case 22: {   // blink strike: vanishes, reappears next to you and fires a fan
       bs.v = bs.v * (1.f - std::min(1.f, dt * 4.f)); gHold = true;
       if (t < .35f) { bs.fade = 1.f - t / .35f; bs.god = std::max(bs.god, .2f); }
-      else if (bs.cnt[0] == 0) { bs.cnt[0] = 1; float b = frand() * 6.283f; V3 q = shipPos + V3(std::cos(b), 0, std::sin(b)) * (190.f + frand() * 40.f); q.y = std::max(shipPos.y + 20.f + frand() * 40.f, gH(q.x, q.z) + 90.f); q.x = clampf(q.x, -300 * WK, 300 * WK); q.z = clampf(q.z, -330 * WK, 330 * WK); bs.p = q; bs.v = V3(); addFlare(q, 60.f, bc, .25f); }
+      else if (bs.cnt[0] == 0) { bs.cnt[0] = 1; float b = frand() * 6.283f; V3 q = tgtP() + V3(std::cos(b), 0, std::sin(b)) * (190.f + frand() * 40.f); q.y = std::max(tgtP().y + 20.f + frand() * 40.f, gH(q.x, q.z) + 90.f); q.x = clampf(q.x, -300 * WK, 300 * WK); q.z = clampf(q.z, -330 * WK, 330 * WK); bs.p = q; bs.v = V3(); addFlare(q, 60.f, bc, .25f); }
       else if (t < .7f) bs.fade = (t - .35f) / .35f; else bs.fade = 1.f;
-      bsSteer((shipPos - bs.p).norm(), 5.f, dt);
+      bsSteer((tgtP() - bs.p).norm(), 5.f, dt);
       int fans = 2 + (ex >= 1); if (t > .8f && bs.cnt[1] < fans && t >= .8f + bs.cnt[1] * .6f) { bs.cnt[1]++; V3 d = aimD(bs.p, EB_SPD); for (int j = -4; j <= 4; j++) bsFire(bs.p, rotAxis(d, Y, j * .09f), EB_SPD, 1, 0, 1.3f, 0); addFlare(bs.p, 22.f, bc, .12f); sEnemyGun(); if (bs.cnt[1] == 2 && ph >= 1) { bsMissile(bsPod(0), d); bsMissile(bsPod(1), d); } }
       return t > .8f + fans * .6f + .5f; }
     case 23: {   // crimson curtain: a wall of orbs with a gap, then a second wall seen from the side
-      gPo = 1; int walls = 2 + (ex >= 2); if (bs.cnt[0] < walls && t >= .7f + bs.cnt[0] * .95f) { int w = bs.cnt[0]++; V3 d = aimD(mz, 64.f), ax = (w & 1) ? d.cross(side).norm() : d.cross(Y).norm(); V3 pv = (shipPos - mz); int gapI = (int)std::round(clampf(pv.dot(ax) / 14.f, -4.f, 4.f)) + (frand() < .5f ? 1 : -1);
+      gPo = 1; int walls = 2 + (ex >= 2); if (bs.cnt[0] < walls && t >= .7f + bs.cnt[0] * .95f) { int w = bs.cnt[0]++; V3 d = aimD(mz, 64.f), ax = (w & 1) ? d.cross(side).norm() : d.cross(Y).norm(); V3 pv = (tgtP() - mz); int gapI = (int)std::round(clampf(pv.dot(ax) / 14.f, -4.f, 4.f)) + (frand() < .5f ? 1 : -1);
         for (int j = -6; j <= 6; j++) { if (std::abs(j - gapI) <= 1) continue; bsOrb(mz + ax * (j * 14.f), d, 64.f, 7.f, bc); } sShell(); }
       return t > .7f + walls * .95f + .6f; }
     // ================= ORACLE (purple): the mystic
@@ -175,7 +175,7 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
       gPs = 1; if (tick(.055f)) { float an = t * 6.5f; int arms = 2 + (ph >= 1); for (int a = 0; a < arms; a++) { float aa = an + a * (PI_ * 2.f / arms); bsOrb(mz, V3(std::cos(aa), .12f * std::sin(t * 2.f), std::sin(aa)), 76.f, 6.f, bc); } }
       return t > 2.7f + .3f * ex; }
     case 25: {   // crystal rain
-      gPc = t < .7f ? 1.f : .3f; if (t > .7f && tick(.09f)) { float a = frand() * 6.283f, rr = std::sqrt(frand()) * 110.f; V3 q = shipPos + vel * 1.1f + V3(std::cos(a) * rr, 175.f, std::sin(a) * rr); addFlare(q, 12.f, bc, .22f); bsFire(q, V3(0, -1, 0), 105.f, 3, .5f, 2.6f, bc, 3.f); bs.cnt[0]++; }
+      gPc = t < .7f ? 1.f : .3f; if (t > .7f && tick(.09f)) { float a = frand() * 6.283f, rr = std::sqrt(frand()) * 110.f; V3 q = tgtP() + tgtV() * 1.1f + V3(std::cos(a) * rr, 175.f, std::sin(a) * rr); addFlare(q, 12.f, bc, .22f); bsFire(q, V3(0, -1, 0), 105.f, 3, .5f, 2.6f, bc, 3.f); bs.cnt[0]++; }
       return bs.cnt[0] >= 13 + 2 * ex; }
     case 26: {   // prism beams: two or three beams spin around the boss
       float wind = 1.2f, burn = 1.9f; int nb = ex >= 1 ? 3 : 2; gHold = true; bs.v = bs.v * (1.f - std::min(1.f, dt * 2.5f)); gPs = 1;
@@ -210,11 +210,11 @@ static void bsBlink(float dt, V3 dir, float period, bool ring) {   // fades out,
   const uint32_t bc = BOSSD[bs.id].col;
   if (bs.mvS == 0) { bs.mvT += dt; bs.v = bs.v * (1.f - std::min(1.f, dt * 1.5f)); if (bs.mvT > period && bs.act < 0) { bs.mvS = 1; } }
   else if (bs.mvS == 1) { bs.fade -= dt * 4.5f; bs.god = std::max(bs.god, .2f); bs.v = bs.v * .9f;
-    if (bs.fade <= .04f) { bs.fade = .04f; float b = frand() * 6.283f, dd = (220.f + frand() * 120.f) * bs.range; V3 q = shipPos + V3(std::cos(b), 0, std::sin(b)) * dd; q.x = clampf(q.x, -300 * WK, 300 * WK); q.z = clampf(q.z, -330 * WK, 330 * WK); q.y = std::max(shipPos.y + 30.f + frand() * 70.f, gH(q.x, q.z) + 90.f); bs.p = q; bs.v = V3(); bs.mvS = 2; addFlare(q, 70.f, bc, .3f); if (ring) bsRing(q, V3(0, 1, 0), 16, 54.f, frand() * 6.f, true, bc); } }
+    if (bs.fade <= .04f) { bs.fade = .04f; float b = frand() * 6.283f, dd = (220.f + frand() * 120.f) * bs.range; V3 q = tgtP() + V3(std::cos(b), 0, std::sin(b)) * dd; q.x = clampf(q.x, -300 * WK, 300 * WK); q.z = clampf(q.z, -330 * WK, 330 * WK); q.y = std::max(tgtP().y + 30.f + frand() * 70.f, gH(q.x, q.z) + 90.f); bs.p = q; bs.v = V3(); bs.mvS = 2; addFlare(q, 70.f, bc, .3f); if (ring) bsRing(q, V3(0, 1, 0), 16, 54.f, frand() * 6.f, true, bc); } }
   else { bs.fade = std::min(1.f, bs.fade + dt * 4.5f); if (bs.fade >= 1.f) { bs.mvS = 0; bs.mvT = 0; } }
 }
 static void bsMove(float dt, V3 dir, float dist) {
-  const float sp = bs.spd, R = bs.range; const V3 P = shipPos, Y(0, 1, 0); V3 hd(dir.x, 0, dir.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1); V3 away = hd * -1.f, side = hd.cross(Y).norm();   // away: from you toward the boss
+  const float sp = bs.spd, R = bs.range; const V3 P = tgtP(), Y(0, 1, 0); V3 hd(dir.x, 0, dir.z); hd = hd.len() > .1f ? hd.norm() : V3(0, 0, -1); V3 away = hd * -1.f, side = hd.cross(Y).norm();   // away: from you toward the boss
   V3 tg = bs.p; float maxSp = 50.f, k = .8f; float py = P.y; bool seek = true;
   const float lx = 300.f * WK, lz = 330.f * WK;
   switch (bs.id * 3 + bs.mode) {
@@ -228,7 +228,7 @@ static void bsMove(float dt, V3 dir, float dist) {
     case 7: {   // FORGE: hammer, back off, wind up, run straight through you
       V3 aw = away * (340.f * R) + P;
       if (bs.mvS == 0) { tg = aw; tg.y = py + 60.f; maxSp = 120.f * sp; bs.mvT += dt; if (dist > 300.f * R || bs.mvT > 3.2f) { bs.mvS = 1; bs.mvT = 0; } }
-      else if (bs.mvS == 1) { bs.v = bs.v * (1.f - std::min(1.f, dt * 4.f)); seek = false; gPs = 1.2f; bs.mvT += dt; bs.mvP = P + vel * .35f; if (bs.mvT > .7f / std::min(sp, 1.4f)) { bs.mvS = 2; bs.mvT = 0; sWhoosh(); } }
+      else if (bs.mvS == 1) { bs.v = bs.v * (1.f - std::min(1.f, dt * 4.f)); seek = false; gPs = 1.2f; bs.mvT += dt; bs.mvP = P + tgtV() * .35f; if (bs.mvT > .7f / std::min(sp, 1.4f)) { bs.mvS = 2; bs.mvT = 0; sWhoosh(); } }
       else { V3 dd = (bs.mvP - bs.p); tg = bs.mvP; seek = false; bs.v = dd.norm() * std::min(300.f, 215.f * std::max(1.f, std::min(sp, 1.4f))); bs.mvT += dt; if (dd.len() < 50.f || bs.mvT > 1.7f) { bs.mvS = 0; bs.mvT = 0; } }
       break; }
     case 8: bs.mvA += dt * .7f * sp; tg = P + V3(std::cos(bs.mvA), 0, std::sin(bs.mvA)) * (150.f * R); tg.y = std::max(py - 10.f, gH(tg.x, tg.z) + 80.f); maxSp = 125.f * sp; break;   // FORGE: fast low orbit
@@ -254,7 +254,7 @@ static void bossAI(float dt, V3 dir, float dist, bool live) {
       } }
     bs.modeT -= dt; if (bs.modeT <= 0 && bs.act < 0 && bs.mvS == 0) {   // a new movement style
       bs.modeT = (9.f + frand() * 5.f) / std::min(bs.spd, 1.6f);
-      if (nMode > 1) { int m = (bs.mode + 1 + (int)(frand() * (nMode - 1))) % nMode; if (m != bs.mode) { bs.mode = m; bs.mvT = 0; bs.mvS = 0; bs.fade = 1.f; bs.mvP = shipPos; addFlare(bs.p, 40.f, BOSSD[bs.id].col, .25f); } }
+      if (nMode > 1) { int m = (bs.mode + 1 + (int)(frand() * (nMode - 1))) % nMode; if (m != bs.mode) { bs.mode = m; bs.mvT = 0; bs.mvS = 0; bs.fade = 1.f; bs.mvP = tgtP(); addFlare(bs.p, 40.f, BOSSD[bs.id].col, .25f); } }
     }
   }
   if (!gHold) { bsMove(dt, dir, dist); bsSteer(dir, 1.5f * std::min(bs.spd, 1.6f), dt); }
@@ -279,7 +279,8 @@ static void updateBoss(float dt) {
   }
   int ph = bs.hp > bs.maxHp * .66f ? 0 : bs.hp > bs.maxHp * .33f ? 1 : 2;
   if (ph != bs.phase) { bs.phase = ph; bool more = bs.nAb + ph <= 6; toast(bossName(), more ? "New ability unlocked" : ph == 1 ? "Enraged" : "Final phase", 1.8f); flash(0xff3a1a, .25f); sAlarm(); }
-  V3 toP = shipPos - bs.p; float dist = std::max(1.f, toP.len()); V3 dir = toP * (1.f / dist); V3 vOld = bs.v;
+  if (driving()) foeSees(bs.p, 260.f);   // the boss loses a vehicle it cannot make out
+  V3 toP = tgtP() - bs.p; float dist = std::max(1.f, toP.len()); V3 dir = toP * (1.f / dist); V3 vOld = bs.v;
   bossAI(dt, dir, dist, bs.t > 3.2f);
   bs.p += bs.v * dt;
   // keep it in the arena and above the rooftops

@@ -8,6 +8,9 @@ static void toast(const std::string& a, const std::string& b = "", float sec = 1
 static void flash(uint32_t c, float a) { flashCol = c; flashA = a; }
 static V3 camPos, camLook, camFwd, camUp(0, 1, 0); static float camFov = 62;
 static const float ZERO3[3] = {0, 0, 0};
+#ifdef BR_DBG
+static std::function<void()> dbgScene;   // desktop harnesses: something extra to draw with the enemies
+#endif
 
 // ---------- ship meshes
 static void addPlume(const M4& m, float x, float y, float z, float r, float len, V3 col, float heat, const V3* tail = nullptr); static void jetFxReset(); static V3 fireCol(V3 c); static V3 fireTail(V3 c); static V3 engLightC(1.f, .28f, .04f); static float fovKick = 0;   // jetfx.inc
@@ -40,6 +43,7 @@ static void emitSlab(std::vector<Vert>& o, const std::vector<std::pair<float, fl
   for (int i = 0; i < n; i++) { int j = (i + 1) % n; V3 a0 = M(P[i], z0), b0 = M(P[j], z0), b1 = M(P[j], z1), a1 = M(P[i], z1); pushTri(o, a0, b0, b1, col); pushTri(o, a0, b1, a1, col); }
 }
 #include "planes.inc"
+#include "vehicles.inc"
 static void enemyBlast(V3 p, float r, float dmg); static bool missileHitsEnemy(V3 p, float r); static bool bossBegin(); static bool noseAssist(V3& want); static bool missileAssist(V3 p, V3 d, V3& want);   // defined in enemy.inc
 static void buildShip(int ri) {
   const Look LKB = composeLook(ri, pvCat, pvId); const Rocket& R = LKB.R; shipA.release(); shipR.release(); msA.release(); msR.release(); shipLookIdx = lookKey(ri); shipAccC = R.acc; shipFlameC = LKB.flame; shipFlameK = R.flame; shipFlameOwn = LKB.flame == AF_FLAME[ri % RK_N];
@@ -248,8 +252,9 @@ static void damageTarget(Target* t, int amt, V3 pos) {
   explode(pos, .9f); spawnDebris(pos, 7, 24);
   if (S.mode != MD_FREE) toast(!t->nm.empty() ? t->nm + " damaged" : t->deco ? "Outpost damaged" : t->house ? "Camp damaged" : "Target damaged", std::to_string(t->hp) + (t->hp > 1 ? " hits" : " hit") + " left", .75f);
 }
+static bool driving(); static void driveReset(); static float plHitDrive();
 static void dodge() {
-  if (!livePlay() || S.dodgeCd > 0 || ms.on) return;
+  if (!livePlay() || driving() || S.dodgeCd > 0 || ms.on) return;
   const Rocket& R = cur(); float ix = stick.x;
   S.dodgeDir = std::fabs(ix) > .2f ? (ix > 0 ? 1.f : -1.f) : (frand() < .5f ? -1.f : 1.f);
   S.dodgeT = .38f; S.dodgeCd = R.dcd; S.invuln = std::max(S.invuln, .55f); sWhoosh();
@@ -257,7 +262,7 @@ static void dodge() {
   sparkBurst(shipPos, -rgtV.x * S.dodgeDir, 0, -rgtV.z * S.dodgeDir, 10);
 }
 static void special() {
-  const Rocket& R = cur(); if (!livePlay() || !R.special || S.spCd > 0) return;
+  const Rocket& R = cur(); if (!livePlay() || driving() || !R.special || S.spCd > 0) return;
   S.spCd = R.cd;
   if (R.special == SP_CLONE) {
     for (float off : {-.3f, 0.f, .3f}) {
@@ -304,7 +309,7 @@ static void endMissile(V3 p, Target* direct) {
   enemyBlast(p, 38 * bl + 14, 9.f);
 }
 static void fireMissile() {
-  if (!livePlay()) return;
+  if (!livePlay() || driving()) return;
   if (ms.on) { endMissile(ms.p, nullptr); return; }   // second press detonates
   if (ammoLeft() == 0) { toast("Reloading", "", .6f); return; }
   if (fireCd > 0) return;
@@ -358,7 +363,7 @@ static void resetShip() {
   S.orbYaw = 0; S.orbPit = .1f; AIM = V3(0, 0, -1); shipPos = S.inf ? V3(0, 45, 0) : V3(0, 40, 330 * 1.7f);
   S.yaw = 0; S.pitch = 0; S.yawV = S.pitchV = 0; S.sx = S.sy = S.roll = 0; S.speed = 36; vel = V3(0, 0, -36); S.throttle = .7f; S.grounded = false; S.dodgeT = 0; S.dodgeCd = 0; S.spCd = 0; S.warpT = 0; S.invuln = 1.2f; S.energy = 1;
   fwdV = V3(0, 0, -1); rgtV = V3(1, 0, 0); upV = V3(0, 1, 0); gRollV = gPitchV = 0; shipBasisOn = SAVE.set.ctrl == 4;
-  knockV = V3(); S.snap = true; clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1; S.dmgAcc = 0;
+  knockV = V3(); S.snap = true; driveReset(); clones.clear(); ms.on = false; fireCd = 0; reloadT = 0; mount[0] = mount[1] = true; mountAnim[0] = mountAnim[1] = 1; S.dmgAcc = 0;
 }
 static bool shipVisible = false; static float shipScale = SHIP_S, shipPitch = 0, shipYaw = 0, shipBodyRoll = 0; static float nightK = 0;   // 1 on moonlit maps
 static float flameLen = 1, burnK = .3f;   // burnK: how hard the engines burn, 0..1, follows throttle and boost
@@ -463,7 +468,10 @@ static void flyAttitude(float dt, float vSp, const Rocket& R, float sens) {
   if (ang > 1e-6f) { V3 ax = w.norm(); fwdV = rotAxis(F, ax, ang); upV = rotAxis(U, ax, ang); rgtV = rotAxis(Rg, ax, ang); }
 }
 static void nextLevel();
+static float lockDist = 0; static bool btnGun = false, btnZap = false, lockOn = false; static V3 lockPos, lockVel;   // the gun's aim (enemy.inc) and the fire keys
+#include "drive.inc"
 static void updatePlay(float dt) {
+  if (driving()) { drivePlay(dt); return; } if (dr.st == DV_OUT) { dr.t += dt / DV_TOUT; if (dr.t >= 1) { dr.st = DV_PLANE; dr.t = 0; mountAnim[0] = mountAnim[1] = 0; } }
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
   const float vSp = R.speed * PL_SPD * upSpeedK(), vBo = R.boost * PL_SPD * upBoostK() * upSpeedK();
   fireCd = std::max(0.f, fireCd - dt); if (ms.on) updateMissile(dt);
@@ -545,7 +553,7 @@ static void updatePlay(float dt) {
     if (frand() < (bst ? .8f : .45f) * q) { PEmit s; s.life = 1.1f; s.s0 = .9f; s.s1 = 3.8f; s.c0 = 0xb8b4b0; s.c1 = 0x9a9896; s.a = bst ? .10f : .07f; s.drag = 1.2f; pSmoke.emit(tp, -fwdV.x * 4, -fwdV.y * 4 + .5f, -fwdV.z * 4, s); }
     if (warping) for (int i = 0; i < 6; i++) { V3 t2 = p + fwdV * (10 + frand() * 40); t2.x += (frand() - .5f) * 14; t2.y += (frand() - .5f) * 10; t2.z += (frand() - .5f) * 14; PEmit w; w.life = .22f; w.s0 = .6f; w.s1 = .2f; w.c0 = 0xffffff; w.c1 = 0x2aa8ff; w.a = .9f; pFire.emit(t2, -fwdV.x * 170, -fwdV.y * 170, -fwdV.z * 170, w); }
   }
-  if (!ms.on) { env.pl1 = tp - fwdV * (shipFlameK * 1.1f * burnK * sk); env.pi1 = (.25f + 2.6f * burnK) * (.92f + .16f * frand()); env.pr1 = 30.f + 14.f * burnK;
+  if (!ms.on) { if (dr.st == DV_OUT) burnK *= clampf(dr.t * 1.2f, 0.f, 1.f); env.pl1 = tp - fwdV * (shipFlameK * 1.1f * burnK * sk); env.pi1 = (.25f + 2.6f * burnK) * (.92f + .16f * frand()); env.pr1 = 30.f + 14.f * burnK;
     const V3 a = fireCol(rgbV(shipFlameC)), b = shipFlameOwn ? fireCol(rgbV(0xffa030)) : fireTail(a); engLightC = warping ? V3(.6f, .8f, 1.f) : a * (.38f - .22f * nightK) + b * (.62f + .22f * nightK); }   // the fire lights the plane, the ground and the water in its own colour
   if (S.clearT > 0) { S.clearT -= dt; if (S.clearT <= 0) { if (S.mode == MD_CAMPAIGN) openResults(); else nextLevel(); } }
 }
@@ -594,6 +602,7 @@ static void cameraRumble(float dt, float want) {
   const float yaw = k * w(41.3f, 67.9f, 13.1f), pit = k * w(47.7f, 73.3f, 17.9f), rol = k * 1.1f * w(29.1f, 53.7f, 9.7f); V3 f = camLook - camPos; const float L = std::max(f.len(), .01f); f = f * (1 / L); const V3 r = f.cross(camUp).norm(), u = r.cross(f);
   camLook = camPos + (f + r * yaw + u * pit) * L; camUp = (camUp + r * rol).norm(); camPos += u * (hit * .16f * w(37.f, 59.f, 11.f)) + r * (hit * .12f * w(31.f, 61.f, 15.f));
 }
+static V3 chF(0, 0, -1), chU(0, 1, 0), chP, chL; static void driveCamera(float dt);   // chase camera: smoothed axes and place
 static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dead
   camUp = V3(0, 1, 0);
   if (mode == 0) {   // menu: a slow, high glide round the edge of the play area, looking in across the clouds and hills to the far mountains (never into a slope or a cloud)
@@ -612,8 +621,9 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
     cameraRumble(dt, clampf((ms.speed - 90.f) / 120.f, 0.f, 1.f) * .55f);
     camFwd = (camLook - camPos).norm(); camFov = lerpf(camFov, 78 + (ms.speed - 118) * .25f, std::min(1.f, dt * 5)); return;
   }
+  if (driving() && S.state == 1) { driveCamera(dt); return; }
   V3& p = shipPos; int cm = S.state == 1 ? SAVE.set.cam : 0; const CtrlP& CT = CTRL[SAVE.set.ctrl];
-  const bool pilot = SAVE.set.ctrl == 4 && S.state == 1; static V3 cF(0, 0, -1), cU(0, 1, 0);   // pilot flight: the camera follows the plane's attitude, its up-vector lags a little so rolls and loops read well
+  const bool pilot = SAVE.set.ctrl == 4 && S.state == 1; V3 &cF = chF, &cU = chU;   // pilot flight: the camera follows the plane's attitude, its up-vector lags a little so rolls and loops read well
   if (pilot) { if (S.snap) { cF = fwdV; cU = upV; } float kF = 1 - std::exp(-dt * 7.5f), kU = 1 - std::exp(-dt * 3.4f); cF = (cF * (1 - kF) + fwdV * kF).norm();
     V3 uT = upV; { V3 yP = V3(0, 1, 0) - cF * cF.y; float yl = yP.len();   // readable turns: in a normal bank the camera rolls only part of the way (about half at 45 deg), so the horizon stays easy to read;
       float w = .45f * clampf(upV.y / .7f, 0.f, 1.f) * clampf((.95f - std::fabs(cF.y)) / .25f, 0.f, 1.f);   // past ~75 deg of bank, inverted, in loops and steep climbs it follows the plane fully
@@ -630,7 +640,7 @@ static void updateCamera(float dt, int mode) {   // 0 menu, 1 hangar, 2 play/dea
   else if (cm == 2) { tmp = p + fwdV * 3.2f; if (pilot) { tmp += upV * 1.1f; camUp = upV; lf = fwdV; } else tmp.y += 1.1f; look = 60; fovBase = 76; }
   else if (cm == 3) { tmp = p + camDir * -14; tmp.y += 46; look = 2; }
   else { float ang = S.yaw + S.orbYaw, pt = .22f + S.orbPit; tmp = V3(p.x + std::sin(ang) * std::cos(pt) * 22, p.y + std::sin(pt) * 22, p.z + std::cos(ang) * std::cos(pt) * 22); look = 6; }
-  static V3 cp, cl;
+  V3 &cp = chP, &cl = chL;
   if (S.snap) { cp = tmp; cl = p + lf * look; S.snap = false; }
   float k = cm == 2 ? 1.f : 1 - std::exp(-dt * (cm == 4 ? 7.f : 5.5f)); cp = cp * (1 - k) + tmp * k;
   V3 t2 = p + lf * look; float k2 = cm == 2 ? 1.f : 1 - std::exp(-dt * 9.f); cl = cl * (1 - k2) + t2 * k2;
@@ -812,6 +822,7 @@ static void drawTrees(bool shadow) {
   Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m);
   for (const Ref& o : ord) drawMesh(!shadow && o.q->near.vbo && o.d < R ? o.q->near : o.q->far, M4());
 }
+static void drawPlayer(const M4& base, float flameL, bool on); static void drawRamp();
 static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
@@ -825,7 +836,7 @@ static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map 
     for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : p.lo ? *p.lo : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
   }
   inShadow = true; drawEnemies(); drawWreck(); inShadow = false;
-  if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawShipModel(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
+  if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawPlayer(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
 }
 static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& draw) {
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
@@ -838,18 +849,19 @@ static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& 
   useW(WV_OBJECT); gVP = keep;
 }
 static M4 shipModelM();
+#include "vehdraw.inc"
 static void wreckShipBuild() {   // the player's own plane, with its parts and colours, ready to be torn apart: made when a run starts, so losing it costs nothing
   static int key = -1; if (wreckShip.epoch == glEpoch && key == shipLookIdx) return; key = shipLookIdx; for (WreckBit& b : wreck) if (b.set == &wreckShip) b.life = 0;
   std::vector<EngPt> se = shipEng; const float a0 = mntX, b0 = mntY, c0 = mntZ; std::vector<Vert> va, vr; buildPlaneMesh(SAVE.rocket % RK_N, composeLook(SAVE.rocket, -1, -1), va, vr); va.insert(va.end(), vr.begin(), vr.end()); shipEng = se; mntX = a0; mntY = b0; mntZ = c0; wreckTear(wreckShip, va);
 }
-static void wreckPlayer() { wreckShipBuild(); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f); }
+static void wreckPlayer() { if (driving()) { wreckVehicle(); dr.st = DV_PLANE; ramp.on = false; return; } wreckShipBuild(); wreckSpawn(wreckShip, mul(shipModelM(), mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2))), vel, false, 1.f); }
 static M4 shipModelM() { return mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))); }
 static void shadowPass() {
   const bool had = gShadowOn; gShadowOn = false; gShipSh = 0; const int q = shadowQuality(); const V3 L = env.sunD.norm();
   if (!SAVE.set.shadow || env.sunD.y < .12f || !terrBuilt) return;
   if (shipVisible && (S.state == 1 || S.state == 2 || S.state == 3)) {   // your plane: a tight 512 px map (a few centimetres per pixel), so fins, wings and missiles shade each other. Cheap enough for every quality level.
     shShip.setup(512); const float E = 5.6f * shipScale; const M4 V = mLookAt(shipPos + L * 60.f, shipPos, V3(0, 1, 0)); gSsVP = mul(mOrtho(-E, E, -E, E, 60.f - E, 60.f + E), V);
-    drawIntoShadow(shShip, gSsVP, [&] { drawShipModel(shipModelM(), flameLen, false); }); gShipSh = S.state == 3 ? 0.f : clampf(1.f - (shipPos.y - gH(shipPos.x, shipPos.z)) / 520.f, .25f, .9f);
+    drawIntoShadow(shShip, gSsVP, [&] { drawPlayer(shipModelM(), flameLen, false); }); gShipSh = S.state == 3 ? 0.f : clampf(1.f - (shipPos.y - gH(shipPos.x, shipPos.z)) / 520.f, .25f, .9f);
     if (S.state == 3) gShipSh = .011f;
   }
   if (!q || S.state == 3) return;
@@ -915,13 +927,14 @@ static void renderScene() {
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
     glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
+  if (vehShown() || (ramp.on && S.state == 1)) drawRamp();
   drawWater(camPos);
   drawEnemies(); drawEnemyMissiles();
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
     M4 sb = shipModelM();
-    drawShipModel(sb, flameLen, true);
-    if (S.state == 1 || S.state == 3) {   // missiles hanging under the wings (same local frame as the plane mesh)
+    drawPlayer(sb, flameLen, true);
+    if ((S.state == 1 && dr.st == DV_PLANE) || S.state == 3) {   // missiles hanging under the wings (same local frame as the plane mesh)
       M4 pm = mul(sb, mul(mRotZ(shipBodyRoll), mRotX(-PI_ / 2)));
       for (int i = 0; i < 2; i++) { if (!mount[i]) continue; float k = .42f * (.3f + .7f * mountAnim[i]);
         M4 m = mul(pm, mul(mTrans((i ? -1.f : 1.f) * mntX, mntY - 1.2f * (1 - mountAnim[i]), mntZ), mScale(k, k, k)));
@@ -991,7 +1004,7 @@ static void renderScene() {
     drawVaporCone(); drawPlumes();
     glUseProgram(progP); glUniformMatrix4fv(uLoc(progP, "u_vp"), 1, GL_FALSE, gVP.m); glUniform1i(uLoc(progP, "u_tex"), 0); glUniform3f(uLoc(progP, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform1f(uLoc(progP, "u_fogD"), linFogD); glUniform1f(uLoc(progP, "u_gain"), 1.4f);
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3); glEnable(GL_BLEND); glDepthMask(GL_FALSE);
-    drawFireGlow(); if (S.state == 1 || S.state == 2) drawTrails(); glUniform1f(uLoc(progP, "u_gain"), 1.4f); drawShots(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
+    drawFireGlow(); if (S.state == 1 || S.state == 2) drawTrails(); drawTracks(); pDust.draw(right, up); glUniform1f(uLoc(progP, "u_gain"), 1.4f); drawShots(right, up); pGlow.draw(right, up); pRing.draw(right, up); glDepthMask(GL_TRUE); }
   discardDepth();   // perf: keep only the colour (+ distance in alpha) of the scene buffer
   glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH); glDisable(GL_DEPTH_TEST);
   blitFbo();

@@ -48,13 +48,13 @@ struct TrailPt { V3 p; float a, age; };
 static std::vector<TrailPt> tipTrail[2]; static float vaporK = 0, machK = 0; static bool wasSuper = false;
 static float machSpeed() { return cur().boost * PL_SPD * upBoostK() * upSpeedK() * 1.16f; }   // "Mach 1": a little above what the plane reaches in level boost, so you break it at full throttle
 #include "lowfly.inc"
-static void jetFxReset() { tipTrail[0].clear(); tipTrail[1].clear(); vaporK = machK = fovKick = 0; wasSuper = false; pcam.blur = 0; lowFlyReset(); }
+static void jetFxReset() { tipTrail[0].clear(); tipTrail[1].clear(); vaporK = machK = fovKick = 0; wasSuper = false; pcam.blur = 0; lowFlyReset(); vehFxReset(); }
 static void updateJetFx(float dt) {
-  if (!S.pause) updateLowFly(dt);
+  if (!S.pause) { updateLowFly(dt); updateVehFx(dt); }
   const float TL = 1.7f; for (auto& T : tipTrail) { size_t w = 0; for (size_t i = 0; i < T.size(); i++) { T[i].age += dt; if (T[i].age < TL) T[w++] = T[i]; } T.resize(w); }
   if (S.state != 1 || S.pause) return;
   const float sp = vel.len(), m1 = machSpeed(), g = gTurnW * sp, q = Q(), m = sp / m1;
-  float want = q > 0 ? std::max(tsm(38.f, 95.f, g), .5f * tsm(.72f, 1.02f, m)) : 0.f; vaporK += (want - vaporK) * std::min(1.f, dt * (want > vaporK ? 7.f : 3.f));
+  float want = q > 0 && dr.st == DV_PLANE ? std::max(tsm(38.f, 95.f, g), .5f * tsm(.72f, 1.02f, m)) : 0.f; vaporK += (want - vaporK) * std::min(1.f, dt * (want > vaporK ? 7.f : 3.f));
   for (int s = 0; s < 2; s++) { TrailPt t; t.p = shipLocal(shipPos, s ? -shipTip.x : shipTip.x, shipTip.y, shipTip.z); t.a = shipVisible ? vaporK : 0; t.age = 0; if (tipTrail[s].size() < 160) tipTrail[s].push_back(t); }
   if (q > 0 && g > 85.f && frand() < dt * 45.f * q) {   // hard pull: a short-lived sheet of mist over the wings
     PEmit e; e.life = .22f; e.s0 = 2.2f; e.s1 = 5.f; e.c0 = e.c1 = 0xf4f8ff; e.a = .30f * tsm(85.f, 150.f, g); e.drag = 0; V3 p = shipLocal(shipPos, (frand() * 2 - 1) * shipTip.x * .7f, shipTip.y + .8f, .5f); pSmoke.emit(p, vel.x * .82f, vel.y * .82f, vel.z * .82f, e); }
@@ -86,6 +86,6 @@ static void setupPostCam(const M4& vp) {
   for (int i = 0; i < 4; i++) for (int r = 0; r < 4; r++) pcam.m[i][r] = prevVP.m[r] * c[i].x + prevVP.m[4 + r] * c[i].y + prevVP.m[8 + r] * c[i].z + (i == 0 ? prevVP.m[12 + r] : 0.f);
   const bool on = prevOk && S.state == 1 && !S.pause && Q() >= 1 && frameDt > .002f; const float shutter = .011f + .010f * clampf(vel.len() / machSpeed(), 0.f, 1.2f);
   pcam.blur = on ? std::min(1.f, shutter / frameDt) : 0.f; pcam.near = (ms.on ? camPos.dist(ms.p) : camPos.dist(shipPos)) + 11.f; pcam.maxLen = .034f; prevVP = vp; prevOk = S.state == 1;
-  pcam.hAmp = 0; if (S.state == 1 && shipVisible && Q() >= 1 && !ms.on && SAVE.set.cam != 2) { const float k = S.boostOn || S.warpT > 0 ? 1.f : .45f * tsm(.35f, 1.f, S.throttle); V3 a = shipLocal(shipPos, 0, -4.9f, 0), b = a - fwdV * (7.f + 7.f * k); bool h0, h1; V3 s0 = projectPt(a, h0), s1 = projectPt(b, h1); const float da = (a - camPos).dot(camFwd), db = (b - camPos).dot(camFwd);
+  pcam.hAmp = 0; if (S.state == 1 && shipVisible && Q() >= 1 && !ms.on && dr.st == DV_PLANE && SAVE.set.cam != 2) { const float k = S.boostOn || S.warpT > 0 ? 1.f : .45f * tsm(.35f, 1.f, S.throttle); V3 a = shipLocal(shipPos, 0, -4.9f, 0), b = a - fwdV * (7.f + 7.f * k); bool h0, h1; V3 s0 = projectPt(a, h0), s1 = projectPt(b, h1); const float da = (a - camPos).dot(camFwd), db = (b - camPos).dot(camFwd);
     if (k > .05f && !h0 && !h1 && da > 1.5f && db > 1.5f) { pcam.hz[0] = s0.x * .5f + .5f; pcam.hz[1] = s0.y * .5f + .5f; pcam.hz[2] = s1.x * .5f + .5f; pcam.hz[3] = s1.y * .5f + .5f; pcam.hAmp = .00105f * k; pcam.hw0 = 1.6f * shipScale / (da * ty * 2.f); pcam.hw1 = std::min(.5f, 2.3f * shipScale / (db * ty * 2.f)); } }
 }

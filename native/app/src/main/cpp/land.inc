@@ -39,6 +39,7 @@ static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, flo
 }
 static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
 static void rock(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float r) {
+  if (r > 1.15f) G.stones.push_back(V3(x, r, z));
   floraBuild(); const float sy = .75f + rnd() * .6f; V3 s(r * 2.2f * (.8f + rnd() * .5f), r * 2.2f * sy, r * 2.2f * (.8f + rnd() * .5f)); uint8_t c[4]; terrainColor(gH(x, z) + 1, 1.f, 0, x, z, c);
   const int cell = G.cellId; G.setCell(100 + ((int)std::floor(x / 180.f) + 512) * 1024 + (int)std::floor(z / 180.f) + 512);   // perf: boulders are batched per 180 m square, so the ones behind you (and outside the shadow box) are skipped
   stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd()); G.setCell(cell);
