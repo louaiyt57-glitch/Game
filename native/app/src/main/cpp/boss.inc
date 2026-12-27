@@ -179,7 +179,7 @@ static void drawBoss() {
   setMat(a); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].body, mul(B, bs.bm[b]));
   Mat g; g.vc = true; g.metal = true; g.tint = tint; g.emis = bc * (.42f + bs.chg * .7f + fl * .6f + (bs.dead ? .4f : 0.f) + .08f * std::sin(S.t * 5.f)); if (bs.fade < .999f) { g.blend = true; g.alpha = clampf(bs.fade + .1f, .1f, 1.f); }
   setMat(g); for (size_t b = 0; b < m.b.size(); b++) drawMesh(m.b[b].glow, mul(B, bs.bm[b]));
-  if (!bs.dead) { addFlare(bs.p, S_ * (.22f + .35f * bs.chg), D.col, .05f); if (bs.god > 0) addFlare(bs.p, S_ * 1.5f, D.col, .05f); }
+  if (!bs.dead) { addFlare(bs.p, S_ * (.18f + .26f * bs.chg), D.col, .05f); if (bs.god > 0) addFlare(bs.p, S_ * .7f, D.col, .05f); }
   if (!bs.dead && bs.fade > .5f) {   // its sensor: a dark lens in a steel barrel that turns to follow you. The iris narrows while it charges, flickers when it is stunned, opens wide when your missile is close
     static float wide = 0; bool alarm = ms.on && ms.p.dist(bs.p) < 420.f && ms.d.dot((bs.p - ms.p).norm()) > .8f; wide += ((alarm ? 1.f : 0.f) - wide) * .15f;
     buildEyeMesh(); buildLens(); const float r = S_ * .085f; V3 c = bs.p + bs.fwd * (S_ * .40f), look = (camPos - c).norm(); { float k = look.dot(bs.fwd); if (k < .35f) look = (look + bs.fwd * (.75f - k)).norm(); }

@@ -27,7 +27,7 @@ struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con =
 static PostFx post; static bool fbLinear = true;
 static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0;
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0, progT = 0, progR = 0, progX = 0;
 enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_N };   // variants of the world shader
 static GLuint progW[WV_N] = {0, 0, 0, 0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
@@ -39,8 +39,8 @@ static GLint uLoc(GLuint p, const char* n) {
   GLint l = glGetUniformLocation(p, n); if (uLocN < 512) uLocT[uLocN++] = {p, n, l}; return l;
 }
 static GLint wU[48];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_MOR, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul", "u_mor"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_MOR, U_FG, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul", "u_mor", "u_fg"};
 static GLint wUV[WV_N][U_N], wUSh[2][U_N];   // wUSh: the shadow programs, solid and foliage
 static void useW(int v) { glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
 
@@ -230,22 +230,30 @@ static float pfNoise(float x, float y, int s) {
   float a = pfHash(xi, yi, s), b = pfHash(xi + 1, yi, s), c = pfHash(xi, yi + 1, s), d = pfHash(xi + 1, yi + 1, s); return (a + (b - a) * fx) * (1 - fy) + (c + (d - c) * fx) * fy;
 }
 static float pfSmooth(float a, float b, float x) { float t = std::min(1.f, std::max(0.f, (x - a) / (b - a))); return t * t * (3 - 2 * t); }
-// one 512x256 sheet, eight 128 px puffs. Left half smoke: RG = surface normal, B = how open to the light, A = density. Right half fire: R = heat, B = burn-out pattern, A = density.
+// one sheet, eight puffs. RG = surface normal, B = how open to the light (0 deep between two billows, 1 on top of one), A = density. Each puff is a heap of round
+// billows with smaller ones growing on them, like the head of a real explosion cloud.
 static GLuint texPuffs() {
-  const int C = 128, W = 512, HH = 256; static std::vector<uint8_t> px; static std::vector<float> hf;
-  if (px.empty()) { px.assign((size_t)W * HH * 4, 0); hf.assign(C * C, 0.f);
-    for (int v = 0; v < 8; v++) { const bool fire = v >= 4; const int cx = (fire ? 2 : 0) + (v & 1), cy = (v >> 1) & 1;
-      auto fb = [&](float x, float y, int s) { float n = 0, am = .5f; for (int o = 0; o < 5; o++) { n += am * (o < 2 ? std::sqrt(pfNoise(x, y, s + o * 13)) : pfNoise(x, y, s + o * 13)); am *= o < 1 ? .5f : .42f; x *= 2.03f; y *= 2.03f; } return n / .97f; };   // billowy: rounded lobes, creased valleys
-      for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w);
-        float wx = u + .3f * (pfNoise(u * 2.1f + 5 + v * 3, w * 2.1f + 1, v) - .5f), wy = w + .3f * (pfNoise(u * 2.1f + 9, w * 2.1f + 4 + v * 5, v + 7) - .5f);
-        hf[y * C + x] = fb((wx + 3) * 1.7f + v * 17.3f, (wy + 3) * 1.7f + v * 9.1f, v) * .85f + (1 - r * r) * 1.15f - .72f; }
-      for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w), h = hf[y * C + x];
-        float gx = hf[y * C + std::min(C - 1, x + 2)] - hf[y * C + std::max(0, x - 2)], gy = hf[std::min(C - 1, y + 2) * C + x] - hf[std::max(0, y - 2) * C + x];
-        float al = pfSmooth(0.f, fire ? .42f : .36f, h) * pfSmooth(1.f, .72f, r); uint8_t* o = &px[(((size_t)cy * C + y) * W + (size_t)cx * C + x) * 4];
-        if (!fire) { V3 n(u * .75f - gx * 3.4f, -(w * .75f - gy * 3.4f), .6f); n = n.norm(); float lap = hf[y * C + x] * 4.f - hf[y * C + std::min(C - 1, x + 5)] - hf[y * C + std::max(0, x - 5)] - hf[std::min(C - 1, y + 5) * C + x] - hf[std::max(0, y - 5) * C + x];
-          o[0] = (uint8_t)(127.5f + 127.f * n.x); o[1] = (uint8_t)(127.5f + 127.f * n.y); o[2] = (uint8_t)(255.f * std::min(1.f, std::max(0.f, .62f + lap * 1.1f))); }
-        else { float heat = pfSmooth(.05f, 1.15f, h); o[0] = (uint8_t)(255.f * heat); o[1] = 0; o[2] = (uint8_t)(255.f * std::min(1.f, std::max(0.f, h * .75f + .1f))); }
-        o[3] = (uint8_t)(255.f * al); } } }
+  const int C = 192, OUT = 256, W = OUT * 4, HH = OUT * 2; static std::vector<uint8_t> px;
+  if (px.empty()) { px.assign((size_t)W * HH * 4, 0);
+    auto cell = [&](int v) { std::vector<float> H(C * C, 0.f), L(C * C), T(C * C); uint32_t sd = 0x51f15e + v * 7919u; auto R = [&] { return (float)(mulberry(sd) / 4294967296.0); };
+      auto ball = [&](float x, float y, float z, float r) { const int x0 = std::max(0, (int)((x - r + 1) * .5f * C)), x1 = std::min(C - 1, (int)((x + r + 1) * .5f * C) + 1), y0 = std::max(0, (int)((y - r + 1) * .5f * C)), y1 = std::min(C - 1, (int)((y + r + 1) * .5f * C) + 1);
+        for (int j = y0; j <= y1; j++) for (int i = x0; i <= x1; i++) { const float u = (i + .5f) / C * 2 - 1 - x, w = (j + .5f) / C * 2 - 1 - y, q = r * r - u * u - w * w; if (q <= 0) continue; float& h = H[j * C + i]; h = std::max(h, z + std::sqrt(q)); } };
+      ball(0, 0, 0, .42f);
+      const float el = .75f + .3f * R(), ea = R() * 6.283f, ec = std::cos(ea), es = std::sin(ea);
+      for (int k = 0; k < 11; k++) { const float an = k * 2.399f + R() * .9f, d = .14f + .32f * std::sqrt((k + R()) / 11.f); float x = std::cos(an) * d, y = std::sin(an) * d * el; const float X = x * ec - y * es, Y = x * es + y * ec, r = .17f + .15f * R(), z = .30f * (1 - d * 1.5f) * R(); ball(X, Y, z, r);
+        for (int m = 0; m < 12; m++) { const float a2 = R() * 6.283f, t = R(), sr = std::sqrt(t), r2 = r * (.24f + .24f * R()); const float bx = X + std::cos(a2) * r * sr * .95f, by = Y + std::sin(a2) * r * sr * .95f, bz = z + r * std::sqrt(1 - t) * .88f; ball(bx, by, bz, r2);
+          for (int q = 0; q < 2; q++) { const float a3 = R() * 6.283f, t3 = R(), s3 = std::sqrt(t3); ball(bx + std::cos(a3) * r2 * s3, by + std::sin(a3) * r2 * s3, bz + r2 * std::sqrt(1 - t3) * .85f, r2 * (.30f + .22f * R())); } } }
+      auto blur = [&](const std::vector<float>& a, std::vector<float>& o, int r) { for (int j = 0; j < C; j++) { float s = 0; for (int i = -r; i <= r; i++) s += a[j * C + std::max(0, std::min(C - 1, i))]; for (int i = 0; i < C; i++) { T[j * C + i] = s / (2 * r + 1); s += a[j * C + std::min(C - 1, i + r + 1)] - a[j * C + std::max(0, i - r)]; } }
+        for (int i = 0; i < C; i++) { float s = 0; for (int j = -r; j <= r; j++) s += T[std::max(0, std::min(C - 1, j)) * C + i]; for (int j = 0; j < C; j++) { o[j * C + i] = s / (2 * r + 1); s += T[std::min(C - 1, j + r + 1) * C + i] - T[std::max(0, j - r) * C + i]; } } };
+      std::vector<float> A(C * C), S1(C * C); blur(H, S1, 1); blur(H, L, 7); std::vector<float> L2(C * C); blur(H, L2, 20); blur(H, A, 4);
+      std::vector<uint8_t> o(C * C * 4);
+      for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { const int i = y * C + x; const float u = (x + .5f) / C * 2 - 1, w = (y + .5f) / C * 2 - 1, r = std::sqrt(u * u + w * w), nz = pfNoise(u * 9 + 20 + v * 7, w * 9 + 20, v + 40) * .6f + pfNoise(u * 21 + 20, w * 21 + 20 + v * 5, v + 60) * .4f;
+        const float gx = S1[y * C + std::min(C - 1, x + 1)] - S1[y * C + std::max(0, x - 1)], gy = S1[std::min(C - 1, y + 1) * C + x] - S1[std::max(0, y - 1) * C + x]; V3 n(-gx * C * .25f, gy * C * .25f, 1.f); n = V3(n.x * .8f + u * .35f, n.y * .8f - w * .35f, n.z).norm();
+        o[i * 4] = (uint8_t)(127.5f + 127.f * n.x); o[i * 4 + 1] = (uint8_t)(127.5f + 127.f * n.y); o[i * 4 + 2] = (uint8_t)(255.f * std::min(1.f, std::max(0.f, .52f + (H[i] - L[i]) * 5.2f + (H[i] - L2[i]) * 1.1f)));
+        o[i * 4 + 3] = (uint8_t)(255.f * pfSmooth(.02f, .30f, A[i] - .10f * nz) * pfSmooth(1.f, .84f, r)); }
+      const int cx = v & 3, cy = v >> 2; for (int y = 0; y < OUT; y++) for (int x = 0; x < OUT; x++) { const float fx = std::max(0.f, std::min(C - 1.001f, (x + .5f) * C / OUT - .5f)), fy = std::max(0.f, std::min(C - 1.001f, (y + .5f) * C / OUT - .5f)); const int i = (int)fx, j = (int)fy; const float a = fx - i, b = fy - j; uint8_t* q = &px[(((size_t)cy * OUT + y) * W + (size_t)cx * OUT + x) * 4];
+        for (int k = 0; k < 4; k++) q[k] = (uint8_t)((o[(j * C + i) * 4 + k] * (1 - a) + o[(j * C + i + 1) * 4 + k] * a) * (1 - b) + (o[((j + 1) * C + i) * 4 + k] * (1 - a) + o[((j + 1) * C + i + 1) * 4 + k] * a) * b + .5f); } };
+    std::vector<std::thread> th; for (int t = 0; t < 4; t++) th.emplace_back([&cell, t] { cell(t); cell(t + 4); }); for (auto& t : th) t.join(); }
   GLuint t = makeTex(W, HH, px.data(), false, true, true); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST); return t;
 }
 static GLuint texGlow() {   // radial falloff: sparks, embers, flashes, soft halos
@@ -399,11 +407,11 @@ static void emitTorus(std::vector<Vert>& o, float R, float r, int rs, int ts) {
 
 // ---------- particles (CPU billboards in a dynamic VBO)
 struct PVert { float x, y, z, u, v; uint8_t r, g, b, a; };
-struct VVert { float x, y, z, u, v; uint8_t r, g, b, a, lx, ly, lz, kind; };   // volumetric puff: l = direction to the sun in the axes of the sprite, kind = 0 smoke, 255 fire
-struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, rot = 0, spin = 0, stretch = 0, pw = 1; int var = 0; bool ease = false, flat = false; V3 c0, c1; };
-struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, spin = 0, stretch = 0, pw = 1; bool ease = false, flat = false; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
+struct VVert { float x, y, z, u, v; uint8_t r, g, b, a, lx, ly, lz, heat; };   // volumetric puff or ribbon: l = direction to the sun in the axes of the sprite, heat = 0 smoke .. 255 burning
+struct Particle { V3 pos, vel; float life = 0, max = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, rot = 0, spin = 0, stretch = 0, pw = 1, heat = 0, cool = 1; int var = 0; bool ease = false, flat = false; V3 c0, c1; };
+struct PEmit { float life = 1, s0 = 1, s1 = 1, g = 0, drag = 0, a = 1, spin = 0, stretch = 0, pw = 1, heat = 0, cool = 1; bool ease = false, flat = false; uint32_t c0 = 0xffffff, c1 = 0xffffff; };
 // spin: max rotation speed (rad/s, random sign); stretch: seconds of motion the quad is stretched along its velocity (sparks); ease: grows fast first, then settles (blasts);
-// pw: alpha fade exponent (>1 holds bright, then drops); flat: lies on the ground (dust rings)
+// heat, cool: a puff that starts burning and has gone out after cool seconds (puffs only); pw: alpha fade exponent (>1 holds bright, then drops); flat: lies on the ground (dust rings)
 static V3 pCam;   // camera position for the stretched quads, set before the particle pass
 struct Pool {
   std::vector<Particle> p; int cap = 0; bool add = true, atlas = false; GLuint tex = 0; GLuint vbo = 0; std::vector<PVert> buf;
@@ -411,7 +419,7 @@ struct Pool {
   void emit(V3 pos, float vx, float vy, float vz, const PEmit& o) {
     if ((int)p.size() >= cap) return;
     Particle q; q.pos = pos; q.vel = {vx, vy, vz}; q.life = q.max = o.life; q.s0 = o.s0; q.s1 = o.s1; q.g = o.g; q.drag = o.drag; q.a = o.a; q.c0 = rgbV(o.c0); q.c1 = rgbV(o.c1);
-    q.rot = frand() * 6.2831853f; q.spin = (frand() - .5f) * 2.f * o.spin; q.stretch = o.stretch; q.pw = o.pw; q.ease = o.ease; q.flat = o.flat; q.var = (int)(frand() * 4.f) & 3; p.push_back(q);
+    q.rot = frand() * 6.2831853f; q.spin = (frand() - .5f) * 2.f * o.spin; q.stretch = o.stretch; q.pw = o.pw; q.ease = o.ease; q.flat = o.flat; q.heat = o.heat; q.cool = o.cool; q.var = (int)(frand() * 8.f) & 7; p.push_back(q);
   }
   void update(float dt) {
     size_t w = 0;
@@ -455,17 +463,18 @@ static Pool pFire, pSmoke, pRing, pGlow, pDust;   // pDust: soft haze behind the
 // smoke and fire together, sorted far to near, one premultiplied draw call. L: direction to the sun.
 static GLuint vVbo = 0;
 static void drawVolumePuffs(V3 right, V3 up, V3 L) {
-  struct Ref { float d; const Particle* q; bool fire; }; static std::vector<Ref> ord; static std::vector<VVert> buf; ord.clear(); buf.clear();
-  for (const Particle& q : pSmoke.p) ord.push_back({(q.pos - pCam).len2(), &q, false}); for (const Particle& q : pFire.p) ord.push_back({(q.pos - pCam).len2() * .97f, &q, true});
+  struct Ref { float d; const Particle* q; }; static std::vector<Ref> ord; static std::vector<VVert> buf; ord.clear(); buf.clear();
+  for (const Particle& q : pSmoke.p) ord.push_back({(q.pos - pCam).len2(), &q}); for (const Particle& q : pFire.p) ord.push_back({(q.pos - pCam).len2() * .97f, &q});
   if (ord.empty()) return; std::sort(ord.begin(), ord.end(), [](const Ref& a, const Ref& b) { return a.d > b.d; });
   const V3 fw = right.cross(up);   // toward the camera
   auto sb = [](float v) { return (uint8_t)(127.5f + 127.f * clampf(v, -1.f, 1.f)); };
-  for (const Ref& o : ord) { const Particle& q = *o.q; float t = 1 - q.life / q.max, te = q.ease ? 1 - (1 - t) * (1 - t) : t, s = lerpf(q.s0, q.s1, te) * .5f, a = q.a * (t < .08f ? t / .08f : 1) * (q.pw == 1.f ? 1 - t : std::pow(1 - t, q.pw));
-    a *= clampf((std::sqrt(o.d) - s) / (s * 2.5f), 0.f, 1.f); if (a < .004f) continue;   // big puffs melt away near the camera instead of blocking the view
-    V3 c = q.c0 * (1 - t) + q.c1 * t; float cs = std::cos(q.rot), sn = std::sin(q.rot); V3 xd = right * cs + up * sn, yd = up * cs - right * sn, ax = xd * s, ay = yd * s;
-    const float ins = 1.f / 512.f, u0 = ((q.var & 1) + (o.fire ? 2 : 0)) * .25f + ins, v0 = (q.var >> 1) * .5f + ins, u1 = u0 + .25f - 2 * ins, v1 = v0 + .5f - 2 * ins;
-    uint8_t C[4] = {(uint8_t)(clampf(c.x, 0, 1) * 255), (uint8_t)(clampf(c.y, 0, 1) * 255), (uint8_t)(clampf(c.z, 0, 1) * 255), (uint8_t)(clampf(a, 0, 1) * 255)}, l[4] = {sb(L.dot(xd)), sb(L.dot(yd)), sb(L.dot(fw)), (uint8_t)(o.fire ? 255 : 0)};
-    V3 p[4] = {q.pos - ax - ay, q.pos + ax - ay, q.pos + ax + ay, q.pos - ax + ay}; const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+  for (const Ref& o : ord) { const Particle& q = *o.q; const float age = q.max - q.life, t = age / q.max, te = q.ease ? 1 - (1 - t) * (1 - t) : t, s = lerpf(q.s0, q.s1, te) * .5f; float a = q.a * std::min(1.f, age / std::min(.05f, .08f * q.max) + .25f) * (q.pw == 1.f ? 1 - t : std::pow(1 - t, q.pw));
+    const float dist = std::sqrt(o.d); a *= clampf((dist - s) / (s * 2.5f), 0.f, 1.f); if (a < .004f || !clipVisible(q.pos, s * 1.5f * (1.f + q.stretch))) continue;   // big puffs melt away near the camera instead of blocking the view
+    const float hk = q.heat > 0 ? q.heat * std::pow(std::max(0.f, 1.f - age / q.cool), 1.15f) : 0.f;
+    V3 c = q.c0 * (1 - t) + q.c1 * t, xd, yd; float len = s; if (q.stretch > 0) { const float sp = q.vel.len(); V3 dn = sp > .5f ? q.vel * (1.f / sp) : up; xd = dn.cross(pCam - q.pos).norm(); yd = dn; if (xd.len2() < .5f) xd = right; len = s * (1.f + std::min(q.stretch, sp * .17f)); } else { float cs = std::cos(q.rot), sn = std::sin(q.rot); xd = right * cs + up * sn; yd = up * cs - right * sn; } const V3 ax = xd * s, ay = yd * len;
+    const float ins = 1.f / 1024.f, u0 = (q.var & 3) * .25f + ins, v0 = (q.var >> 2) * .5f + ins, u1 = u0 + .25f - 2 * ins, v1 = v0 + .5f - 2 * ins, pull = 1.f - std::min(.45f, s * .6f / std::max(dist, 1.f));   // pull: every corner slides toward the camera along its own line of sight. Same place on screen, but the puff stands in front of the ground it touches instead of being cut by it
+    uint8_t C[4] = {(uint8_t)(clampf(c.x, 0, 1) * 255), (uint8_t)(clampf(c.y, 0, 1) * 255), (uint8_t)(clampf(c.z, 0, 1) * 255), (uint8_t)(clampf(a, 0, 1) * 255)}, l[4] = {sb(L.dot(xd)), sb(L.dot(yd)), sb(L.dot(fw)), (uint8_t)(255 * clampf(hk, 0, 1))};
+    V3 p[4] = {q.pos - ax - ay, q.pos + ax - ay, q.pos + ax + ay, q.pos - ax + ay}; for (V3& k : p) k = pCam + (k - pCam) * pull; const float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
     for (int k : {0, 1, 2, 0, 2, 3}) buf.push_back({p[k].x, p[k].y, p[k].z, uv[k][0], uv[k][1], C[0], C[1], C[2], C[3], l[0], l[1], l[2], l[3]}); }
   if (buf.empty()) return; if (!vVbo) glGenBuffers(1, &vVbo);
   glBindBuffer(GL_ARRAY_BUFFER, vVbo); glBufferData(GL_ARRAY_BUFFER, buf.size() * sizeof(VVert), buf.data(), GL_STREAM_DRAW);
@@ -605,7 +614,7 @@ static void uiLayer() {
   flushBatch(uvRect, tSkin); flushBatch(uvText, tFont);
 }
 // post effects that depend on the camera, filled in by renderScene
-struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; };
+struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; float sw[4] = {0, 0, 0, 0}; };   // sw: pressure wave of a blast (centre, radius, strength)
 static PostCam pcam; static float postT = 0; static bool postHangar = false;   // the hangar looks into bright haze: expose a little darker
    // postT: game clock, wrapped
 static const float FIRE_BLOOM = 7.f;   // extra glow of the engine flames
@@ -631,7 +640,7 @@ static void blitFbo() {
   glUniform4f(uLoc(progF, "u_g"), post.con, post.vib, post.bloom, post.expo * (postHangar ? .95f : 1.36f));
   glUniform3f(uLoc(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), 0.f);
   { static const char* const nm[4] = {"u_m0", "u_m1", "u_m2", "u_m3"}; for (int i = 0; i < 4; i++) glUniform4f(uLoc(progF, nm[i]), pcam.m[i][0], pcam.m[i][1], pcam.m[i][2], pcam.m[i][3]); }
-  glUniform3f(uLoc(progF, "u_mb"), pcam.blur, pcam.near, pcam.maxLen); glUniform4f(uLoc(progF, "u_hz"), pcam.hz[0], pcam.hz[1], pcam.hz[2], pcam.hz[3]); glUniform4f(uLoc(progF, "u_hp"), pcam.hAmp, pcam.hw0, pcam.hw1, postT);
+  glUniform3f(uLoc(progF, "u_mb"), pcam.blur, pcam.near, pcam.maxLen); glUniform4f(uLoc(progF, "u_hz"), pcam.hz[0], pcam.hz[1], pcam.hz[2], pcam.hz[3]); glUniform4f(uLoc(progF, "u_hp"), pcam.hAmp, pcam.hw0, pcam.hw1, postT); glUniform4f(uLoc(progF, "u_sw"), pcam.sw[0], pcam.sw[1], pcam.sw[2], pcam.sw[3]);
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtU[0].t);
   glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST);
@@ -650,7 +659,7 @@ static void blitFbo() {
 static void initGfx() {
   for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n#define RINGS\n", "#define WATER\n#define RINGS\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
   progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
-  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"});
+  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"}); progT = makeProg(VVS, TFS, {"a_pos", "a_uv", "a_col", "a_l"}); progR = makeProg(KVS, RFS, {"a_pos", "a_nrm", "a_uv"}); progX = makeProg(XVS, XFS, {"a_pos", "a_uv"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   for (int i = 0; i < U_N; i++) { wUSh[0][i] = glGetUniformLocation(progSh, wNames[i]); wUSh[1][i] = glGetUniformLocation(progShF, wNames[i]); }
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
@@ -668,12 +677,12 @@ static void initGfx() {
   std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
     pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
   groundMesh = makeMesh(gv);
-  pFire.init(560, true, true); pSmoke.init(340, false, true); pRing.init(24, true); pGlow.init(520, true); pDust.init(96, false);
+  pFire.init(320, true, true); pSmoke.init(380, false, true); pRing.init(24, true); pGlow.init(520, true); pDust.init(96, false);
 }
 static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
   shMap = ShRt(); shShip = ShRt(); rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); pDust.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); pDust.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = progT = progR = progX = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }

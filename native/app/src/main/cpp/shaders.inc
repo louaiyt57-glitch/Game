@@ -40,7 +40,7 @@ static const char* WFS =
   "uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
   "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"                   // linear light
   "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
-  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_time;uniform float u_blend;\n"
+  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec2 u_fg;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_time;uniform float u_blend;\n"
   "uniform HP sampler2D u_sh;uniform vec4 u_shi;uniform HP sampler2D u_ssh;uniform mat4 u_ssVP;uniform sampler2D u_det;uniform sampler2D u_wx;uniform vec4 u_wxp;uniform sampler2D u_env;\n"
   // u_shi: x = shadow map size, y = strength of the plane's own shadow map, z = 1 when sun shadows are on, w = water level. u_wxp: xy = cloud map offset, z = cloud base height, w = cloud shadow strength
   "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying mediump vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
@@ -57,7 +57,7 @@ static const char* WFS =
   "vec3 plights(vec3 n){vec3 e0=vec3(0.0);if(u_plc0.r>.0005){vec3 d0=u_pl0.xyz-v_pos;float a0=clamp(1.0-length(d0)/u_pl0.w,0.0,1.0);e0=u_plc0*(a0*a0*a0*(max(dot(n,normalize(d0)),0.0)*.85+.15));}vec3 d1=u_pl1.xyz-v_pos;float a1=clamp(1.0-length(d1)/u_pl1.w,0.0,1.0);\n"
   " return e0+u_plc1*mix(1.0,.45,nightF())*(a1*a1*a1*max(dot(n,normalize(d1))*.68+.32,0.0));}\n"   // light 1 = the engine fire: a long source, so it wraps round what it lights
   "void put(vec3 col,float al,vec3 vd,float dist){\n"                                                       // aerial perspective: near haze takes the colour of the sky, far haze that of the horizon, brighter toward the sun; thinner up high
-  " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float f=1.0-exp(-dist*u_fogD*(.45+.75*exp(-hy*.010)));if(u_unlit>1.5)f=0.0;\n"
+  " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float f=1.0-exp(-dist*u_fogD*(.45+.75*exp(-hy*.010))-max(dist-u_fg.x,0.0)*u_fg.y*exp(-hy*.0022));if(u_unlit>1.5)f=0.0;\n"
   " float sg=max(dot(vd,u_sunD),0.0);sg*=sg*sg;vec3 fc=mix(u_hemiS*.55+u_fogC*.25,u_fogC,f)+u_sunC*(sg*sg)*.16;\n"
   " gl_FragColor=vec4(sqrt(clamp(mix(col,fc,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n"
 
@@ -184,23 +184,49 @@ static const char* PVS =
   "varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
   "void main(){v_uv=a_uv;v_col=a_col;v_dep=length(a_pos-u_cam);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
 static const char* PFS =
-  GLSL_HP "uniform sampler2D u_tex;uniform float u_fogD;uniform float u_gain;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);float a=v_col.a*t.a*exp(-u_fogD*.5*v_dep);if(a<.004)discard;gl_FragColor=vec4(min(v_col.rgb*t.rgb*(.632*u_gain),1.0),a);}\n";
+  GLSL_HP "uniform sampler2D u_tex;uniform float u_fogD;uniform vec2 u_fg;uniform float u_gain;varying vec2 v_uv;varying vec4 v_col;varying float v_dep;\n"
+  "void main(){vec4 t=texture2D(u_tex,v_uv);float a=v_col.a*t.a*exp(-u_fogD*.5*v_dep-max(v_dep-u_fg.x,0.0)*u_fg.y*.35);if(a<.004)discard;gl_FragColor=vec4(min(v_col.rgb*t.rgb*(.632*u_gain),1.0),a);}\n";
 
-// ---------- volumetric puffs: smoke and fire in one depth-sorted, premultiplied pass. Every puff carries a baked normal, so smoke is lit by the sun like a solid
-// billow (bright side, dark side, light bleeding through thin rims); fire glows by temperature and breaks up into tongues as it burns out.
+// ---------- volumetric puffs: smoke, dust, spray and fireballs in one depth-sorted, premultiplied pass. Every puff carries a baked normal and how deep each point lies
+// between its billows, so it is lit by the sun like a solid heap. v_l.w = how hot it still is: a hot puff glows through its creases first white-yellow, then orange, then
+// deep red, while soot closes over the billows; at 0 it is plain smoke. One puff lives through all of it, so a blast needs far fewer of them than fire and smoke apart.
+#define GLSL_HEAT "vec3 heatC(float g){return vec3(2.30,1.30,.42)*vec3(smoothstep(.05,.62,g),smoothstep(.08,.98,g)*smoothstep(.0,.55,g),smoothstep(.50,1.15,g));}\n"
 static const char* VVS =
   "attribute vec3 a_pos;attribute vec2 a_uv;attribute vec4 a_col;attribute vec4 a_l;uniform mat4 u_vp;uniform vec3 u_cam;\n"
   "varying vec2 v_uv;varying vec4 v_col;varying vec4 v_l;varying float v_dep;\n"
   "void main(){v_uv=a_uv;v_col=a_col;v_l=vec4(a_l.xyz*2.0-1.0,a_l.w);v_dep=length(a_pos-u_cam);gl_Position=u_vp*vec4(a_pos,1.0);}\n";
 static const char* VFS =
-  GLSL_HP "uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;uniform vec3 u_sunC;uniform vec3 u_hemiS;uniform vec3 u_hemiG;varying vec2 v_uv;varying vec4 v_col;varying vec4 v_l;varying float v_dep;\n"
-  "void main(){vec4 t=texture2D(u_tex,v_uv);float f=1.0-exp(-u_fogD*.7*v_dep);\n"
-  " if(v_l.w<.5){float a=t.a*v_col.a;a=a*(1.0-.35*(1.0-v_col.a)*(1.0-t.b));if(a<.005)discard;vec3 n=vec3(t.rg*2.0-1.0,0.0);n.z=sqrt(max(1.0-dot(n.xy,n.xy),0.0));\n"
-  "  float d=dot(n,v_l.xyz);float w=clamp(d*.6+.4,0.0,1.0);float thru=(1.0-t.a)*max(-v_l.z,0.0)*.9;float occ=.45+.55*t.b;\n"
-  "  vec3 c=v_col.rgb*v_col.rgb;c=c*(u_sunC*(w*w*occ*1.15+thru)*.85+mix(u_hemiG,u_hemiS,.7)*(occ*occ*1.7));c=mix(c,u_fogC,f);gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*a,a);}\n"
-  " else{float k=v_col.a;float e=smoothstep(1.0-k,1.25-k*.55,t.b*.75+t.a*.45);float a=t.a*e;if(a<.005)discard;float heat=clamp(t.r*1.25*k+e*.25,0.0,1.0);\n"
-  "  vec3 c=v_col.rgb*v_col.rgb*mix(.35,2.6,heat*heat)+vec3(1.3,.75,.25)*pow(heat,5.0);gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*a*(1.0-f*.6),a*.72);}}\n";
+  GLSL_HP "uniform sampler2D u_tex;uniform vec3 u_fogC;uniform float u_fogD;uniform vec2 u_fg;uniform vec3 u_sunC;uniform vec3 u_hemiS;uniform vec3 u_hemiG;varying vec2 v_uv;varying vec4 v_col;varying vec4 v_l;varying float v_dep;\n"
+  GLSL_HEAT
+  "void main(){vec4 t=texture2D(u_tex,v_uv);float h=v_l.w;float a=t.a*v_col.a;a*=1.0-.55*(1.0-v_col.a)*(1.0-t.b);if(a<.005)discard;\n"
+  " vec3 n=vec3(t.rg*2.0-1.0,0.0);n.z=sqrt(max(1.0-dot(n.xy,n.xy),0.0));float w=clamp(dot(n,v_l.xyz)*.62+.38,0.0,1.0);float thru=(1.0-t.a)*max(-v_l.z,0.0)*.9;float occ=.30+.70*t.b;\n"
+  " vec3 c=v_col.rgb*v_col.rgb;c*=(u_sunC*(w*w*occ*1.20+thru)*.85+mix(u_hemiG,u_hemiS,.7)*(occ*occ*1.75))*(1.0-.75*h);\n"
+  " if(h>.004)c+=heatC(h*(1.34-.92*t.b*(1.25-.45*h))*(.45+.55*t.a));\n"
+  " c=mix(c,u_fogC,1.0-exp(-u_fogD*.7*v_dep-max(v_dep-u_fg.x,0.0)*u_fg.y));gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*a,a);}\n";
+
+// ---------- smoke ribbons (vfx.inc): the trails of missiles, burning wreckage and damaged planes, one unbroken strip each. v_uv: metres along, -1..1 across. v_l: sun across / toward you, heat, age 0..1
+static const char* TFS =
+  GLSL_HP "uniform sampler2D u_det;uniform vec3 u_fogC;uniform float u_fogD;uniform vec2 u_fg;uniform vec3 u_sunC;uniform vec3 u_hemiS;uniform vec3 u_hemiG;varying vec2 v_uv;varying vec4 v_col;varying vec4 v_l;varying float v_dep;\n"
+  GLSL_HEAT
+  "void main(){float v=v_uv.y,age=v_l.w;float n=texture2D(u_det,vec2(v_uv.x*.021,v*.10+.3)).b*.62+texture2D(u_det,vec2(v_uv.x*.067+.4,v*.21)).b*.38;\n"
+  " float e=abs(v)+(n-.5)*(.55+1.25*age);float a=v_col.a*smoothstep(1.0,.30,e)*mix(1.0,smoothstep(.22,.62,n+.22*(1.0-age)),min(1.0,age*1.3));if(a<.005)discard;\n"
+  " float z=sqrt(max(1.0-v*v,0.0));float w=clamp((v*v_l.x+z*v_l.y+(n-.5)*1.1)*.62+.38,0.0,1.0),h=v_l.z*.5+.5;\n"
+  " vec3 c=v_col.rgb*v_col.rgb*(u_sunC*(w*w*.95+.22)+mix(u_hemiG,u_hemiS,.7)*(1.0+1.1*n))*(1.0+.75*smoothstep(.70,.92,v_col.r));if(h>.004)c=c*(1.0-.7*h)+heatC(h*(1.45-.8*n)*(1.0-.35*abs(v)));\n"
+  " c=mix(c,u_fogC,1.0-exp(-u_fogD*.7*v_dep-max(v_dep-u_fg.x,0.0)*u_fg.y));gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*a,a);}\n";
+
+// ---------- energy shell: the shield bubble and the waves of the nova and of a dying boss. Bright only where you look along its skin. u_c: colour, strength; u_k: rim sharpness, time, ripple
+static const char* RFS =
+  GLSL_HP "uniform vec3 u_cam;uniform vec4 u_c;uniform vec3 u_k;uniform sampler2D u_det;varying vec3 v_pos;varying vec3 v_n;varying vec2 v_uv;\n"
+  "void main(){vec3 nn=normalize(v_n);float dd=dot(nn,normalize(v_pos-u_cam)),r=1.0-abs(dd),b=u_k.x<0.0?max(1.0-2.4*abs(nn.y+.12),0.0):0.0;float n=texture2D(u_det,vec2(v_uv.x*3.0+u_k.y*.05,v_uv.y*1.5-u_k.y*.11)).b;float n2=texture2D(u_det,vec2(v_uv.x*7.0-u_k.y*.13,v_uv.y*3.0)).b;\n"
+  " float vein=smoothstep(.10,.0,abs(n-n2));float a=u_c.a*(pow(r,abs(u_k.x))*(.65+.7*n)+vein*(.03+.38*r*r+.45*u_k.z)+.02+.08*u_k.z+b*b*(.45+.9*n));if(a<.004)discard;gl_FragColor=vec4(sqrt(clamp((u_c.rgb*(1.0+1.2*vein)+vec3(.5)*pow(r,6.0))*.6,0.0,1.0)),min(a,.9));}\n";
+
+// ---------- weather: a box of drops, flakes, sand grains or sparks that travels with the camera. All of it moves in the vertex shader from one fixed buffer, so it costs the CPU nothing.
+static const char* XVS =
+  "attribute vec3 a_pos;attribute vec3 a_uv;uniform mat4 u_vp;uniform vec3 u_cam;uniform vec3 u_o;uniform vec3 u_v;uniform vec4 u_b;uniform vec4 u_s;varying vec3 v_q;\n"   // u_o: drift, u_v: streak in metres, u_b: box size + half width of one grain, u_s: sway, its time, shortest length, -
+  "void main(){vec3 p=fract(a_pos+u_o)-.5;vec3 r=p*u_b.xyz+sin(a_pos.zxy*43.0+u_s.y*(1.0+a_pos.yzx))*u_s.x;float d=length(r);vec3 m=abs(p);\n"
+  " float sz=u_b.w*(.55+.9*a_uv.z);vec3 dr=normalize(u_v+vec3(0.0,-1e-4,0.0));vec3 sd=normalize(cross(dr,r)+vec3(1e-5));\n"
+  " v_q=vec3(a_uv.xy,smoothstep(.5,.36,max(m.x,max(m.y,m.z)))*smoothstep(2.0,8.0,d));gl_Position=u_vp*vec4(u_cam+r+sd*(a_uv.x*sz)+(u_v+dr*(sz*u_s.z))*(a_uv.y*.5),1.0);}\n";
+static const char* XFS = GLSL_HP "uniform vec4 u_c;uniform float u_glow;varying vec3 v_q;void main(){vec2 q=1.0-v_q.xy*v_q.xy;float a=max(q.x,0.0)*max(q.y,0.0)*v_q.z*u_c.a;if(a<.01)discard;gl_FragColor=vec4(sqrt(clamp(u_c.rgb*.4,0.0,1.0))*a,a*(1.0-u_glow));}\n";
 
 // ---------- jet exhaust: burning gas, marched through in a few steps in the flame's own space (x, z in nozzle radii, y = 0 at the nozzle .. 1 at the tip).
 // Two scrolling noise reads tear the gas into tongues that open up toward the tip; the core is white-hot with shock diamonds at high thrust, the body burns in the
@@ -248,23 +274,24 @@ static const char* WKFS =
 
 // ---------- sky dome: painted gradient, high clouds, stars and far ranges from a texture; the sun (or moon) disc and its glow are added here in HDR. Texture alpha = open sky.
 static const char* SVS = "attribute vec3 a_pos;attribute vec2 a_uv;uniform mat4 u_vp;varying vec2 v_uv;varying vec3 v_d;void main(){v_uv=a_uv;v_d=a_pos;gl_Position=(u_vp*vec4(a_pos,1.0)).xyww;}\n";
-static const char* SFS = GLSL_HP "uniform sampler2D u_tex;uniform vec3 u_sunD;uniform vec3 u_sunC;uniform float u_disc;uniform float u_star;varying vec2 v_uv;varying vec3 v_d;\n"
+static const char* SFS = GLSL_HP "uniform sampler2D u_tex;uniform vec3 u_sunD;uniform vec3 u_sunC;uniform float u_disc;uniform float u_star;uniform vec4 u_fk;varying vec2 v_uv;varying vec3 v_d;\n"
   "void main(){vec4 t=texture2D(u_tex,v_uv);vec3 c=t.rgb*t.rgb*1.32;vec3 d=normalize(v_d);float s=max(dot(d,u_sunD),0.0);\n"
   " c+=u_sunC*(pow(s,900.0)*1.6*t.a+pow(s,90.0)*.30*(.4+.6*t.a)+pow(s,10.0)*.07)+u_sunC*smoothstep(u_disc,u_disc+.00012,s)*6.0*t.a;\n"
   " if(u_star>.0&&d.y>.0){vec2 q=vec2(atan(d.z,d.x)+3.2,d.y)*vec2(34.0,44.0);for(int i=0;i<2;i++){vec2 ce=floor(q),f=fract(q);vec3 h3=fract(vec3(ce.xyx)*vec3(.1031,.1030,.0973));h3+=dot(h3,h3.yzx+33.33);vec2 h=fract((h3.xx+h3.yz)*h3.zy);float m=fract(h.x*17.31+h.y*5.7);vec2 e=(f-.15-.7*h)*vec2(sqrt(max(1.0-d.y*d.y,.02))*44.0/34.0,1.0);\n"   // stars: one per cell at most, two sizes; few bright, many faint, slightly blue or amber
   "   c+=mix(vec3(1.0,.82,.62),vec3(.72,.86,1.0),h.y)*(exp(-dot(e,e)*(i==0?900.0:420.0))*(.10+1.9*pow(m,9.0))*step(.35,h.x)*smoothstep(.02,.22,d.y)*t.a*u_star*(1.0-smoothstep(u_disc-.02,u_disc,s)));q=q*2.3+7.7;}}\n"
+  " if(u_fk.w>0.0)c=mix(c,u_fk.rgb+u_sunC*(s*s*s*s*s*s*.16),1.0-exp(-u_fk.w/max(d.y+.02,.02)));\n"   // fog option: the lower sky sinks into the same fog as the land
   " float n=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))+n*.7/255.0,1.0);}\n";
 
 // ---------- volumetric clouds: ray-marched through a 3D noise volume (packed in a 2D atlas), shaped by a height map of cumulus heaps, lit by marching toward the sun.
 // Runs in a small buffer before the scene; the scene then draws it on the plane where the view enters the cloud layer, so hills and planes cover it correctly.
 static const char* CVS = "attribute vec2 a_pos;varying vec2 v_p;void main(){v_p=a_pos;gl_Position=vec4(a_pos,0.0,1.0);}\n";
 static const char* CFS =
-  GLSL_HP "uniform sampler2D u_n;uniform sampler2D u_w;uniform vec3 u_cam;uniform vec3 u_f;uniform vec3 u_r;uniform vec3 u_u;uniform vec3 u_sunD;uniform vec3 u_sunC;uniform vec3 u_amb;uniform vec3 u_ambG;uniform vec3 u_fogC;uniform vec4 u_p;uniform vec4 u_q;varying vec2 v_p;\n"
+  GLSL_HP "uniform sampler2D u_n;uniform sampler2D u_w;uniform vec3 u_cam;uniform vec3 u_f;uniform vec3 u_r;uniform vec3 u_u;uniform vec3 u_sunD;uniform vec3 u_sunC;uniform vec3 u_amb;uniform vec3 u_ambG;uniform vec3 u_fogC;uniform vec4 u_p;uniform vec4 u_q;uniform vec3 u_fg;varying vec2 v_p;\n"
   // u_p: layer base, layer top, map offset xz. u_q: fog density, time
   "vec2 nz(vec3 p){vec3 q=fract(p);float z=q.y*32.0;float i=min(floor(z),31.0);vec2 uv=(vec2(mod(i,8.0),floor(i/8.0))*64.0+q.xz*62.0+1.0)/vec2(512.0,256.0);vec4 t=texture2D(u_n,uv);return mix(t.rb,t.ga,z-i);}\n"
   "float den(vec3 p){float h=(p.y-u_p.x)/(u_p.y-u_p.x);if(h<=0.0||h>=1.0)return 0.0;float w=texture2D(u_w,(p.xz+u_p.zw)/4096.0).r;float s=w*1.16-h*.86;if(s<=0.02)return 0.0;\n"
   " vec2 n=nz(vec3(p.x,p.y+u_q.y*1.5,p.z)/240.0);s-=(1.0-n.x)*.46*(1.0-.3*h)+(1.0-n.y)*.17;return clamp(s*3.4,0.0,1.0)*smoothstep(0.0,.10,h-(1.0-n.x)*.05);}\n"
-  "void main(){vec3 rd=normalize(u_f+u_r*v_p.x+u_u*v_p.y);float ry=abs(rd.y)<.0008?.0008:rd.y;float a=(u_p.x-u_cam.y)/ry,b=(u_p.y-u_cam.y)/ry;float t0=max(min(a,b),45.0),t1=min(max(a,b),5200.0);\n"
+  "void main(){vec3 rd=normalize(u_f+u_r*v_p.x+u_u*v_p.y);float ry=abs(rd.y)<.0008?.0008:rd.y;float a=(u_p.x-u_cam.y)/ry,b=(u_p.y-u_cam.y)/ry;float t0=max(min(a,b),45.0),t1=min(max(a,b),u_fg.z);\n"
   " if(t1<=t0){gl_FragColor=vec4(0.0);return;}\n"
   " float dth=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));float t=t0;float T=1.0,md=0.0,mw=0.0;vec3 L=vec3(0.0);\n"
   " float mu=dot(rd,u_sunD);float ph=.55+.45*mu*mu+1.7*pow(max(mu,0.0),9.0);t+=dth*max(9.0,t*FINE)*1.9;float was=0.0;\n"
@@ -278,7 +305,7 @@ static const char* CFS =
   "   vec3 c=u_sunC*(sl*ph*.74)+mix(u_ambG,u_amb,h*.8+.2)*(.42+.75*h);float al=1.0-exp(-d*.042*st);float k=T*al;L+=c*k;md+=t*k;mw+=k;T*=1.0-al;}\n"
   "  else{st*=1.9;was=0.0;}\n"
   "  t+=st;}\n"
-  " float A=1.0-T;if(A<.01){gl_FragColor=vec4(0.0);return;}float ds=md/max(mw,.001);vec3 c=L/A;float f=1.0-exp(-ds*u_q.x*.42);A*=smoothstep(u_q.z,u_q.w,ds);\n"
+  " float A=1.0-T;if(A<.01){gl_FragColor=vec4(0.0);return;}float ds=md/max(mw,.001);vec3 c=L/A;float f=1.0-exp(-ds*u_q.x*.42-max(ds-u_fg.x,0.0)*u_fg.y*.6);A*=smoothstep(u_q.z,u_q.w,ds);\n"
   " c=mix(c,u_fogC*1.05+u_sunC*pow(max(mu,0.0),6.0)*.16,f);gl_FragColor=vec4(sqrt(clamp(c*.4,0.0,1.0))*A,A);}\n";
 static const char* QVS = "attribute vec3 a_pos;uniform mat4 u_vp;void main(){gl_Position=u_vp*vec4(a_pos,1.0);}\n";
 static const char* QFS = GLSL_HP "uniform sampler2D u_tex;uniform vec4 u_t;uniform mat3 u_h;void main(){vec3 q=u_h*vec3(gl_FragCoord.xy*u_t.xy*2.0-1.0,1.0);vec2 uv=q.xy/q.z*.5+.5;vec2 o=u_t.zw;vec4 c=(texture2D(u_tex,uv+o)+texture2D(u_tex,uv-o)+texture2D(u_tex,uv+vec2(o.x,-o.y))+texture2D(u_tex,uv+vec2(-o.x,o.y)))*.25;if(c.a<.004)discard;gl_FragColor=c;}\n";   // 4 taps average the dither of the small buffer away
@@ -301,7 +328,7 @@ static const char* BFS = GLSL_HP "uniform sampler2D u_tex;uniform sampler2D u_t2
 static const char* FFS =
   GLSL_HP
   "uniform sampler2D u_tex;uniform sampler2D u_bl;uniform vec2 u_texel;uniform vec3 u_shT;uniform vec3 u_hiT;uniform vec4 u_g;uniform vec3 u_vg;\n"     // u_g: contrast, vibrance, bloom, exposure
-  "uniform vec4 u_m0;uniform vec4 u_m1;uniform vec4 u_m2;uniform vec4 u_m3;uniform vec3 u_mb;uniform vec4 u_hz;uniform vec4 u_hp;varying vec2 v_uv;varying vec4 v_col;\n"
+  "uniform vec4 u_m0;uniform vec4 u_m1;uniform vec4 u_m2;uniform vec4 u_m3;uniform vec3 u_mb;uniform vec4 u_hz;uniform vec4 u_hp;uniform vec4 u_sw;varying vec2 v_uv;varying vec4 v_col;\n"
   "float dist(float a){return (exp2(a*8.2988)-1.0)*8.0;}\n"
   "vec3 fx(vec2 uv,vec3 rM){vec2 t=u_texel;const vec3 K=vec3(.299,.587,.114);float lM=dot(rM,K);\n"   // FXAA: blur along detected edges only
   " float lNW=dot(texture2D(u_tex,uv+vec2(-1.0,-1.0)*t).rgb,K),lNE=dot(texture2D(u_tex,uv+vec2(1.0,-1.0)*t).rgb,K),lSW=dot(texture2D(u_tex,uv+vec2(-1.0,1.0)*t).rgb,K),lSE=dot(texture2D(u_tex,uv+vec2(1.0,1.0)*t).rgb,K);\n"
@@ -316,6 +343,7 @@ static const char* FFS =
   "void main(){vec2 uv=v_uv;\n"
   " if(u_hp.x>.001){vec2 as=vec2(u_vg.y,1.0);vec2 p=(uv-u_hz.xy)*as,d=(u_hz.zw-u_hz.xy)*as;float k=clamp(dot(p,d)/max(dot(d,d),.0001),0.0,1.0);float w=mix(u_hp.y,u_hp.z,k);float m=smoothstep(w,w*.15,length(p-d*k))*smoothstep(0.0,.12,k)*(1.0-k*.7);\n"   // hot air behind the engines bends the picture
   "  if(m>.01)uv+=vec2(sin(uv.y*190.0-u_hp.w*31.0)+sin(uv.x*150.0+u_hp.w*23.0),cos(uv.x*170.0-u_hp.w*27.0)+sin(uv.y*230.0+u_hp.w*37.0))*(m*u_hp.x);}\n"
+  " if(u_sw.w>.0001){vec2 p=(uv-u_sw.xy)*vec2(u_vg.y,1.0);float r=length(p),b=(r-u_sw.z)/(u_sw.z*.16+.006);uv-=p/max(r,.001)*vec2(1.0/u_vg.y,1.0)*(exp(-b*b)*u_sw.w);}\n"   // pressure wave of a big blast: a ring of dense air that bends what is behind it
   " vec3 c;vec2 vel=vec2(0.0);vec4 px=texture2D(u_tex,uv);\n"
   " if(u_mb.x>.0001){float dc=dist(px.a);if(dc>u_mb.y){vec2 q=uv*2.0-1.0;vec4 pc=u_m0+dc*(u_m1+q.x*u_m2+q.y*u_m3);if(pc.w>.1){vel=(q-pc.xy/pc.w)*.5*u_mb.x*smoothstep(u_mb.y,u_mb.y+30.0,dc);float l=length(vel);vel*=min(1.0,u_mb.z/max(l,.00001));}}}\n"   // where was this point one shutter ago?
   " if(dot(vel/u_texel,vel/u_texel)>2.2){c=px.rgb;float ws=1.0;float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n"

@@ -46,11 +46,11 @@ static void drawPlayer(const M4& base, float flameL, bool on) {   // the player,
 }
 static void wreckVehicle() { wreckSpawn(wreckVeh, mul(vehBody(), mScale(vm.s, vm.s, vm.s)), vel + V3(0, 9, 0), false, 1.f); }
 // ---------- dust, spray, tracks
-static void driveDust(V3 p, float k, V3 v) {
-  const float q = Q(); if (q <= 0) return; uint8_t c[4]; const float g = gH(p.x, p.z); terrainColor(g + 1, 1.f, 0, p.x, p.z, c); const bool wet = !terrIce && terrainH(p.x, p.z) < gTP.wl, snow = SAVE.map == 2; const uint32_t c0 = wet ? 0xf0f8ff : snow ? 0xf4f8ff : plMix((uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], SAVE.map == 4 ? 0x6a6058 : 0xe0cca4, .72f);
-  const V3 lt = linSun * .26f + linHemi * .8f; auto li = [](float v) { return std::min(1.f, std::sqrt(std::max(0.f, v)) * 1.05f); }; const V3 a = rgbV(c0); const auto pk = [&](float m) { return (uint32_t)(clampf(a.x * li(lt.x) * m, 0, 1) * 255) << 16 | (uint32_t)(clampf(a.y * li(lt.y) * m, 0, 1) * 255) << 8 | (uint32_t)(clampf(a.z * li(lt.z) * m, 0, 1) * 255); };   // lit like the ground it came from
-  PEmit e; e.life = (wet ? .55f : .8f) + frand() * .7f; e.s0 = 2.6f * k; e.s1 = (7.5f + 4.5f * frand()) * k; e.ease = true; e.c0 = pk(1.f); e.c1 = pk(1.06f); e.a = std::min(.95f, (wet ? .9f : 1.0f) * k); e.g = wet ? -9.f : -.3f; e.drag = 1.7f; pDust.emit(V3(p.x, std::max(p.y, g + .3f), p.z), v.x + frand() * 2 - 1, v.y + 1.6f + frand() * 2.2f, v.z + frand() * 2 - 1, e);
-  if (!wet && frand() < .30f) { PEmit s; s.life = .5f + frand() * .3f; s.s0 = s.s1 = .16f + .10f * frand(); s.c0 = s.c1 = plMix(c0, 0x2a241c, .55f); s.a = .95f; s.g = -20; pSmoke.emit(p, v.x * .8f + frand() * 6 - 3, 4 + frand() * 6, v.z * .8f + frand() * 6 - 3, s); }   // clods
+static void driveDust(V3 p, float k, V3 v) {   // lit puffs in the colour of the ground they were torn from; spray in water, powder on snow
+  const float q = Q(); if (q <= 0) return; const float g = gH(p.x, p.z); const bool wet = !terrIce && terrainH(p.x, p.z) < gTP.wl; const uint32_t c0 = wet ? 0xeaf4fa : groundTint(p, .55f); PEmit e;
+  e.life = (wet ? .6f : .9f) + vr() * .9f; e.s0 = 1.5f * k; e.s1 = (6.f + 4.f * vr()) * k; e.ease = true; e.spin = .8f; e.c0 = c0; e.c1 = wet ? 0xd6e6f0 : plMix(c0, 0xd8d0c4, .30f); e.a = std::min(.8f, (wet ? .6f : .46f) * k); e.g = wet ? -10.f : .4f; e.drag = 1.9f; if (wet) e.stretch = .8f;
+  pSmoke.emit(V3(p.x, std::max(p.y, g + .3f), p.z), v.x + vr() * 2 - 1, v.y + 1.4f + vr() * 2.2f, v.z + vr() * 2 - 1, e);
+  if (!wet && vr() < .30f) { PEmit s; s.life = .5f + vr() * .3f; s.s0 = s.s1 = .16f + .12f * vr(); s.c0 = s.c1 = plMix(c0, 0x2a241c, .6f); s.a = .95f; s.pw = .4f; s.g = -20; pSmoke.emit(p, v.x * .8f + vr() * 6 - 3, 4 + vr() * 6, v.z * .8f + vr() * 6 - 3, s); }   // clods
 }
 struct TrackPt { V3 p, s; float a, age; bool brk; }; static std::vector<TrackPt> vTracks[2];
 static void vehFxReset() { pDust.p.clear(); vTracks[0].clear(); vTracks[1].clear(); }
@@ -59,7 +59,11 @@ static void updateVehFx(float dt) {
   if (ramp.on && !driving()) { ramp.t += dt; if (ramp.t > 14.f || (ramp.used && ramp.t > ramp.end)) ramp.on = false; }
   if (S.state == 1 && dr.st == DV_PLANE && !dr.hinted && S.t > 0) { static float near = 0; near = canDrive() ? near + dt : 0; if (near > .4f) { dr.hinted = true; toast("PRESS DRIVE", std::string("Your plane becomes a ") + VSP[SAVE.rocket % RK_N].name, 2.4f); } }
   if (S.state != 1 || dr.st == DV_PLANE) return; const float v = dr.hv.len(), q = Q();
-  if (dr.st == DV_IN || dr.st == DV_OUT) return;
+  if (dr.st == DV_IN || dr.st == DV_OUT) {   // while it folds: hydraulic steam from the joints, a few sparks where metal slides on metal
+    if (dr.t > .06f && dr.t < .80f) { const V3 X = rgtV, F = fwdV, U_ = upV, at = shipPos + X * ((vr() - .5f) * 5.f) + F * ((vr() - .5f) * 6.f) + U_ * (.4f * vr());
+      if (vr() < dt * 22.f * q) { const V3 d = (X * (vr() * 2 - 1) + U_ * .5f).norm(); PEmit s; s.life = .5f + .3f * vr(); s.s0 = .3f; s.s1 = 2.4f; s.ease = true; s.spin = 1.f; s.c0 = 0xe8ecf0; s.c1 = 0xc8ced4; s.a = .34f; s.drag = 3.f; pSmoke.emit(at, vel.x * .85f + d.x * 6, vel.y * .85f + d.y * 6, vel.z * .85f + d.z * 6, s); }
+      if (vr() < dt * 9.f * q) for (int i = 0; i < 4; i++) { const V3 d = vDir(-.3f); PEmit s; s.life = .2f + .25f * vr(); s.s0 = .15f; s.s1 = .05f; s.stretch = .03f; s.c0 = 0xffe2a0; s.c1 = 0xff6a20; s.g = -20; s.drag = 1.f; pGlow.emit(at, vel.x + d.x * 14, vel.y + d.y * 14, vel.z + d.z * 14, s); } }
+    return; }
   if (dr.st != DV_ON) return; const V3 f = hdF(dr.hd), r = hdR(dr.hd); static bool gap = true; if (dr.air || dr.sinkT > 0) { gap = true; return; }
   const V3 rear = dr.p - f * dr.wr; const float tx = vm.bike ? 0.f : dr.tx, sl = clampf((dr.slip - .12f) * 3.f, 0.f, 1.f); static float acc = 0; acc += dt * q * (v > 3 ? 5.f + v * .42f + sl * 34.f : 0.f) * (terrIce ? .5f : 1.f) + (btnGas && v < 10 ? dt * q * 14 : 0); while (acc >= 1) { acc -= 1; const float s = frand() < .5f ? -1.f : 1.f; const V3 p = rear + r * (s * tx) - f * (frand() * v * dt); driveDust(V3(p.x, vGround(p.x, p.z) + .25f, p.z), .55f + .35f * sl + v * .006f + (dr.kind == VK_MONSTER || dr.kind == VK_TRUCK ? .3f : 0.f), dr.hv * .48f - f * (btnGas ? 4.f : 1.f)); }
   static float dist = 0; dist += v * dt; if (dist > 1.1f + v * .02f && !dr.wet && rampH(dr.p.x, dr.p.z) < -1e8f) { dist = 0; for (int k = 0; k < (vm.bike ? 1 : 2); k++) { const V3 p = rear + r * ((k ? 1.f : -1.f) * tx); if (vTracks[k].size() > 110) vTracks[k].erase(vTracks[k].begin()); vTracks[k].push_back({V3(p.x, vGround(p.x, p.z) + .16f, p.z), r, .34f + .42f * sl, 0, gap}); } gap = false; }

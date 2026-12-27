@@ -25,11 +25,11 @@ static void bsBeam(V3 a, V3 d, float w, float al, uint32_t col, bool hurt, float
   for (float t = 40.f; t <= 900.f; t += 40.f) { V3 q = a + d * t; if (q.y < gH(q.x, q.z) + 1.f) { float lo = t - 40.f, hi = t; for (int i = 0; i < 5; i++) { float m = (lo + hi) * .5f; V3 qm = a + d * m; if (qm.y < gH(qm.x, qm.z) + 1.f) hi = m; else lo = m; } b = a + d * hi; strike = true; break; } }
   beams.push_back({a, b, w, al, col});
   if (Q() > 0 && al > .3f) {   // the beam burns where it lands and glows where it leaves the boss
-    { PEmit g; g.life = .07f; g.s0 = w * 7.f; g.s1 = w * 9.f; g.c0 = plMix(col, 0xffffff, .5f); g.c1 = col; g.a = .8f; pGlow.emit(a, 0, 0, 0, g); }
+    { PEmit g; g.life = .07f; g.s0 = w * 6.f; g.s1 = w * 7.5f; g.c0 = plMix(col, 0xffffff, .5f); g.c1 = col; g.a = .8f; pGlow.emit(a, 0, 0, 0, g); }
     if (strike) {
       { PEmit g; g.life = .12f; g.s0 = w * 8.f; g.s1 = w * 14.f; g.ease = true; g.c0 = plMix(col, 0xffffff, .6f); g.c1 = col; g.a = .85f; pGlow.emit(b + V3(0, 1.f, 0), 0, 0, 0, g); }
       bsTint(b + V3(0, 1.f, 0), col, 3, 18.f, 46.f);
-      if (frand() < .5f * Q()) { PEmit e; e.life = 1.2f; e.s0 = w * 3.f; e.s1 = w * 9.f; e.ease = true; e.spin = 1.5f; e.c0 = 0x8a7c68; e.c1 = 0x3a342c; e.a = .5f; e.g = 1.5f; e.drag = 1.2f; pSmoke.emit(b, (frand() - .5f) * 6, 3 + frand() * 5, (frand() - .5f) * 6, e); }
+      if (frand() < .5f * Q()) { if (overWater(b)) splash(b, .8f); else if (vr() < .12f) addScorch(b, w * 2.2f); PEmit e; e.life = 1.6f; e.s0 = w * 1.6f; e.s1 = w * 6.f; e.ease = true; e.spin = 1.f; e.c0 = 0x3a342e; e.c1 = 0x7a7268; e.a = .6f; e.g = 2.5f; e.drag = 1.2f; e.heat = 1.f; e.cool = .4f; pSmoke.emit(b, (frand() - .5f) * 6, 3 + frand() * 5, (frand() - .5f) * 6, e); }
     }
   }
   if (hurt && S.state == 1 && segSphere(a, b, shipPos, plHitR() + w)) { bs.st[5] -= dt; if (bs.st[5] <= 0) { bs.st[5] = .16f; DBG_DO(gDbgSrc = 6); damagePlayer(.3f, false); sparkBurst(shipPos, 0, 1, 0, 4); } }
@@ -70,6 +70,7 @@ static bool bsAbility(int k, float dt, V3 dir, float dist) {
       gPc = 1; V3 want = aimD(mz, 200.f); bs.aux = bs.aux.len() < .1f ? want : (bs.aux + (want - bs.aux) * std::min(1.f, dt * 5.f)).norm(); bsSteer(bs.aux, 3.f, dt);
       if (bs.cnt[1] == 0) { bs.cnt[1] = 1; sAlarm(); }
       for (int i = 0; i < nb; i++) bsBeam(mz, rotAxis(bs.aux, Y, (i - (nb - 1) * .5f) * .3f), .25f, .5f, bc, false, dt);
+      if (Q() > 0) for (int i = 0; i < 2; i++) if (vr() < dt * 40.f) { const V3 o = vDir(); PEmit e; e.life = .45f; e.s0 = .35f; e.s1 = .9f; e.stretch = .05f; e.c0 = bc; e.c1 = plMix(bc, 0xffffff, .6f); e.a = .9f; e.pw = .5f; const float r = BOSSD[bs.id].R * (1.1f + .6f * vr()); pGlow.emit(mz + o * r, -o.x * r / .45f + bs.v.x, -o.y * r / .45f + bs.v.y, -o.z * r / .45f + bs.v.z, e); }   // it draws light into itself before it fires
       bs.cnt[2] = frand() < .5f ? 1 : -1;
     } else if (t < wind + burn) {
       gPc = 1; gPo = .5f; if (bs.cnt[1] == 1) { bs.cnt[1] = 2; sLaser(); flash(bc, .12f); } float sw = ((t - wind) / burn - .5f) * 1.1f * bs.cnt[2];
@@ -269,8 +270,8 @@ static void updateBoss(float dt) {
     bs.st[0] -= dt; if (bs.st[0] <= 0) { bs.st[0] = .13f; explode(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .6f, (frand() - .5f) * D.R * 1.2f), 1.2f + frand() * 1.5f); }
     if (bs.deadT > 2.6f || bs.p.y < gH(bs.p.x, bs.p.z) + 8.f) {
       explode(bs.p, 7.f); spawnDebris(bs.p, 20, 50); flash(0xffffff, .8f); bs.on = false; beams.clear();
-      for (int k = 0; k < 3; k++) { PEmit r; r.life = .9f + k * .35f; r.s0 = 4.f; r.s1 = 170.f + k * 90.f; r.ease = true; r.c0 = plMix(D.col, 0xffffff, .7f - k * .2f); r.c1 = D.col; r.a = .8f - k * .2f; pRing.emit(bs.p, 0, 0, 0, r); }   // the boss's own colour rolls out as shockwaves
-      bsTint(bs.p, D.col, 60, 40.f, 130.f); addFlare(bs.p, 120.f, plMix(D.col, 0xffffff, .6f), .35f);
+      addShell(bs.p, 10.f, 210.f, 1.3f, D.col, .9f); addShell(bs.p, 4.f, 120.f, 1.7f, plMix(D.col, 0xffffff, .4f), .7f); addWave(bs.p, 190.f, .9f, .034f); throwFrags(bs.p, 8, 62.f, 3.2f, V3(0, 12, 0));   // the boss's own colour rolls out as shockwaves
+      bsTint(bs.p, D.col, 60, 40.f, 130.f); addFlare(bs.p, 70.f, plMix(D.col, 0xffffff, .6f), .35f);
       int bonus = S.hull * 250 + S.level * 100; S.score += bonus; award(bonus); S.clearT = 3; S.hull = std::min(cur().hull, S.hull + 2);
       if (S.level + 1 > SAVE.cp) { SAVE.cp = S.level + 1; } SAVE.stage = SAVE.cp; saveGame();   // checkpoint: the next run can start right after this boss
       toast("Stage " + std::to_string(S.level) + " clear", "Boss down - bonus +" + std::to_string(bonus) + " - checkpoint saved", 3.2f);
@@ -290,5 +291,5 @@ static void updateBoss(float dt) {
   bsBasis(dt, (bs.v - vOld).dot(bs.rgt) / std::max(dt, .001f) * .15f); bossPose(dt);
   // ramming the boss hurts
   if (bs.fade > .5f) { BsSph w[10]; int n = bossSpheres(w); for (int i = 0; i < n; i++) if (w[i].c.dist(shipPos) < w[i].r + plHitR() && S.invuln <= 0) { DBG_DO(gDbgSrc = 6); damagePlayer(1.f, true); knockV += (shipPos - w[i].c).norm() * 30.f; break; } }
-  if (bs.hp < bs.maxHp * .5f && Q() > 0 && frand() < 5.f * dt) { PEmit sm; sm.life = 1.6f; sm.s0 = 3.f; sm.s1 = 9.f; sm.c0 = 0x4a4642; sm.c1 = 0x161412; sm.a = .55f; sm.drag = 1.f; pSmoke.emit(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .4f, (frand() - .5f) * D.R), 0, 5.f, 0, sm); }
+  if (bs.hp < bs.maxHp * .5f && Q() > 0 && frand() < (bs.hp < bs.maxHp * .25f ? 14.f : 7.f) * dt) { PEmit sm; sm.life = 2.4f; sm.s0 = 2.6f; sm.s1 = 10.f; sm.ease = true; sm.spin = .7f; sm.c0 = 0x2c2824; sm.c1 = 0x5c5650; sm.a = .6f; sm.drag = 1.f; sm.g = 1.5f; sm.heat = .85f; sm.cool = .35f; pSmoke.emit(bsW((frand() - .5f) * D.R, (frand() - .5f) * D.R * .4f, (frand() - .5f) * D.R), 0, 5.f, 0, sm); }
 }

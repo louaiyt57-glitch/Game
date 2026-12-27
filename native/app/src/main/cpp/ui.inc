@@ -87,7 +87,7 @@ struct Row { const char* name; int* val; int n; const char* const* labels; };
 static const char* const L_PX[] = {"Auto", "1", "2", "3", "4", "5", "6", "7", "8"};
 static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* const L_ONOFF[] = {"Off", "On"};
 static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
-static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"};
+static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"}; static const char* const L_FOG[] = {"Off", "Light", "Thick"};
 static int sensIdx = 0;
 static Row rows[14];
 static void initRows() {
@@ -95,9 +95,9 @@ static void initRows() {
   rows[0] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[1] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[2] = {"CAMERA", &s.cam, 5, L_CAM}; rows[3] = {"SOUND", &s.sound, 2, L_ONOFF};
   rows[4] = {"MUSIC", &s.music, 2, L_ONOFF}; rows[5] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[6] = {"RADAR", &s.radar, 2, L_ONOFF};
   rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
-  rows[11] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[12] = {"FPS COUNTER", &s.fps, 2, L_ONOFF}; rows[13] = {nullptr, nullptr, 0, nullptr};
+  rows[11] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[12] = {"FAR FOG", &s.fog, 3, L_FOG}; rows[13] = {"FPS COUNTER", &s.fps, 2, L_ONOFF};
 }
-static const int NROWS = 13;
+static const int NROWS = 14;
 
 // ---------- menu actions
 static void setMap(int i) {

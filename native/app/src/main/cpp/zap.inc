@@ -2,9 +2,9 @@
 // (or the boss), then arcs on to nearby enemies; a longer charge hits harder and jumps further and more times.
 static void sZap(float c) { noiseHit(5200, 900, .18f + .25f * c, .35f + .25f * c, true); toneHit(1400, 220, .2f + .2f * c, .25f); }
 static void zapHitFx(V3 p, float c) {
-  addFlare(p, 8.f + 10.f * c, 0xbfe8ff, .12f);
-  PEmit g; g.life = .25f; g.s0 = 3.f; g.s1 = 10.f + 8.f * c; g.ease = true; g.c0 = 0xe8f6ff; g.c1 = 0x3a8aff; g.a = .9f; pGlow.emit(p, 0, 0, 0, g);
-  for (int i = 0; i < (int)(6 + 10 * c); i++) { V3 d = V3(frand() - .5f, frand() - .5f, frand() - .5f).norm(); float sp = 15 + frand() * 35; PEmit e; e.life = .3f + frand() * .3f; e.s0 = .45f; e.s1 = .1f; e.stretch = .05f; e.c0 = 0xffffff; e.c1 = 0x4a9aff; e.g = -10; e.pw = 1.3f; pGlow.emit(p, d.x * sp, d.y * sp, d.z * sp, e); }
+  addFlare(p, 5.f + 7.f * c, 0x9ad4ff, .14f);
+  PEmit g; g.life = .25f; g.s0 = 3.f; g.s1 = 8.f + 7.f * c; g.ease = true; g.c0 = 0xb8dcff; g.c1 = 0x2a6aff; g.a = .6f; pGlow.emit(p, 0, 0, 0, g);
+  for (int i = 0; i < (int)(6 + 10 * c); i++) { V3 d = V3(frand() - .5f, frand() - .5f, frand() - .5f).norm(); float sp = 15 + frand() * 35; PEmit e; e.life = .25f + frand() * .4f; e.s0 = .28f; e.s1 = .08f; e.stretch = .04f; e.drag = 1.5f; e.c0 = 0xffffff; e.c1 = 0x4a9aff; e.g = -10; e.pw = 1.3f; pGlow.emit(p, d.x * sp, d.y * sp, d.z * sp, e); }
 }
 static void fireZap(float c) {
   const float dmg = (3.f + 12.f * c) * upDmgK(); V3 from = shipPos + fwdV * (5.f * shipK());
@@ -29,17 +29,8 @@ static void fireZap(float c) {
 }
 static void updateZap(float dt) {
   zapCd = std::max(0.f, zapCd - dt);
-  for (auto& b : bolts) b.t += dt; bolts.erase(std::remove_if(bolts.begin(), bolts.end(), [](const Bolt& b) { return b.t > .22f; }), bolts.end());
+  for (auto& b : bolts) b.t += dt; bolts.erase(std::remove_if(bolts.begin(), bolts.end(), [](const Bolt& b) { return b.t > BOLT_T; }), bolts.end());
   if (!SAVE.elec || S.state != 1) { zapCharge = 0; return; }
-  if (btnZap && zapCd <= 0) { zapCharge = std::min(1.f, zapCharge + dt / 1.2f); if (Q() > 0 && frand() < dt * 30.f) { V3 n = shipPos + fwdV * (5.f * shipK()) + V3(frand() - .5f, frand() - .5f, frand() - .5f) * 3.f; PEmit e; e.life = .15f; e.s0 = .8f + 2.f * zapCharge; e.s1 = .2f; e.c0 = 0xffffff; e.c1 = 0x4a9aff; e.a = .9f; pGlow.emit(n, 0, 0, 0, e); } }
+  if (btnZap && zapCd <= 0) { zapCharge = std::min(1.f, zapCharge + dt / 1.2f); }
   else if (!btnZap && zapCharge > 0) { fireZap(std::max(.15f, zapCharge)); zapCharge = 0; }
-}
-static void pushBolts() {   // jagged, flickering polylines, drawn with the laser ribbons
-  for (const Bolt& b : bolts) {
-    uint32_t h = b.seed + (uint32_t)(S.t * 40.f) * 7919u; V3 d = b.b - b.a; float L = d.len(); if (L < 1) continue; V3 dn = d * (1 / L), s1 = dn.cross(V3(0, 1, 0)); if (s1.len2() < 1e-4f) s1 = V3(1, 0, 0); s1 = s1.norm(); V3 s2 = dn.cross(s1);
-    int n = std::max(3, std::min(14, (int)(L / 18.f))); V3 prev = b.a; float al = 1.f - b.t / .22f;
-    for (int i = 1; i <= n; i++) { h = h * 1664525u + 1013904223u; float r1 = ((h >> 8) & 1023) / 1023.f - .5f; h = h * 1664525u + 1013904223u; float r2 = ((h >> 8) & 1023) / 1023.f - .5f;
-      float k = i / (float)n, amp = (i == n ? 0.f : std::min(9.f, L * .06f)); V3 q = b.a + d * k + s1 * (r1 * amp) + s2 * (r2 * amp);
-      beams.push_back({prev, q, 1.1f, al, 0x7ac4ff}); prev = q; }
-  }
 }

@@ -23,7 +23,7 @@ static void grabPowerUp(const PowerUp& u) {
     case PU_DOUBLE: doubleT = 12.f; break;
   }
   toast(PU_NAME[u.type], "", 1.f); sPing(); addFlare(u.p, 14.f, PU_COL[u.type], .2f);
-  PEmit e; e.life = .5f; e.s0 = 2.f; e.s1 = 22.f; e.ease = true; e.c0 = 0xffffff; e.c1 = PU_COL[u.type]; e.a = .8f; pRing.emit(u.p, 0, 0, 0, e);
+  addShell(u.p, 2.f, 13.f, .5f, PU_COL[u.type], .8f);
 }
 static void updatePowerUps(float dt) {
   shieldT = std::max(0.f, shieldT - dt); tripleT = std::max(0.f, tripleT - dt); doubleT = std::max(0.f, doubleT - dt);
@@ -36,7 +36,9 @@ static void updatePowerUps(float dt) {
   }
   powerUps.erase(std::remove_if(powerUps.begin(), powerUps.end(), [](const PowerUp& u) { return u.life <= 0; }), powerUps.end());
 }
+static float gShieldA = 0;
 static void drawPowerUps() {
+  gShieldA = 0;
   if (powerUps.empty() && shieldT <= 0) return; buildEyeMesh();
   for (const PowerUp& u : powerUps) {
     float blink = u.life < 3.f && std::fmod(u.t, .25f) < .1f ? 0.f : 1.f; if (blink <= 0) continue;
@@ -48,6 +50,6 @@ static void drawPowerUps() {
   }
   if (shieldT > 0) {   // shield bubble around your plane
     float a = .22f + .1f * std::sin(S.t * 8.f); if (shieldT < 2.f && std::fmod(shieldT, .3f) < .12f) a *= .3f; float r = SHIP_S * 6.f;
-    Mat b; b.vc = true; b.unlit = true; b.tint = rgbV(0x6ac8ff); b.alpha = a; b.blendAdd = true; b.depthWrite = false; setMat(b); drawMesh(eyeMesh, mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mScale(r, r * .7f, r)));
+    (void)r; gShieldA = a * 3.4f;   // drawn with the other see-through effects
   }
 }

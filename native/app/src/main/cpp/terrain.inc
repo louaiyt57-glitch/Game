@@ -205,10 +205,11 @@ static void terrainBlockBounds(TBlk* out, const std::vector<float>& C, float x0,
     const float hx = BS * sp * .5f, hy = (hi - lo) * .5f; b.c = V3(x0 + (bi * BS) * sp + hx, lo + hy, z0 + (bj * BS) * sp + hx); b.r = std::sqrt(2.f * hx * hx + hy * hy) + sp;
   }
 }
+static V3 tFogCam; static float tFogFar = 1e9f;   // set by drawTerrain / drawWater: thick fog hides everything beyond, so it is not drawn
 static void terrainDrawRanges(int L, bool water) {   // draws the visible blocks of one level, merging neighbours that are contiguous in the index buffer
   int s0 = -1, s1 = -1;
   for (int bq = 0; bq < T_NB * T_NB; bq++) { const TBlk& b = tBlk[L][bq]; int a = water ? b.w0 : b.i0, e = water ? b.w1 : b.i1; if (e <= a) continue;
-    if (b.r < 1e8f && !clipVisible(b.c, b.r)) continue;
+    if (b.r < 1e8f && (!clipVisible(b.c, b.r) || std::hypot(b.c.x - tFogCam.x, b.c.z - tFogCam.z) - b.r > tFogFar)) continue;
     if (s1 == a) { s1 = e; continue; }
     if (s1 > s0) { glDrawElements(GL_TRIANGLES, s1 - s0, GL_UNSIGNED_SHORT, (void*)(size_t)(s0 * 2)); drawCalls++; }
     s0 = a; s1 = e; }
@@ -298,11 +299,11 @@ static void bindLevel(const TLevel& T) {
 // where a ring starts and ends its glide into the next one, in metres from the camera. Vertex data of the rings is packed (terrainVerts), so this is set for every ring;
 // zero = an ordinary mesh
 static void terrainMorph(int L, V3 cam) { const float sp = tSp(L); if (L + 1 < T_LV) glUniform4f(wU[U_MOR], cam.x, cam.z, sp * 30.f, sp * 43.f); else glUniform4f(wU[U_MOR], cam.x, cam.z, 1e8f, 2e8f); }
-static void drawTerrain(V3 cam, int maxLevel = T_LV - 1) {
-  if (!terrBuilt) return;
+static void drawTerrain(V3 cam, int maxLevel = T_LV - 1, float far = 1e9f) {
+  if (!terrBuilt) return; tFogCam = cam; tFogFar = far;
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
   for (int L = 0; L <= maxLevel; L++) {   // near rings first: hills in front hide what is behind before it is shaded
-    TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue;
+    TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue; if (L && T_N / 2 * tSp(L - 1) * .9f > far) break;
     bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); terrainDrawRanges(L, false);
     if (T.nIdx > tBlkRest[L]) { glDrawElements(GL_TRIANGLES, T.nIdx - tBlkRest[L], GL_UNSIGNED_SHORT, (void*)(size_t)(tBlkRest[L] * 2)); drawCalls++; }
   }
@@ -310,17 +311,17 @@ static void drawTerrain(V3 cam, int maxLevel = T_LV - 1) {
 }
 // water: the terrain grids again (cells that touch the water only), flattened to the surface by the vertex shader, which keeps the depth below it
 // for the fragment shader: clear shallows, foam line along the shore, deep colour further out. A plain ring carries the water to the horizon.
-static void drawWater(V3 cam) {
-  if (!terrBuilt || !waterMesh.vbo) return;
+static void drawWater(V3 cam, float far = 1e9f) {
+  if (!terrBuilt || !waterMesh.vbo) return; tFogCam = cam; tFogFar = far;
   Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = true; w.depthWrite = false;
   if (gTPal.lava) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
   useW(WV_WATER); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tWav); glActiveTexture(GL_TEXTURE0);
   glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
   for (int L = T_LV - 1; L >= 0; L--) {
-    TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW) continue;
+    TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW || (L && T_N / 2 * tSp(L - 1) * .9f > far)) continue;
     bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); terrainDrawRanges(L, true);
   }
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glUniform4f(wU[U_MOR], 0, 0, 0, 0);
-  drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f));
+  if (far > 6500.f) drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f));
   useW(WV_OBJECT);
 }
