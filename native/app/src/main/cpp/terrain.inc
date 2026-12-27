@@ -153,9 +153,9 @@ static float terrainHFast(float x, float z) {
 // that spot (height in u, normal + rockiness in v, colour in ny; the vertex shader unpacks them), and glides over to it before the ring ends:
 // mountains no longer jump into a new shape when a finer ring reaches them.
 static const int T_BRD = 2;   // extra samples around the grid
-struct TBlk { int i0 = 0, i1 = 0, w0 = 0, w1 = 0; V3 c; float r = 1e9f; };
-static const int T_NB = 4;
-struct TIdx { std::vector<unsigned short> I, IW; TBlk blk[T_NB * T_NB]; int rest = 0; };
+struct TBlk { int i0 = 0, i1 = 0, w0 = 0, w1 = 0; V3 c, h; bool ok = false; };   // c, h: centre and half size of the box around it
+static const int T_NB = 8;
+struct TIdx { std::vector<unsigned short> I, IW; TBlk blk[T_NB * T_NB]; };
 struct TVerts { std::vector<float> H; std::vector<Vert> V; std::vector<uint8_t> wet; int gx = 0, gz = 0; };
 static void terrainVerts(int L, float cx, float cz, TVerts& R) {
   std::vector<float>& H = R.H; std::vector<Vert>& V = R.V;
@@ -189,27 +189,47 @@ static void terrainVerts(int L, float cx, float cz, TVerts& R) {
   for (int j = N; j > 0; j--) sk(j * stride + 0);
   for (int j = 0; j < T_HW; j++) for (int i = 0; i < T_HW; i++) sk((j + T_H0) * stride + i + T_H0);   // dropped copies around the hole the finer level fills (inner skirts)
 }
-static void terrainAdopt(int L, float cx, float cz, TVerts& R) {   // main thread: a finished ring goes to the GPU
+static uint32_t terrVer = 0;   // counts rings that changed
+static bool terrainSettled(V3 cam) { for (int L = 0; L < 3; L++) if (std::fabs(cam.x - tlv[L].cx) > tSnap(L) * 1.5f || std::fabs(cam.z - tlv[L].cz) > tSnap(L) * 1.5f) return false; return true; }   // false for a moment after a jump, while the rings catch up
+static void terrainAdopt(int L, float cx, float cz, TVerts& R) {
+  terrVer++;   // main thread: a finished ring goes to the GPU
   TLevel& T = tlv[L]; if (!T.vbo) glGenBuffers(1, &T.vbo);
   glBindBuffer(GL_ARRAY_BUFFER, T.vbo); glBufferData(GL_ARRAY_BUFFER, R.V.size() * sizeof(Vert), R.V.data(), GL_STREAM_DRAW);
   T.wet.swap(R.wet); tHC[L].swap(R.H); tHCx[L] = R.gx; tHCz[L] = R.gz; tHCm[L] = T_N + 1 + 2 * T_BRD; tHCok[L] = true;
   T.cx = cx; T.cz = cz; T.idxDirty = true; if (L + 1 < T_LV) tlv[L + 1].idxDirty = true;
 }
-// perf: per-block index ranges and bounding spheres (from the height cache), so drawTerrain / drawWater skip blocks outside the view (or the shadow box)
-static TBlk tBlk[T_LV][T_NB * T_NB]; static int tBlkRest[T_LV];
+// perf: per-block index ranges and bounding boxes (from the height cache), so drawTerrain / drawWater skip blocks outside the view, behind a hill, or outside the shadow box
+static TBlk tBlk[T_LV][T_NB * T_NB];
 static void terrainBlockBounds(TBlk* out, const std::vector<float>& C, float x0, float z0, float sp) {   // C: the heights of this very ring
   const int M = T_N + 1 + 2 * T_BRD, BS = T_N / T_NB;
-  for (int bq = 0; bq < T_NB * T_NB; bq++) { TBlk& b = out[bq]; const int bi = bq % T_NB, bj = bq / T_NB; if ((int)C.size() != M * M) { b.r = 1e9f; continue; }
-    float lo = 1e9f, hi = -1e9f; for (int j = bj * BS; j <= (bj + 1) * BS; j++) for (int i = bi * BS; i <= (bi + 1) * BS; i++) { float h = C[(j + T_BRD) * M + i + T_BRD]; lo = std::min(lo, h); hi = std::max(hi, h); }
-    lo = std::min(lo - sp * 2.f - 24.f, gTP.wl); hi = std::max(hi, gTP.wl);   // skirts hang below; the water pass flattens wet cells to the water level
-    const float hx = BS * sp * .5f, hy = (hi - lo) * .5f; b.c = V3(x0 + (bi * BS) * sp + hx, lo + hy, z0 + (bj * BS) * sp + hx); b.r = std::sqrt(2.f * hx * hx + hy * hy) + sp;
-  }
+  for (int bq = 0; bq < T_NB * T_NB; bq++) { TBlk& b = out[bq]; const int bi = bq % T_NB, bj = bq / T_NB; b.ok = (int)C.size() == M * M; if (!b.ok) continue;
+    float lo = 1e9f, hi = -1e9f; for (int j = bj * BS - 1; j <= (bj + 1) * BS + 1; j++) for (int i = bi * BS - 1; i <= (bi + 1) * BS + 1; i++) { float h = C[(j + T_BRD) * M + i + T_BRD]; lo = std::min(lo, h); hi = std::max(hi, h); }   // one row more on each side: the shape it glides into stays inside
+    const float hx = BS * sp * .5f; b.c = V3(x0 + (bi * BS) * sp + hx, (lo + hi) * .5f, z0 + (bj * BS) * sp + hx); b.h = V3(hx, (hi - lo) * .5f + .5f, hx); }
+}
+// perf: what a hill in front hides is not sent to the GPU at all. For each direction from the camera the steepest line of sight over the land is worked out as far as
+// it is asked for (a few hundred height look-ups a frame); a thing whose top stays under that line in every direction it covers cannot be seen. Errs on the visible side:
+// the land is taken lower and the thing higher than they are.
+static const int HZ_A = 256, HZ_D = 30; static float hzS[HZ_A][HZ_D], hzR[HZ_D]; static uint8_t hzN[HZ_A]; static V3 hzAt; static bool hzOn = false; static long hzHid = 0;
+static void horizonStart(V3 cam) { hzAt = cam; hzOn = terrBuilt && cam.y > terrainHFast(cam.x, cam.z) + .5f; std::memset(hzN, 0, sizeof hzN); if (!hzR[0]) { float d = 30.f; for (int k = 0; k < HZ_D; k++) { hzR[k] = d; d *= 1.165f; } } }   // 30 m .. 2.5 km
+static bool horizonHides(V3 c, float r, float top) {   // r: half width seen from above, top: its highest point
+  if (!hzOn) return false; const float dx = c.x - hzAt.x, dz = c.z - hzAt.z, d = std::sqrt(dx * dx + dz * dz), nd = d - r; if (nd < 60.f) return false;
+  int k = 0; while (k < HZ_D && hzR[k] < nd - 5.f) k++; if (!k) return false; const float up = top + 2.f - hzAt.y, sl = up / (up > 0 ? nd : d + r);
+  const float A = HZ_A / 6.2831853f, a = std::atan2(dz, dx) * A, w = std::asin(std::min(1.f, r / d)) * A + 1.f; if (w > 24.f) return false;
+  for (int q = (int)std::floor(a - w), e = (int)std::ceil(a + w); q <= e; q++) { const int i = q & (HZ_A - 1); float ca = 0, sa = 0;
+    for (int n = hzN[i]; n < k; n++) { if (n == hzN[i]) { ca = std::cos(i / A); sa = std::sin(i / A); } const float R = hzR[n], h = terrainHFast(hzAt.x + ca * R, hzAt.z + sa * R) - 3.f - R * .022f, s = (h - hzAt.y) / R; hzS[i][n] = n ? std::max(hzS[i][n - 1], s) : s; }
+    hzN[i] = std::max((int)hzN[i], k); if (hzS[i][k - 1] <= sl) return false; }
+  hzHid++; return true;
 }
 static V3 tFogCam; static float tFogFar = 1e9f;   // set by drawTerrain / drawWater: thick fog hides everything beyond, so it is not drawn
+static bool terrainBlkSeen(const TBlk& b, bool water) {
+  if (!b.ok) return true; V3 c = b.c, h = b.h; if (water) { c.y = gTP.wl; h.y = 1.5f; }   // the water pass flattens its cells to the water level
+  if (!boxVisible(c, h)) return false; const float r = h.x * 1.4143f; return std::hypot(c.x - tFogCam.x, c.z - tFogCam.z) - r <= tFogFar && !horizonHides(c, r, c.y + h.y);
+}
+static int waterPart = -1;   // which water blocks: -1 all, 0 plain, 1 near the engine fire, a blast or a live shadow
+static bool litSpot(V3 c, V3 h, bool water = false);
 static void terrainDrawRanges(int L, bool water) {   // draws the visible blocks of one level, merging neighbours that are contiguous in the index buffer
   int s0 = -1, s1 = -1;
-  for (int bq = 0; bq < T_NB * T_NB; bq++) { const TBlk& b = tBlk[L][bq]; int a = water ? b.w0 : b.i0, e = water ? b.w1 : b.i1; if (e <= a) continue;
-    if (b.r < 1e8f && (!clipVisible(b.c, b.r) || std::hypot(b.c.x - tFogCam.x, b.c.z - tFogCam.z) - b.r > tFogFar)) continue;
+  for (int bq = 0; bq < T_NB * T_NB; bq++) { const TBlk& b = tBlk[L][bq]; int a = water ? b.w0 : b.i0, e = water ? b.w1 : b.i1; if (e <= a || !terrainBlkSeen(b, water) || (water && waterPart >= 0 && waterPart != (int)litSpot(b.c, b.h, true))) continue;
     if (s1 == a) { s1 = e; continue; }
     if (s1 > s0) { glDrawElements(GL_TRIANGLES, s1 - s0, GL_UNSIGNED_SHORT, (void*)(size_t)(s0 * 2)); drawCalls++; }
     s0 = a; s1 = e; }
@@ -236,18 +256,14 @@ static void terrainIdx(const TIdxIn& Q, TIdx& O) {
     unsigned short a = (unsigned short)(j * stride + i), b = a + 1, c = (unsigned short)(a + stride), d = c + 1;
     I.push_back(a); I.push_back(c); I.push_back(b); I.push_back(b); I.push_back(c); I.push_back(d);
     if (j < (int)(Q.wet->size() / N) && (*Q.wet)[j * N + i]) { IW.push_back(a); IW.push_back(c); IW.push_back(b); IW.push_back(b); IW.push_back(c); IW.push_back(d); }
+    auto rim = [&](int q, int p0, int p1) { const unsigned short s0 = (unsigned short)(stride * stride + q), s1 = (unsigned short)(stride * stride + (q + 1) % (4 * N)); I.push_back((unsigned short)p0); I.push_back(s0); I.push_back((unsigned short)p1); I.push_back((unsigned short)p1); I.push_back(s0); I.push_back(s1); };   // the outer skirt, in the order terrainVerts copies the perimeter
+    if (j == 0) rim(i, a, b); if (i == N - 1) rim(N + j, b, d); if (j == N - 1) rim(2 * N + N - 1 - i, d, c); if (i == 0) rim(3 * N + N - 1 - j, c, a);
   }
   bk[bq].i1 = (int)I.size(); bk[bq].w1 = (int)IW.size(); }
-  terrainBlockBounds(O.blk, *Q.H, x0, z0, sp); O.rest = (int)I.size();   // indices after this point: the outer skirt ring, always drawn
-  int base = stride * stride; int per[4][2];   // perimeter order matches the skirt copies
-  std::vector<int> ring; for (int i = 0; i < N; i++) ring.push_back(i); for (int j = 0; j < N; j++) ring.push_back(j * stride + N);
-  for (int i = N; i > 0; i--) ring.push_back(N * stride + i); for (int j = N; j > 0; j--) ring.push_back(j * stride);
-  (void)per;
-  for (int q = 0; q < 4 * N; q++) { int q2 = (q + 1) % (4 * N); unsigned short a = (unsigned short)ring[q], b = (unsigned short)ring[q2], sa = (unsigned short)(base + q), sb = (unsigned short)(base + q2);
-    I.push_back(a); I.push_back(sa); I.push_back(b); I.push_back(b); I.push_back(sa); I.push_back(sb); }
+  terrainBlockBounds(O.blk, *Q.H, x0, z0, sp);
 }
 static void terrainAdoptIdx(int L, const TIdx& O) {
-  TLevel& T = tlv[L]; for (int k = 0; k < T_NB * T_NB; k++) tBlk[L][k] = O.blk[k]; tBlkRest[L] = O.rest;
+  TLevel& T = tlv[L]; for (int k = 0; k < T_NB * T_NB; k++) tBlk[L][k] = O.blk[k];
   if (!T.ibo) glGenBuffers(1, &T.ibo);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); glBufferData(GL_ELEMENT_ARRAY_BUFFER, O.I.size() * sizeof(unsigned short), O.I.data(), GL_STREAM_DRAW);
   T.nIdx = (int)O.I.size(); T.idxDirty = false;
@@ -286,7 +302,7 @@ static void terrainUpdate(V3 cam, V3 camVel) {
     const float R = 14000.f, Hh = 7000.f; std::vector<Vert> w;   // frame: the clipmap water covers the middle, this ring carries it out to the horizon
     auto quad = [&](float x0, float z0, float x1, float z1) { V3 q[4] = {V3(x0, 0, z0), V3(x1, 0, z0), V3(x0, 0, z1), V3(x1, 0, z1)}; int ix[6] = {0, 2, 1, 1, 2, 3};
       for (int i = 0; i < 6; i++) { Vert v; v.x = q[ix[i]].x; v.y = -999.f; v.z = q[ix[i]].z; v.nx = 0; v.ny = 1; v.nz = 0; v.u = v.v = 0; v.r = v.g = v.b = v.a = 255; w.push_back(v); } };
-    quad(-R, -R, R, -Hh); quad(-R, Hh, R, R); quad(-R, -Hh, -Hh, Hh); quad(Hh, -Hh, R, Hh);
+    const float q = 1750.f; for (float z = -R; z < R; z += q) for (float x = -R; x < R; x += q) if (x < -Hh || x >= Hh || z < -Hh || z >= Hh) quad(x, z, x + q, z + q);   // in squares, because the haze is worked out at their corners
     waterMesh = makeMesh(w);
   }
   terrBuilt = true;
@@ -299,15 +315,30 @@ static void bindLevel(const TLevel& T) {
 // where a ring starts and ends its glide into the next one, in metres from the camera. Vertex data of the rings is packed (terrainVerts), so this is set for every ring;
 // zero = an ordinary mesh
 static void terrainMorph(int L, V3 cam) { const float sp = tSp(L); if (L + 1 < T_LV) glUniform4f(wU[U_MOR], cam.x, cam.z, sp * 30.f, sp * 43.f); else glUniform4f(wU[U_MOR], cam.x, cam.z, 1e8f, 2e8f); }
-static void drawTerrain(V3 cam, int maxLevel = T_LV - 1, float far = 1e9f) {
-  if (!terrBuilt) return; tFogCam = cam; tFogFar = far;
-  glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
-  for (int L = 0; L <= maxLevel; L++) {   // near rings first: hills in front hide what is behind before it is shaded
-    TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue; if (L && T_N / 2 * tSp(L - 1) * .9f > far) break;
-    bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); terrainDrawRanges(L, false);
-    if (T.nIdx > tBlkRest[L]) { glDrawElements(GL_TRIANGLES, T.nIdx - tBlkRest[L], GL_UNSIGNED_SHORT, (void*)(size_t)(tBlkRest[L] * 2)); drawCalls++; }
-  }
+static void drawTerrain(V3 cam, int maxLevel = T_LV - 1, float far = 1e9f, bool ownOrder = false) {   // with the program that is bound (shadow maps). ownOrder: coarse first
+  if (!terrBuilt) return; tFogCam = cam; tFogFar = far; glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
+  for (int q = 0; q <= maxLevel; q++) { const int L = ownOrder ? maxLevel - q : q; TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue; bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); terrainDrawRanges(L, false); }
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glUniform4f(wU[U_MOR], 0, 0, 0, 0);
+}
+// the land as you see it: every block with the cheapest version of the ground shader that covers it. Near rings first: hills in front hide what is behind before it is shaded
+struct GSpot { float x, z, r, w; }; static std::vector<GSpot> gLitSpots;   // where the engine fire, a blast or the live shadow of something that moves falls on the land this frame. w: reach over water, which mirrors the fire further out
+static bool litSpot(V3 c, V3 h, bool water) { for (const GSpot& s : gLitSpots) { const float a = std::max(0.f, std::fabs(c.x - s.x) - h.x), b = std::max(0.f, std::fabs(c.z - s.z) - h.z), r = water ? s.w : s.r; if (a * a + b * b < r * r) return true; } return false; }
+static int gBuilt(float x, float z, float hx);   // airbase.inc: 2 runway or apron, 1 road, 0 neither in this square
+static int groundVariant(V3 c, V3 h, V3 cam, bool land) {
+  const float dx = std::max(0.f, std::fabs(c.x - cam.x) - h.x), dy = std::max(0.f, std::fabs(c.y - cam.y) - h.y), dz = std::max(0.f, std::fabs(c.z - cam.z) - h.z); const bool near = dx * dx + dy * dy + dz * dz < 420.f * 420.f;
+  if (land && c.y + h.y < gTP.wl - 14.f) return WV_BED;
+  const bool lit = near && litSpot(c, h); const int b = land ? gBuilt(c.x, c.z, h.x) : 0; if (b) return lit ? WV_GROUND : b == 2 ? WV_G6 : WV_G5; if (lit) return WV_G4;
+  const bool wet = c.y - h.y < gTP.wl + 4.2f; return near ? (wet ? WV_G3 : WV_G2) : wet ? WV_G1 : WV_G0;
+}
+static void drawLand(V3 cam, float far, const std::function<void(int)>& use) {   // use: binds a version and sets its material
+  if (!terrBuilt) return; tFogCam = cam; tFogFar = far; struct Run { int v, a, e; }; static std::vector<Run> runs; int bound = -1;
+  for (int L = 0; L < T_LV; L++) {
+    TLevel& T = tlv[L]; if (!T.vbo || !T.ibo || !T.nIdx) continue; if (L && T_N / 2 * tSp(L - 1) * .9f > far) break;
+    runs.clear(); for (int bq = 0; bq < T_NB * T_NB; bq++) { const TBlk& b = tBlk[L][bq]; if (b.i1 <= b.i0 || !terrainBlkSeen(b, false)) continue; const int v = b.ok ? groundVariant(b.c, b.h, cam, true) : WV_GROUND; if (!runs.empty() && runs.back().v == v && runs.back().e == b.i0) runs.back().e = b.i1; else runs.push_back({v, b.i0, b.i1}); }
+    if (runs.empty()) continue; bindLevel(T); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.ibo); std::stable_sort(runs.begin(), runs.end(), [](const Run& a, const Run& b) { return a.v < b.v; }); int cur = -1;
+    for (const Run& r : runs) { if (r.v != bound) { use(r.v); bound = r.v; } if (r.v != cur) { cur = r.v; glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m); terrainMorph(L, cam); } glDrawElements(GL_TRIANGLES, r.e - r.a, GL_UNSIGNED_SHORT, (void*)(size_t)(r.a * 2)); drawCalls++; }
+  }
+  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
 }
 // water: the terrain grids again (cells that touch the water only), flattened to the surface by the vertex shader, which keeps the depth below it
 // for the fragment shader: clear shallows, foam line along the shore, deep colour further out. A plain ring carries the water to the horizon.
@@ -315,13 +346,15 @@ static void drawWater(V3 cam, float far = 1e9f) {
   if (!terrBuilt || !waterMesh.vbo) return; tFogCam = cam; tFogFar = far;
   Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = true; w.depthWrite = false;
   if (gTPal.lava) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
-  useW(WV_WATER); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tWav); glActiveTexture(GL_TEXTURE0);
-  glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m);
-  for (int L = T_LV - 1; L >= 0; L--) {
-    TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW || (L && T_N / 2 * tSp(L - 1) * .9f > far)) continue;
-    bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); terrainDrawRanges(L, true);
-  }
-  glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glUniform4f(wU[U_MOR], 0, 0, 0, 0);
-  if (far > 6500.f) drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f));
+  auto use = [&](int v) { useW(v); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); glUniformMatrix4fv(wU[U_MODEL], 1, GL_FALSE, M4().m); }; const bool odd = gTPal.lava || terrIce;
+  glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tWav); glActiveTexture(GL_TEXTURE0);
+  for (int part = odd ? -1 : 0; part < (odd ? 0 : 2); part++) { waterPart = part; use(odd ? WV_WATER : part ? WV_WAT1 : WV_WAT0);
+    for (int L = T_LV - 1; L >= 0; L--) {
+      TLevel& T = tlv[L]; if (!T.vbo || !T.iboW || !T.nIdxW || (L && T_N / 2 * tSp(L - 1) * .9f > far)) continue;
+      bindLevel(T); terrainMorph(L, cam); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, T.iboW); terrainDrawRanges(L, true);
+    }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glUniform4f(wU[U_MOR], 0, 0, 0, 0);
+    if (part <= 0 && far > 6500.f) drawMesh(waterMesh, mTrans(std::round(cam.x / 64.f) * 64.f, 0, std::round(cam.z / 64.f) * 64.f)); }
+  waterPart = -1;
   useW(WV_OBJECT);
 }

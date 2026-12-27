@@ -52,8 +52,11 @@ static void envFromSky(const std::vector<uint8_t>& px, int W, int Hh, const MapD
   const int w = 64, h = 32, bx = W / w, by = Hh / h; std::vector<float> a(w * h * 3), b; V3 g = rgbV(M.hemiG) * .55f + rgbV(M.fog) * .2f;
   for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int q = 0; q < 3; q++) { float s = 0; for (int j = 0; j < by; j++) for (int i = 0; i < bx; i++) s += px[(((size_t)(y * by + j)) * W + x * bx + i) * 4 + q]; float v = s / (bx * by * 255.f), gc = q == 0 ? g.x : q == 1 ? g.y : g.z; a[(y * w + x) * 3 + q] = lerpf(v, gc, fxSmooth(.5f, .56f, (y + .5f) / h)); }
   for (int it = 0; it < 2; it++) { b = a; for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) for (int q = 0; q < 3; q++) { float s = 0; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) s += b[(std::max(0, std::min(h - 1, y + j)) * w + (x + i + w) % w) * 3 + q]; a[(y * w + x) * 3 + q] = s / 9.f; } }
-  std::vector<uint8_t> o(w * h * 4, 255); for (int i = 0; i < w * h; i++) for (int q = 0; q < 3; q++) o[i * 4 + q] = (uint8_t)(255 * clampf(a[i * 3 + q] * .632f * 1.05f, 0, 1));
-  freeTex(tEnv); tEnv = makeTex(w, h, o.data(), true, false, true);
+  const int N = 64; std::vector<uint8_t> o(N * N * 4, 255);   // folded onto a square the way envc() in shaders.inc looks it up
+  for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) { float u = (x + .5f) / N * 2 - 1, v = (y + .5f) / N * 2 - 1, ry = 1 - std::fabs(u) - std::fabs(v); if (ry < 0) { const float a = u, b = v; u = (1 - std::fabs(b)) * (a < 0 ? -1.f : 1.f); v = (1 - std::fabs(a)) * (b < 0 ? -1.f : 1.f); }
+    const V3 r = V3(u, ry, v).norm(); float fx = std::atan2(r.z, r.x) * .1591549f; fx = (fx - std::floor(fx)) * w - .5f; const float fy = clampf(std::acos(clampf(r.y, -1.f, 1.f)) * .3183099f * h - .5f, 0.f, h - 1.001f); const int x0 = (int)std::floor(fx), y0 = (int)fy; const float tx = fx - x0, ty = fy - y0;
+    for (int q = 0; q < 3; q++) { auto A = [&](int i, int j) { return a[(std::min(h - 1, j) * w + ((i % w) + w) % w) * 3 + q]; }; const float c = lerpf(lerpf(A(x0, y0), A(x0 + 1, y0), tx), lerpf(A(x0, y0 + 1), A(x0 + 1, y0 + 1), tx), ty); o[(y * N + x) * 4 + q] = (uint8_t)(255 * clampf(c * .632f * 1.05f, 0, 1)); } }
+  freeTex(tEnv); tEnv = makeTex(N, N, o.data(), false, false, true);
 }
 static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
   const int W = 1024, Hh = 512; std::vector<uint8_t> px((size_t)W * Hh * 4);

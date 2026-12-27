@@ -8,7 +8,8 @@
 static const char* WVS =
   "attribute vec3 a_pos;attribute vec3 a_nrm;attribute vec2 a_uv;attribute vec4 a_col;\n"
   "uniform mat4 u_vp;uniform mat4 u_model;uniform vec3 u_vx;uniform mat4 u_shVP;uniform vec3 u_cam;uniform vec3 u_sunD;\n"   // u_vx: x = time, y = water level (water pass), z = 1 on frozen lakes
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
+  "varying mediump vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying mediump vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
+  "uniform vec3 u_camF;uniform mediump vec3 u_sunC;uniform mediump vec3 u_hemiS;uniform vec3 u_fogC;uniform float u_fogD;uniform vec2 u_fg;varying mediump vec4 v_fog;varying mediump float v_dep;\n"
   "#ifdef RINGS\n"
   "uniform vec4 u_mor;vec3 g_nrm;vec4 g_col;\n"   // a terrain ring hands over to the coarser one: shape, normal, colour and rockiness glide together (packing: terrainVerts)
   "float ring(){vec2 dd=abs(a_pos.xz-u_mor.xy);float k=clamp((max(dd.x,dd.y)-u_mor.z)/(u_mor.w-u_mor.z),0.0,1.0);float q=a_uv.y;float rk=floor(q/262144.0);q-=rk*262144.0;float qz=floor(q/512.0);vec2 cn=vec2(q-qz*512.0,qz)/255.5-1.0;\n"
@@ -31,126 +32,114 @@ static const char* WVS =
   "#endif\n"
   " v_pos=w.xyz;v_nrm=mat3(u_model)*an;v_uv=a_uv;v_col=ac;gl_Position=u_vp*w;\n"
   " v_sh=u_shVP*vec4(w.xyz+normalize(v_nrm)*.9,1.0);\n"
+  ""                                                                                // aerial perspective of solid things, per vertex: near haze takes the colour of the sky, far haze that of the horizon, brighter toward the sun; thinner up high
+  " vec3 rv=w.xyz-u_cam;float dist=length(rv);v_dep=dot(rv,u_camF)*.125;float hy=max(.5*(w.y+u_cam.y),0.0),f=1.0-exp(-dist*u_fogD*(.45+.75*exp(-hy*.010))-max(dist-u_fg.x,0.0)*u_fg.y*exp(-hy*.0022));float sg=max(dot(rv,u_sunD)/max(dist,.01),0.0);sg*=sg*sg;v_fog=vec4(mix(u_hemiS*.55+u_fogC*.25,u_fogC,f)+u_sunC*(sg*sg)*.16,f);\n"
   "#ifdef FOLIAGE\n"
   " v_nrm=fn;v_sh=u_shVP*vec4(w.xyz+u_sunD*7.0,1.0);\n"                                                       // look for shade a little toward the sun: hills and neighbours shade a crown, its own leaves are shaded by the baked depth
   "#endif\n"
   "}\n";
 static const char* WFS =
-  GLSL_HP
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n#define HP highp\n#else\n#define HP mediump\n#endif\nprecision mediump float;\n"   // colour and light in half precision, positions in full
   "uniform vec3 u_tint;uniform vec3 u_emis;uniform float u_alpha;uniform float u_unlit;\n"
-  "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform vec3 u_sunD;\n"                   // linear light
-  "uniform vec4 u_pl0;uniform vec3 u_plc0;uniform vec4 u_pl1;uniform vec3 u_plc1;\n"
-  "uniform vec3 u_fogC;uniform float u_fogD;uniform vec2 u_fg;uniform vec3 u_cam;uniform vec3 u_camF;uniform float u_time;uniform float u_blend;\n"
-  "uniform HP sampler2D u_sh;uniform vec4 u_shi;uniform HP sampler2D u_ssh;uniform mat4 u_ssVP;uniform sampler2D u_det;uniform sampler2D u_wx;uniform vec4 u_wxp;uniform sampler2D u_env;\n"
+  "uniform vec3 u_hemiS;uniform vec3 u_hemiG;uniform vec3 u_sunC;uniform HP vec3 u_sunD;\n"                   // linear light
+  "uniform HP vec4 u_pl0;uniform vec3 u_plc0;uniform HP vec4 u_pl1;uniform vec3 u_plc1;\n"
+  "uniform HP vec3 u_fogC;uniform HP float u_fogD;uniform HP vec2 u_fg;uniform HP vec3 u_cam;uniform HP vec3 u_camF;uniform HP float u_time;uniform float u_blend;\n"
+  "uniform HP sampler2D u_sh;uniform HP vec4 u_shi;uniform HP sampler2D u_ssh;uniform HP mat4 u_ssVP;uniform sampler2D u_det;uniform sampler2D u_wx;uniform HP vec4 u_wxp;uniform sampler2D u_env;\n"
   // u_shi: x = shadow map size, y = strength of the plane's own shadow map, z = 1 when sun shadows are on, w = water level. u_wxp: xy = cloud map offset, z = cloud base height, w = cloud shadow strength
-  "varying vec3 v_nrm;varying vec3 v_pos;varying vec2 v_uv;varying mediump vec4 v_col;varying float v_wd;varying vec4 v_sh;\n"
-  "float upk(vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
-  "float pcf(HP sampler2D s,vec3 sc,float N,float bias){vec2 p=sc.xy*N-.5;vec2 f=fract(p);vec2 b=(floor(p)+.5)/N;float t=1.0/N;float z=min(sc.z,.9999)-bias;\n"   // 4-tap bilinear PCF
+  "varying vec3 v_nrm;varying HP vec3 v_pos;varying HP vec2 v_uv;varying vec4 v_col;varying HP float v_wd;varying HP vec4 v_sh;\n"
+  "HP float upk(HP vec4 c){return dot(c,vec4(1.0,1.0/255.0,1.0/65025.0,1.0/16581375.0));}\n"
+  "float pcf(HP sampler2D s,HP vec3 sc,HP float N,HP float bias){HP vec2 p=sc.xy*N-.5;vec2 f=fract(p);HP vec2 b=(floor(p)+.5)/N;HP float t=1.0/N;HP float z=min(sc.z,.9999)-bias;\n"   // 4-tap bilinear PCF
   " float a=step(z,upk(texture2D(s,b))),c=step(z,upk(texture2D(s,b+vec2(t,0.0)))),d=step(z,upk(texture2D(s,b+vec2(0.0,t)))),e=step(z,upk(texture2D(s,b+vec2(t,t))));\n"
   " f=f*f*(3.0-2.0*f);return mix(mix(a,c,f.x),mix(d,e,f.x),f.y);}\n"
   "float sunVis(float ndl){float sh=1.0;\n"
-  " if(u_shi.z>.5&&ndl>.002){vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,pcf(u_sh,sc,u_shi.x,.0005),ed);}\n"
-  " if(u_shi.y>.01&&ndl>.002){vec3 s2=(u_ssVP*vec4(v_pos+normalize(v_nrm)*.12,1.0)).xyz*.5+.5;if(s2.x>.01&&s2.x<.99&&s2.y>.01&&s2.y<.99&&s2.z>0.0)sh=min(sh,mix(1.0,pcf(u_ssh,s2,512.0,.002),s2.z>1.0?u_shi.y:1.0));}\n"   // sharp shadow of your own plane, on itself and on whatever is below it
-  " vec2 cuv=(v_pos.xz+u_sunD.xz*(max(u_wxp.z-v_pos.y,0.0)/max(u_sunD.y,.3))+u_wxp.xy)/4096.0;return sh*(1.0-u_wxp.w*texture2D(u_wx,cuv).g);}\n"          // drifting cloud shadows
-  "vec3 envc(vec3 r){return texture2D(u_env,vec2(atan(r.z,r.x)*.1591549,acos(clamp(r.y,-1.0,1.0))*.3183099)).rgb;}\n"
-  "float nightF(){return 1.0-smoothstep(.25,.32,u_hemiS.g);}\n"
-  "vec3 plights(vec3 n){vec3 e0=vec3(0.0);if(u_plc0.r>.0005){vec3 d0=u_pl0.xyz-v_pos;float a0=clamp(1.0-length(d0)/u_pl0.w,0.0,1.0);e0=u_plc0*(a0*a0*a0*(max(dot(n,normalize(d0)),0.0)*.85+.15));}vec3 d1=u_pl1.xyz-v_pos;float a1=clamp(1.0-length(d1)/u_pl1.w,0.0,1.0);\n"
-  " return e0+u_plc1*mix(1.0,.45,nightF())*(a1*a1*a1*max(dot(n,normalize(d1))*.68+.32,0.0));}\n"   // light 1 = the engine fire: a long source, so it wraps round what it lights
-  "void put(vec3 col,float al,vec3 vd,float dist){\n"                                                       // aerial perspective: near haze takes the colour of the sky, far haze that of the horizon, brighter toward the sun; thinner up high
-  " float dep=dot(v_pos-u_cam,u_camF);float hy=max(.5*(v_pos.y+u_cam.y),0.0);float f=1.0-exp(-dist*u_fogD*(.45+.75*exp(-hy*.010))-max(dist-u_fg.x,0.0)*u_fg.y*exp(-hy*.0022));if(u_unlit>1.5)f=0.0;\n"
-  " float sg=max(dot(vd,u_sunD),0.0);sg*=sg*sg;vec3 fc=mix(u_hemiS*.55+u_fogC*.25,u_fogC,f)+u_sunC*(sg*sg)*.16;\n"
-  " gl_FragColor=vec4(sqrt(clamp(mix(col,fc,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(dep,0.0)*.125)*.1205,0.0,.996));}\n"
-
-  "#ifdef GROUND\n"
-  "uniform sampler2D u_detN;uniform sampler2D u_road;uniform vec4 u_rwp;uniform vec4 u_rws;\n"
-  "float bx1(float x,float a,float w){return 1.0-smoothstep(a-w,a+w,abs(x));}\n"
-  "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);vec2 g=v_pos.xz;\n"
-  " if(v_pos.y<u_shi.w-15.0){mediump vec3 b=v_col.rgb*v_col.rgb;mediump float e=texture2D(u_det,g*.0191+vec2(.37,.11)).r;b=mix(vec3(dot(b,vec3(.3,.6,.1))),b,.86)*(.33+.36*texture2D(u_det,g*.0023).b)*(.5+e);float dl=max(dot(n,u_sunD),0.0);vec3 h=normalize(u_sunD-vd);\n"
-  "  put(b*(u_sunC*dl*.92+mix(u_hemiG,u_hemiS,n.y*.5+.5)*.82)+u_sunC*(pow(max(dot(n,h),0.0),18.0)*dl*(.10+.52*e*e)),1.0,vd,dist);return;}\n"   // perf: bed under 15 m of water or more, which hides all but its tone and shine
-  " mediump float nr=1.0-smoothstep(60.0,420.0,dist);mediump float mid=1.0-smoothstep(500.0,2200.0,dist);\n"
-  " mediump vec4 dA=vec4(.5),nA=vec4(0.0);if(nr>.0){dA=texture2D(u_det,g*.083);nA=texture2D(u_detN,g*.083)*2.0-1.0;}mediump vec4 dB=texture2D(u_det,g*.0191+vec2(.37,.11));mediump float m1=texture2D(u_det,g*.0023).b,m2=texture2D(u_det,g*.0071+vec2(.21,.63)).b;\n"
-  " mediump vec4 nB=vec4(0.0);if(mid>.0)nB=texture2D(u_detN,g*.0191+vec2(.37,.11))*2.0-1.0;\n"
-  " mediump float gr=mix(dB.r,dA.r,.6*nr);\n"
-  " mediump float rw=v_col.a;mediump float rh=dB.g;mediump vec3 rn=vec3(0.0);float fr=smoothstep(140.0,700.0,dist);\n"
-  " if(rw>.04){float sx=step(.5,abs(n.x)/(abs(n.x)+abs(n.z)+.001)+(m2-.5)*.25);vec2 q=mix(v_pos.xy,v_pos.zy,sx);q.x+=m1*22.0;mediump vec4 r1=texture2D(u_det,q*.021),r2=nr>.02?texture2D(u_det,q*.093+.31):vec4(.5),r3=texture2D(u_det,q.yx*vec2(.0083,.0061)+.17);mediump vec4 q1=texture2D(u_detN,q*.021)*2.0-1.0,q3=texture2D(u_detN,q*.0063+.4)*2.0-1.0;\n"   // cliffs: rock projected from the side, so it never smears; three scales, the biggest takes over far away so no pattern repeats
-  "  rh=mix(r1.g*.62+r2.g*.38*nr+.19*(1.0-nr),r3.g,.35+.45*fr);vec2 k=q1.zw*(1.0-.6*fr)+q3.zw*(.5+.9*fr);rn=mix(vec3(k.x,k.y,0.0),vec3(0.0,k.y,k.x),sx);}\n"
-  " mediump float rk=smoothstep(.32,.62,rw+(rh-.5)*.7*step(.04,rw));\n"
-  " mediump vec3 soil=v_col.rgb*v_col.rgb;float sw=smoothstep(.30,.62,min(soil.r,soil.b));soil=mix(vec3(dot(soil,vec3(.3,.6,.1))),soil,.86);soil*=mix(mix(vec3(1.2,1.03,.72),vec3(.82,.98,.92),smoothstep(.3,.7,m2))*(.66+.72*m1),vec3(.94+.12*m1),sw);soil*=1.0+((gr-.5)*1.0*mid+(dB.b-.5)*.35*mid)*(1.0-.78*sw);\n"
-  " mediump float strata=.5;if(rk>.0)strata=texture2D(u_det,vec2(v_pos.y*.0125+m1*.35,m2*.12)).b;mediump vec3 rock=u_tint*u_tint*(.42+1.05*rh)*(.72+.56*strata);\n"
-  " mediump vec3 alb=mix(soil,rock,rk);\n"
-  " mediump vec4 nC=vec4(0.0);if(fr>.01&&rw<.9)nC=texture2D(u_detN,g*.0037+.6)*2.0-1.0;mediump vec3 gn=vec3(nA.x*nr*.85+nB.x*.75*mid+nC.x*.55*fr,0.0,nA.y*nr*.85+nB.y*.75*mid+nC.y*.55*fr);\n"
-  " mediump float lamp=0.0;float rd=texture2D(u_road,(g-vec2(-700.0,-640.0))/1400.0).r*14.0;if(rd<9.0){float e=rd+(gr-.5)*2.2;float ro=(1.0-smoothstep(3.1,4.3,e))*(1.0-smoothstep(.55,.95,rw));float tr=bx1(rd-1.55,.45,.35);mediump vec3 grv=mix(vec3(.20,.17,.13),vec3(.30,.27,.22),dA.b)*(.8+.4*m2);grv=mix(grv,grv*.66,tr);grv=mix(grv,soil*.8,.45*(1.0-smoothstep(.1,.7,rd))*step(.45,gr));\n"      // gravel road: two worn wheel tracks, grass between, ragged edges
-  "  alb=mix(alb,grv,ro);alb*=1.0-.25*bx1(rd-4.8,.6,.9)*(1.0-ro);rk*=1.0-ro;gn*=1.0-.55*ro;}\n"
-  " vec2 pl=g-u_rwp.xy;float ru=dot(pl,u_rwp.zw),rv2=dot(pl,vec2(u_rwp.w,-u_rwp.z))*u_rws.w;if(abs(ru)<u_rws.x+30.0&&rv2>-40.0&&rv2<u_rws.z+20.0){float af=max(dist*.0016,.04);\n"      // airbase: runway, taxiways, apron
-  "  float rwy=bx1(ru,u_rws.x,af)*bx1(rv2,u_rws.y,af);float tx=max(max(bx1(ru+u_rws.x-12.0,6.0,af),bx1(ru-u_rws.x+12.0,6.0,af)),bx1(ru+20.0,6.0,af))*step(0.0,rv2)*bx1(rv2-22.0,24.0,af);tx=max(tx,bx1(rv2-40.0,6.5,af)*bx1(ru,u_rws.x-6.0,af));float ap=bx1(ru,u_rws.x-14.0,af)*bx1(rv2-74.0,30.0,af);float pv=max(rwy,max(tx,ap));\n"
-  "  vec2 sl=abs(fract(vec2(ru,rv2)/vec2(9.0,8.5))-.5);float jn=max(smoothstep(.488,.497,sl.x),smoothstep(.487,.497,sl.y))*nr;mediump vec3 asp=vec3(.052,.054,.058)*(.72+.6*dB.b)*(.85+.3*dA.g),con=vec3(.27,.262,.245)*(.74+.52*dB.b)*(.9+.2*m2)*(1.0-.5*jn);\n"
-  "  mediump vec3 pc=mix(con,asp,max(rwy,tx*.85));float sk=rwy*bx1(rv2,5.0,4.5)*smoothstep(u_rws.x-20.0,u_rws.x-70.0,abs(ru))*smoothstep(u_rws.x-150.0,u_rws.x-90.0,abs(ru));pc*=1.0-.45*sk*(.5+gr);\n"           // tyre marks where they touch down
-  "  float ln=rwy*bx1(rv2,.42,af)*step(fract(ru/22.0),.55)*step(abs(ru),u_rws.x-34.0);ln=max(ln,rwy*bx1(abs(rv2)-u_rws.y+1.3,.35,af));float en=u_rws.x-abs(ru);ln=max(ln,rwy*step(5.0,en)*step(en,24.0)*bx1(fract(rv2/3.0)-.5,.28,af*.3)*step(abs(rv2),u_rws.y-2.0));ln=max(ln,rwy*bx1(en-52.0,8.0,af)*bx1(abs(rv2)-5.0,1.4,af));\n"
-  "  float yl=max(bx1(rv2-40.0,.18,af)*bx1(ru,u_rws.x-12.0,af),bx1(ru+20.0,.18,af)*bx1(rv2-22.0,18.0,af));yl=max(yl,ap*bx1(rv2-47.0,.12,af));float wr=.55+.45*smoothstep(.3,.6,dA.r*.5+dB.r*.5);pc=mix(pc,vec3(.62),ln*wr);pc=mix(pc,vec3(.55,.36,.05),yl*wr);\n"
-  "  float ls=bx1(fract(ru/24.0)-.5,.02+.0006*dist*.04,.012)*bx1(abs(rv2)-u_rws.y-1.2,.45,.3)*step(abs(ru),u_rws.x+1.0);lamp=ls;float ed=smoothstep(0.0,1.0,pv);alb=mix(alb*(1.0-.28*max(bx1(ru,u_rws.x+6.0,6.0)*bx1(rv2,u_rws.y+4.0,4.0),0.0)),pc,ed);rk*=1.0-ed;gn*=1.0-.88*ed;}\n"
-  " n=normalize(n+mix(gn,rn*1.25*max(mid,.55*fr),rk));\n"
-  " float wl=v_pos.y-u_shi.w;float wet=(1.0-smoothstep(.2,3.2,wl+(m2-.5)*1.5));alb*=mix(1.0,.5,wet);\n"                    // wet shoreline
-  " \n"
-  " mediump float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);mediump float ao=mix(1.0,(.45+.75*mix(gr,rh,rk)),mid*.8);\n"
-  " mediump vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*ao;vec3 l=u_sunC*(ndl*sv)+amb+plights(n);\n"
-  " if(wl<0.0){float c1=texture2D(u_det,g*.045+vec2(u_time*.018,u_time*.011)).b,c2=texture2D(u_det,g*.052-vec2(u_time*.014,u_time*.02)).b;l+=u_sunC*pow(1.0-abs(c1-c2),14.0)*.7*smoothstep(-14.0,-.5,wl)*sv;}\n"   // sunlight dancing on the lake bed
-  " mediump vec3 col=alb*l;vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),40.0)*ndl*sv*(wet*.5+rk*.05+sw*.25);col+=lamp*vec3(1.6,1.45,1.0);\n"
-  " put(col,1.0,vd,dist);}\n"
+  " if(u_shi.z>.5&&ndl>.002){HP vec3 sc=v_sh.xyz*.5+.5;float ed=smoothstep(0.0,.08,min(min(sc.x,sc.y),min(1.0-sc.x,1.0-sc.y)));if(ed>0.0)sh=mix(1.0,pcf(u_sh,sc,u_shi.x,.0005),ed);}\n"
+  "#ifdef LIT\n"
+  " if(u_shi.y>.01&&ndl>.002){HP vec3 s2=(u_ssVP*vec4(v_pos+normalize(v_nrm)*.12,1.0)).xyz*.5+.5;if(s2.x>.01&&s2.x<.99&&s2.y>.01&&s2.y<.99&&s2.z>0.0)sh=min(sh,mix(1.0,pcf(u_ssh,s2,512.0,.002),s2.z>1.0?u_shi.y:1.0));}\n"   // sharp shadow of your own plane, on itself and on whatever is below it
   "#endif\n"
+  " HP vec2 cuv=(v_pos.xz+u_sunD.xz*(max(u_wxp.z-v_pos.y,0.0)/max(u_sunD.y,.3))+u_wxp.xy)/4096.0;return sh*(1.0-u_wxp.w*texture2D(u_wx,cuv).g);}\n"          // drifting cloud shadows
+  "vec3 envc(vec3 r){r/=abs(r.x)+abs(r.y)+abs(r.z);vec2 q=r.y<0.0?(1.0-abs(r.zx))*vec2(r.x<0.0?-1.0:1.0,r.z<0.0?-1.0:1.0):r.xz;return texture2D(u_env,q*.5+.5).rgb;}\n"   // the sky folded onto a square (octahedron): no arc functions per pixel
+  "float nightF(){return 1.0-smoothstep(.25,.32,u_hemiS.g);}\n"
+  "#ifdef LIT\n"
+  "vec3 plights(vec3 n){vec3 e0=vec3(0.0);if(u_plc0.r>.0005){HP vec3 d0=u_pl0.xyz-v_pos;HP float l0=length(d0);float a0=clamp(1.0-l0/u_pl0.w,0.0,1.0);e0=u_plc0*(a0*a0*a0*(max(dot(n,vec3(d0/l0)),0.0)*.85+.15));}HP vec3 d1=u_pl1.xyz-v_pos;HP float l1=length(d1);float a1=clamp(1.0-l1/u_pl1.w,0.0,1.0);\n"
+  " return e0+u_plc1*mix(1.0,.45,nightF())*(a1*a1*a1*max(dot(n,vec3(d1/l1))*.68+.32,0.0));}\n"   // light 1 = the engine fire: a long source, so it wraps round what it lights
+  "#else\n"                                                                                         // far from both (most of the picture) nobody pays for them
+  "#define plights(n) vec3(0.0)\n"
+  "#endif\n"
+  "varying vec4 v_fog;varying float v_dep;\n"
+  "void put(vec3 col,float al){float f=u_unlit>1.5?0.0:v_fog.a;gl_FragColor=vec4(sqrt(clamp(mix(col,v_fog.rgb,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(v_dep,0.0))*.1205,0.0,.996));}\n"
 
   "#ifdef WATER\n"
-  "uniform vec3 u_vx;uniform sampler2D u_wav;\n"
-  "void main(){if(v_wd<0.0)discard;vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec2 g=v_pos.xz;float t=u_time,dd=v_wd;float lava=step(.3,u_emis.r),ice=u_vx.z;\n"
+  "uniform HP vec3 u_vx;uniform sampler2D u_lmap;uniform HP vec4 u_lm;uniform sampler2D u_wav;\n"
+  "float waterSun(){HP vec2 g=v_pos.xz-u_sunD.xz*(max(v_wd,0.0)/max(u_sunD.y,.2));float sh=texture2D(u_lmap,(g-u_lm.xy)*u_lm.z+.5).g;\n"          // the sun ray that passes here goes on to the bed: its shade is already in the baked map
+  "#ifdef LIT\n"
+  " if(u_shi.y>.01){HP vec3 s2=(u_ssVP*vec4(v_pos+vec3(0.0,.12,0.0),1.0)).xyz*.5+.5;if(s2.x>.01&&s2.x<.99&&s2.y>.01&&s2.y<.99&&s2.z>0.0)sh=min(sh,mix(1.0,pcf(u_ssh,s2,512.0,.002),s2.z>1.0?u_shi.y:1.0));}\n"
+  "#endif\n"
+  " HP vec2 cuv=(v_pos.xz+u_sunD.xz*(max(u_wxp.z-v_pos.y,0.0)/max(u_sunD.y,.3))+u_wxp.xy)/4096.0;return sh*(1.0-u_wxp.w*texture2D(u_wx,cuv).g);}\n"
+  "void main(){if(v_wd<0.0)discard;HP vec3 rv=v_pos-u_cam;HP float dist=length(rv);HP vec3 vh=rv/dist;vec3 vd=vh;HP vec2 g=v_pos.xz;HP float t=u_time;float dd=v_wd;\n"
+  "#ifdef ODD\n"
+  "float lava=step(.3,u_emis.r),ice=u_vx.z;\n"                                                       // maps with lava or frozen lakes
+  "#else\n"
+  "const float lava=0.0,ice=0.0;\n"
+  "#endif\n"
   " float fr1=1.0-smoothstep(90.0,900.0,dist),fr2=1.0-smoothstep(30.0,300.0,dist);\n"
   " vec4 w1=texture2D(u_wav,g*.0052+vec2(t*.0062,t*.0038)),w2=texture2D(u_wav,vec2(g.y,-g.x)*.0168+vec2(-t*.013,t*.0165)),w3=texture2D(u_wav,g*.061+vec2(t*.041,-t*.033));\n"
-  " vec2 s=(w1.xy-.5)*.55+(w2.xy-.5)*(.25+.55*fr1)+(w3.xy-.5)*.65*fr2;s*=mix(1.0,.12,ice)*smoothstep(0.0,3.0,dd+.6);vec3 n=normalize(vec3(-s.x,1.0,-s.y));\n"
+  " vec2 s=(w1.xy-.5)*.55+(w2.xy-.5)*(.25+.55*fr1)+(w3.xy-.5)*.65*fr2;s*=mix(1.0,.12,ice)*smoothstep(0.0,3.0,dd+.6);HP vec3 n=normalize(vec3(-s.x,1.0,-s.y));\n"
   " float hgt=w1.b*.6+w2.b*.4;float ndv=max(dot(n,-vd),0.0);float F=.02+.98*pow(1.0-ndv,5.0);F*=mix(.75,1.0,fr1);\n"
-  " float sv=sunVis(1.0);vec3 r=reflect(vd,n);r.y=abs(r.y)+.02;vec3 sky=envc(normalize(r));sky=sky*sky*2.5;\n"
+  " float sv=waterSun();vec3 r=reflect(vd,n);r.y=abs(r.y)+.02;vec3 sky=envc(normalize(r));sky=sky*sky*2.5;\n"
   " vec3 lit=u_sunC*(.35+.65*max(u_sunD.y,0.0))*sv+u_hemiS*1.1+plights(n);\n"
   " float ab=1.0-exp(-dd*.15);vec3 deep=u_tint*u_tint;vec3 body=mix(deep*vec3(.55,1.0,.95)+vec3(0.0,.035,.03),deep*vec3(.10,.24,.42),1.0-exp(-dd*.085))*lit*.62;\n"   // clear turquoise shallows that sink into deep blue
   " body+=deep*vec3(.3,.9,.75)*u_sunC*sv*(smoothstep(.5,.95,hgt)*.22*(.3+pow(max(dot(vd,u_sunD),0.0),3.0)));\n"                       // light coming through the wave crests
-  " vec3 h=normalize(u_sunD-vd);float nh=max(dot(n,h),0.0);float gl=pow(nh,mix(160.0,620.0,fr1))*mix(5.0,14.0,fr1)*mix(1.0,.30,nightF())+pow(nh,36.0)*.16;\n"                              // sun glitter: tight hot sparkles in a broad soft road of light
+  " HP vec3 h=normalize(u_sunD-vh);HP float nh=max(dot(n,h),0.0);float gl=pow(nh,mix(160.0,620.0,fr1))*mix(5.0,14.0,fr1)*mix(1.0,.30,nightF())+pow(nh,36.0)*.16;\n"                              // sun glitter: tight hot sparkles in a broad soft road of light
   " vec3 col=mix(body,sky,F)+u_sunC*gl*sv*(.25+.75*F)*mix(1.0,.35,ice);\n"
   " float fz=w3.a*.55+w2.a*.45;float roll=sin(dd*1.15-t*1.25+w1.b*7.0)*.5+.5;float foam=smoothstep(900.0,250.0,dist)*smoothstep(3.4,.1,dd)*smoothstep(.36,.62,fz+roll*.28-dd*.06)+smoothstep(.45,0.0,dd)*.8*fr1;\n"
   " foam+=smoothstep(.73,.92,hgt)*smoothstep(.5,.72,fz)*.55*fr1*smoothstep(5.0,14.0,dd);foam=clamp(foam,0.0,1.0)*(1.0-ice)*(1.0-lava);col=mix(col,vec3(.82,.88,.9)*(lit*.42),foam);\n"
-  " if(u_plc1.r+u_plc1.g+u_plc1.b>.01){vec3 fd=u_pl1.xyz-v_pos;float fl=length(fd);float fc=max(dot(normalize(vec3(r.x,abs(r.y),r.z)),fd/fl),0.0);float fr=clamp(1.0-fl/110.0,0.0,1.0);float fg=(pow(fc,14.0)*.16+pow(fc,70.0)*.95)*fr*fr*(.30+.70*F);float pa=clamp(1.0-fl/(u_pl1.w*1.25),0.0,1.0);{float sl=max(dot(normalize(vec3(-s.x*2.4,1.0,-s.y*2.4)),fd/fl),0.0);fg+=mix(pa*pa*mix(1.0,.16,smoothstep(.36,.56,u_hemiS.g))*(.04+.90*smoothstep(.42,.80,hgt+(w3.b-.5)*.35*fr2)),pa*pa*pa*sl*sl*(.05+.95*smoothstep(.40,.95,w2.b*.45+w3.b*.55*fr2+.22*(1.0-fr2))),nightF());}col+=u_plc1*fg*(1.0-lava);gl+=fg;}\n"   // engine fire mirrored in the waves: a broken streak that tightens as you come down
+  "#ifdef LIT\n"
+  " if(u_plc1.r+u_plc1.g+u_plc1.b>.01){HP vec3 fd=u_pl1.xyz-v_pos;HP float fl=length(fd);float fc=max(dot(normalize(vec3(r.x,abs(r.y),r.z)),fd/fl),0.0);float fr=clamp(1.0-fl/110.0,0.0,1.0);float fg=(pow(fc,14.0)*.16+pow(fc,70.0)*.95)*fr*fr*(.30+.70*F);float pa=clamp(1.0-fl/(u_pl1.w*1.25),0.0,1.0);{float sl=max(dot(normalize(vec3(-s.x*2.4,1.0,-s.y*2.4)),fd/fl),0.0);fg+=mix(pa*pa*mix(1.0,.16,smoothstep(.36,.56,u_hemiS.g))*(.04+.90*smoothstep(.42,.80,hgt+(w3.b-.5)*.35*fr2)),pa*pa*pa*sl*sl*(.05+.95*smoothstep(.40,.95,w2.b*.45+w3.b*.55*fr2+.22*(1.0-fr2))),nightF());}col+=u_plc1*fg*(1.0-lava);gl+=fg;}\n"   // engine fire mirrored in the waves: a broken streak that tightens as you come down
+  "#endif\n"
   " float al=clamp(max(max(ab*u_alpha+.04,F),foam)+gl*.3,0.0,1.0);\n"
+  "#ifdef ODD\n"
   " if(ice>.5){float ck=1.0-smoothstep(0.0,.045,abs(w1.b-w2.b));vec3 ic=mix(vec3(.30,.47,.60),vec3(.62,.74,.82),smoothstep(.35,.65,w1.a*.5+w2.a*.5));col=mix(ic*lit*.55+vec3(.35)*ck*lit*.3,sky,F*.7+.05)+u_sunC*gl*sv*.25;al=.96;}\n"      // frozen lakes: clouded ice with pale cracks
   " if(lava>.5){float c=abs(w1.b-w2.b*.9-.02);float k=1.0-smoothstep(0.0,.2,c+.05*w3.b);vec3 hot=mix(vec3(.05,.008,.002),vec3(2.4,.42,.03),k*k)+vec3(1.6,1.0,.25)*pow(k,9.0);col=hot*(.85+.15*sin(t*1.3+w1.b*9.0))+u_hemiS*.02;al=1.0;}\n"       // lava: dark crust, glowing cracks
-  " put(col,al,vd,dist);}\n"
+  "#endif\n"
+  " put(col,al);}\n"
   "#endif\n"
 
   "#ifdef OBJECT\n"
-  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;uniform sampler2D u_hul;uniform mat4 u_model;\n"
-  "void main(){vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;\n"
+  "uniform sampler2D u_tex;uniform float u_useTex;uniform float u_useVC;uniform float u_macro;uniform sampler2D u_hul;uniform HP mat4 u_model;\n"
+  "void main(){HP vec3 rv=v_pos-u_cam;vec3 vd=normalize(rv);\n"
   " vec3 alb=u_tint;if(u_useTex>.5)alb*=texture2D(u_tex,v_uv).rgb;if(u_useVC>.5)alb*=v_col.rgb;\n"
-  " if(u_unlit>.5){vec3 q=alb+u_emis;put(q*q*1.35,u_alpha,vd,dist);return;}\n"
-  " alb*=alb;vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;vec3 h=normalize(u_sunD-vd);vec3 col;float al=u_alpha;\n"
-  " if(u_macro>2.5){float gls=.55,tone=.5;float glass=0.0,bare=0.0,matt=0.0;\n"                                    // painted metal. Vertex alpha = finish: 1 paint, .94 canopy glass, .88 bare metal, .82 matt black
+  "#ifndef METAL\n"
+  " if(u_unlit>.5){vec3 q=alb+u_emis;put(q*q*1.35,u_alpha);return;}\n"
+  "#endif\n"
+  " alb*=alb;vec3 n=normalize(v_nrm);if(!gl_FrontFacing)n=-n;HP vec3 h=normalize(u_sunD-normalize(rv));vec3 col;float al=u_alpha;\n"
+  "#ifdef METAL\n"
+  " {float gls=.55,tone=.5;float glass=0.0,bare=0.0,matt=0.0;\n"                                    // painted metal. Vertex alpha = finish: 1 paint, .94 canopy glass, .88 bare metal, .82 matt black
   "  if(u_macro>3.5){float a=v_col.a;glass=step(.91,a)*step(a,.97);bare=step(.85,a)*step(a,.91);matt=step(a,.85);mediump vec4 t=texture2D(u_hul,v_uv);tone=t.b;gls=t.a;\n"
-  "   vec3 ty=normalize(u_model[1].xyz);vec3 tx=normalize(cross(ty,n)+vec3(1e-4));n=normalize(n+(tx*(t.r*2.0-1.0)+ty*(t.g*2.0-1.0))*(1.0-glass)*.75);}\n"
+  "   HP vec3 ty=normalize(u_model[1].xyz);HP vec3 tx=normalize(cross(ty,vec3(n))+vec3(1e-4));n=normalize(n+(tx*(t.r*2.0-1.0)+ty*(t.g*2.0-1.0))*(1.0-glass)*.75);}\n"
   "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl)*smoothstep(.01,.17,ndl);mediump vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);\n"
   "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);alb*=mix(1.0,tone*tone*4.0,(1.0-glass)*.9);\n"
-  "  float nh=max(dot(n,h),0.0),ndv=max(dot(n,-vd),0.0);float F=pow(1.0-ndv,5.0);vec3 e=envc(reflect(vd,n));e=e*e*2.5;\n"
+  "  HP float nh=max(dot(normalize(vec3(n)),h),0.0);float ndv=max(dot(n,-vd),0.0);float F=pow(1.0-ndv,5.0);vec3 e=envc(reflect(vd,n));e=e*e*2.5;\n"
   "  float kd=.80-.46*bare;vec3 sp=mix(vec3(.04),alb,.20+.72*bare);float re=(.35+.75*gls)*(1.0-.85*matt),tight=(.15+1.5*gls*gls)*(1.0-matt);\n"
   "  if(glass>.5){float up=clamp(n.y*.5+.5,0.0,1.0);kd=.35+.25*up;float th=step(u_alpha,.25);sp=vec3(.12+.30*th)+alb*.25;re=1.0;tight=3.2;al=clamp(max(u_alpha,mix(.38,.22,th)+(.55+.25*th)*F),0.0,1.0);}\n"      // the cockpit shows darkly through the tint; sky and sun lie on top
   "  col=alb*l*kd+e*(sp*.85+F*mix(.30,.95,glass)*re)*mix(.65,1.0,sv)*(1.0-.85*matt)+u_sunC*sv*(sp+F*.5)*(pow(nh,22.0)*.5*re+pow(nh,mix(90.0,240.0,max(gls,glass)))*3.4*tight)*step(.001,ndl)+u_emis*u_emis*1.6;\n"
-  "  vec3 fd=u_pl1.xyz-v_pos;float fl=length(fd);float fa=clamp(1.0-fl/u_pl1.w,0.0,1.0);float fs=max(dot(reflect(vd,n),fd/fl),0.0);col+=u_plc1*(sp*.6+.10+F*.5)*(fa*fa*(pow(fs,5.0)*.55+pow(fs,30.0)*1.6)*(1.0-.8*matt))+(alb+.035)*u_plc1*(mix(fa*fa*(dot(n,fd/fl)*.45+.55)*1.15,max(dot(n,fd/fl)*.75+.25,0.0)*1.15/(1.0+fl*fl*.036),nightF())*(1.0-.6*matt))+vec3(.55,.72,1.0)*(nightF()*(.10*pow(1.0-ndv,3.0)+.012));}\n"   // the fire mirrored in paint and glass
-  " else{vec3 an=abs(n);vec2 q=an.y>.6?v_pos.xz:an.x>an.z?v_pos.zy:v_pos.xy;mediump vec4 d1=texture2D(u_det,q*.031),d2=texture2D(u_det,q*vec2(.11,.017)+.37);\n"       // concrete, painted steel, soil: weathered with stains and streaks
+  "  HP vec3 fd=u_pl1.xyz-v_pos;HP float fl=length(fd);float fa=clamp(1.0-fl/u_pl1.w,0.0,1.0);float fs=max(dot(reflect(vd,n),fd/fl),0.0);col+=u_plc1*(sp*.6+.10+F*.5)*(fa*fa*(pow(fs,5.0)*.55+pow(fs,30.0)*1.6)*(1.0-.8*matt))+(alb+.035)*u_plc1*(mix(fa*fa*(dot(n,fd/fl)*.45+.55)*1.15,max(dot(n,fd/fl)*.75+.25,0.0)*1.15/(1.0+fl*fl*.036),nightF())*(1.0-.6*matt))+vec3(.55,.72,1.0)*(nightF()*(.10*pow(1.0-ndv,3.0)+.012));}\n"   // the fire mirrored in paint and glass
+  "#else\n"
+  " {vec3 an=abs(n);HP vec2 q=an.y>.6?v_pos.xz:an.x>an.z?v_pos.zy:v_pos.xy;mediump vec4 d1=texture2D(u_det,q*.031),d2=texture2D(u_det,q*vec2(.11,.017)+.37);\n"       // concrete, painted steel, soil: weathered with stains and streaks
   "  float ndl=max(dot(n,u_sunD),0.0);float sv=sunVis(ndl);mediump vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5);alb*=(.62+.76*d1.b)*(.80+.40*d2.b)*(.9+.2*d1.r);\n"
   "  vec3 l=u_sunC*(ndl*sv)+amb+u_hemiS*.10*max(dot(n,-u_camF),0.0)+plights(n);col=alb*l+u_emis*u_emis*1.6+u_sunC*pow(max(dot(n,h),0.0),24.0)*.04*sv*ndl;}\n"
-  " put(col,al,vd,dist);}\n"
+  "#endif\n"
+  " put(col,al);}\n"
   "#endif\n"
 
   "#ifdef FOLIAGE\n"
   "uniform sampler2D u_tex;\n"
-  "void main(){mediump vec4 t=texture2D(u_tex,v_uv);if(t.a<.5)discard;vec3 rv=v_pos-u_cam;float dist=length(rv);vec3 vd=rv/dist;vec3 n=normalize(v_nrm);\n"
+  "void main(){mediump vec4 t=texture2D(u_tex,v_uv);if(t.a<.5)discard;HP vec3 rv=v_pos-u_cam;vec3 vd=normalize(rv);vec3 n=normalize(v_nrm);\n"
   " mediump vec3 leaf=v_col.rgb*v_col.rgb*(.25+1.55*t.r*t.r+.35*t.r);mediump vec3 alb=mix(leaf,u_tint*u_tint*(.25+1.3*t.r*t.r),t.g);mediump float raw=dot(n,u_sunD);float sv=.22+.78*sunVis(1.0);\n"
   " if(u_emis.r>.01)alb=mix(alb,vec3(.62,.68,.78),u_emis.r*(1.0-t.g)*smoothstep(.30-.08*v_wd,.72-.18*v_wd,t.r)*smoothstep(-.25,.45,n.y+t.r*.3));\n"     // snow lies on the bright, upper parts
   " mediump float ndl=clamp(raw*.72+.28,0.0,1.0);mediump vec3 amb=mix(u_hemiG,u_hemiS,n.y*.5+.5)*.80;mediump vec3 col=alb*(u_sunC*(ndl*ndl*.55+ndl*.45)*sv+amb+plights(n));\n"
   " col+=leaf*vec3(1.15,1.2,.45)*u_sunC*t.b*(1.0-t.g)*sv*(pow(max(dot(vd,u_sunD),0.0),5.0)*.75+.16*max(-raw,0.0));\n"               // leaves glow when the sun stands behind them
   " vec3 h=normalize(u_sunD-vd);col+=u_sunC*pow(max(dot(n,h),0.0),18.0)*.035*sv*(1.0-t.g);\n"                                     // waxy sheen
-  " put(col,1.0,vd,dist);}\n"
+  " put(col,1.0);}\n"
   "#endif\n";
 
 // ---------- shadow-map program: same vertex layout and sway as the world shader, writes depth packed into RGBA8. Its uniform locations are swapped into wU[]
@@ -324,33 +313,46 @@ static const char* BFS = GLSL_HP "uniform sampler2D u_tex;uniform sampler2D u_t2
   " if(u_mode<.5){vec3 c=bp(vec2(-1.0,-1.0))+bp(vec2(1.0,-1.0))+bp(vec2(-1.0,1.0))+bp(vec2(1.0,1.0));gl_FragColor=vec4(sqrt(min(c*.1,1.0)),1.0);}\n"
   " else{vec3 c=(texture2D(u_tex,v_uv+o).rgb+texture2D(u_tex,v_uv-o).rgb+texture2D(u_tex,v_uv+vec2(o.x,-o.y)).rgb+texture2D(u_tex,v_uv+vec2(-o.x,o.y)).rgb)*.25;if(u_mode>1.5)c=mix(c,texture2D(u_t2,v_uv).rgb,u_t.w);gl_FragColor=vec4(c,1.0);}}\n";
 
-// ---------- final post pass: heat haze, motion blur or edge anti-aliasing, bloom, ACES tone mapping, colour grade, vignette
+// ---------- final post pass: motion blur or edge anti-aliasing, bloom, ACES tone mapping, colour grade, vignette. Runs over the whole picture, so colour is done in half
+// precision and the parts that bend the picture (BEND: hot air behind the engines, the pressure wave of a blast) are a second version, drawn only over the piece of the screen they touch.
+static const char* FVS = "attribute vec2 a_pos;attribute vec2 a_uv;attribute vec4 a_col;uniform vec2 u_scr;uniform vec4 u_m1;uniform vec4 u_m2;uniform vec4 u_m3;varying vec2 v_uv;varying vec3 v_mv;varying mediump vec2 v_vg;\n"
+  "void main(){v_uv=a_uv;gl_Position=vec4(a_pos.x/u_scr.x*2.0-1.0,1.0-a_pos.y/u_scr.y*2.0,0.0,1.0);vec2 q=a_uv*2.0-1.0;v_mv=(u_m1+q.x*u_m2+q.y*u_m3).xyw;v_vg=(a_uv-.5)*vec2(1.0,1.15)*1.4;}\n";
 static const char* FFS =
-  GLSL_HP
-  "uniform sampler2D u_tex;uniform sampler2D u_bl;uniform vec2 u_texel;uniform vec3 u_shT;uniform vec3 u_hiT;uniform vec4 u_g;uniform vec3 u_vg;\n"     // u_g: contrast, vibrance, bloom, exposure
-  "uniform vec4 u_m0;uniform vec4 u_m1;uniform vec4 u_m2;uniform vec4 u_m3;uniform vec3 u_mb;uniform vec4 u_hz;uniform vec4 u_hp;uniform vec4 u_sw;varying vec2 v_uv;varying vec4 v_col;\n"
+  "#ifdef GL_FRAGMENT_PRECISION_HIGH\n#define HP highp\n#else\n#define HP mediump\n#endif\nprecision mediump float;\n"
+  "uniform sampler2D u_tex;uniform sampler2D u_bl;uniform HP vec4 u_texel;uniform vec3 u_shT;uniform vec3 u_hiT;uniform vec4 u_g;uniform vec3 u_vg;\n"     // u_g: contrast, vibrance, bloom, exposure
+  "uniform HP vec4 u_m0;uniform HP vec4 u_mb;varying HP vec2 v_uv;varying HP vec3 v_mv;varying vec2 v_vg;\n"
   "float dist(float a){return (exp2(a*8.2988)-1.0)*8.0;}\n"
-  "vec3 fx(vec2 uv,vec3 rM){vec2 t=u_texel;const vec3 K=vec3(.299,.587,.114);float lM=dot(rM,K);\n"   // FXAA: blur along detected edges only
-  " float lNW=dot(texture2D(u_tex,uv+vec2(-1.0,-1.0)*t).rgb,K),lNE=dot(texture2D(u_tex,uv+vec2(1.0,-1.0)*t).rgb,K),lSW=dot(texture2D(u_tex,uv+vec2(-1.0,1.0)*t).rgb,K),lSE=dot(texture2D(u_tex,uv+vec2(1.0,1.0)*t).rgb,K);\n"
+  "const vec3 K=vec3(.299,.587,.114);\n"
+  "vec3 fx(HP vec2 uv,vec3 rM){HP vec2 t=u_texel.xy;float lM=dot(rM,K);\n"   // FXAA: blur along detected edges only
+  " float lNW=dot(texture2D(u_tex,uv-t).rgb,K),lNE=dot(texture2D(u_tex,uv+vec2(t.x,-t.y)).rgb,K),lSW=dot(texture2D(u_tex,uv+vec2(-t.x,t.y)).rgb,K),lSE=dot(texture2D(u_tex,uv+t).rgb,K);\n"
   " float lmin=min(lM,min(min(lNW,lNE),min(lSW,lSE))),lmax=max(lM,max(max(lNW,lNE),max(lSW,lSE)));\n"
   " if(lmax-lmin<max(.022,lmax*.09)){float s=lM-(lNW+lNE+lSW+lSE)*.25;return clamp(rM+s*.45*smoothstep(.005,.014,abs(s)),0.0,1.0);}\n"                                             // flat areas: a touch of sharpening instead
-  " vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)),(lNW+lSW)-(lNE+lSE));float dr=max((lNW+lNE+lSW+lSE)*.03125,.0078);float rc=1.0/(min(abs(dir.x),abs(dir.y))+dr);dir=clamp(dir*rc,-8.0,8.0)*t;\n"
-  " vec3 a=.5*(texture2D(u_tex,uv+dir*(1.0/3.0-.5)).rgb+texture2D(u_tex,uv+dir*(2.0/3.0-.5)).rgb);\n"
-  " vec3 b=a*.5+.25*(texture2D(u_tex,uv+dir*-.5).rgb+texture2D(u_tex,uv+dir*.5).rgb);float lb=dot(b,K);return (lb<lmin||lb>lmax)?a:b;}\n"
-  "mediump vec3 aces(mediump vec3 v){v=vec3(dot(v,vec3(.59719,.35458,.04823)),dot(v,vec3(.07600,.90834,.01566)),dot(v,vec3(.02840,.13383,.83777)));\n"                  // ACES filmic curve (RRT + ODT fit by Stephen Hill)
-  " v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.4329510)+.238081);\n"
-  " return clamp(vec3(dot(v,vec3(1.60475,-.53108,-.07367)),dot(v,vec3(-.10208,1.10813,-.00605)),dot(v,vec3(-.00327,-.07276,1.07602))),0.0,1.0);}\n"
-  "void main(){vec2 uv=v_uv;\n"
-  " if(u_hp.x>.001){vec2 as=vec2(u_vg.y,1.0);vec2 p=(uv-u_hz.xy)*as,d=(u_hz.zw-u_hz.xy)*as;float k=clamp(dot(p,d)/max(dot(d,d),.0001),0.0,1.0);float w=mix(u_hp.y,u_hp.z,k);float m=smoothstep(w,w*.15,length(p-d*k))*smoothstep(0.0,.12,k)*(1.0-k*.7);\n"   // hot air behind the engines bends the picture
+  " vec2 dir=vec2(-((lNW+lNE)-(lSW+lSE)),(lNW+lSW)-(lNE+lSE));float dr=max((lNW+lNE+lSW+lSE)*.03125,.0078);float rc=1.0/(min(abs(dir.x),abs(dir.y))+dr);HP vec2 d2=clamp(dir*rc,-8.0,8.0)*t;\n"
+  " vec3 a=.5*(texture2D(u_tex,uv-d2*.1666667).rgb+texture2D(u_tex,uv+d2*.1666667).rgb);\n"
+  " vec3 b=a*.5+.25*(texture2D(u_tex,uv-d2*.5).rgb+texture2D(u_tex,uv+d2*.5).rgb);float lb=dot(b,K);return (lb<lmin||lb>lmax)?a:b;}\n"
+  "#ifdef BEND\n"
+  "uniform HP vec4 u_hz;uniform HP vec4 u_hp;uniform HP vec4 u_sw;\n"
+  "#endif\n"
+  "void main(){HP vec2 uv=v_uv;\n"
+  "#ifdef BEND\n"
+  " if(u_hp.x>.001){HP vec2 as=vec2(u_vg.y,1.0);HP vec2 p=(uv-u_hz.xy)*as,d=(u_hz.zw-u_hz.xy)*as;HP float k=clamp(dot(p,d)/max(dot(d,d),.0001),0.0,1.0);HP float w=mix(u_hp.y,u_hp.z,k);HP float m=smoothstep(w,w*.15,length(p-d*k))*smoothstep(0.0,.12,k)*(1.0-k*.7);\n"   // hot air behind the engines bends the picture
   "  if(m>.01)uv+=vec2(sin(uv.y*190.0-u_hp.w*31.0)+sin(uv.x*150.0+u_hp.w*23.0),cos(uv.x*170.0-u_hp.w*27.0)+sin(uv.y*230.0+u_hp.w*37.0))*(m*u_hp.x);}\n"
-  " if(u_sw.w>.0001){vec2 p=(uv-u_sw.xy)*vec2(u_vg.y,1.0);float r=length(p),b=(r-u_sw.z)/(u_sw.z*.16+.006);uv-=p/max(r,.001)*vec2(1.0/u_vg.y,1.0)*(exp(-b*b)*u_sw.w);}\n"   // pressure wave of a big blast: a ring of dense air that bends what is behind it
-  " vec3 c;vec2 vel=vec2(0.0);vec4 px=texture2D(u_tex,uv);\n"
-  " if(u_mb.x>.0001){float dc=dist(px.a);if(dc>u_mb.y){vec2 q=uv*2.0-1.0;vec4 pc=u_m0+dc*(u_m1+q.x*u_m2+q.y*u_m3);if(pc.w>.1){vel=(q-pc.xy/pc.w)*.5*u_mb.x*smoothstep(u_mb.y,u_mb.y+30.0,dc);float l=length(vel);vel*=min(1.0,u_mb.z/max(l,.00001));}}}\n"   // where was this point one shutter ago?
-  " if(dot(vel/u_texel,vel/u_texel)>2.2){c=px.rgb;float ws=1.0;float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n"
-  "  for(int i=0;i<6;i++){vec2 o=uv+vel*((float(i)+.5+jt*.8)/6.0-.5);vec4 s=texture2D(u_tex,o);float w=step(u_mb.y,dist(s.a));c+=s.rgb*w;ws+=w;}c/=ws;}\n"                       // streak the background only: your plane stays sharp
+  " if(u_sw.w>.0001){HP vec2 p=(uv-u_sw.xy)*vec2(u_vg.y,1.0);HP float r=length(p),b=(r-u_sw.z)/(u_sw.z*.16+.006);uv-=p/max(r,.001)*vec2(1.0/u_vg.y,1.0)*(exp(-b*b)*u_sw.w);}\n"   // pressure wave of a big blast: a ring of dense air that bends what is behind it
+  "#endif\n"
+  " vec3 c;vec4 px=texture2D(u_tex,uv);\n"
+  "#ifdef LITE\n"
+  " c=px.rgb;\n"          // PERFORMANCE: no motion blur, edges from multisampling alone
+  "#else\n"
+  " HP vec2 vel=vec2(0.0);float vl=0.0;\n"
+  " if(u_mb.x>.0001&&px.a>u_mb.w){float dc=dist(px.a);{HP vec3 pc=u_m0.xyw+dc*v_mv;if(pc.z>.1){vel=(uv*2.0-1.0-pc.xy/pc.z)*(.5*u_mb.x*smoothstep(u_mb.y,u_mb.y+30.0,dc));vl=length(vec2(vel*u_texel.zw));}}}\n"   // where was this point one shutter ago? vl: how far it moved, in pixels
+  " if(vl>1.48){vel*=min(1.0,u_mb.z/max(length(vel),.00001));c=px.rgb;float ws=1.0;HP float jt=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;\n"
+  "  for(int i=0;i<6;i++){vec4 s=texture2D(u_tex,uv+vel*((float(i)+.5+jt*.8)/6.0-.5));float w=step(u_mb.w,s.a);c+=s.rgb*w;ws+=w;}c/=ws;}\n"                       // streak the background only (u_mb.w: the distance of your plane, as stored in alpha): your plane stays sharp
   " else c=fx(uv,px.rgb);\n"
-  " c*=c*2.5;vec3 b=texture2D(u_bl,uv).rgb;c+=b*b*(10.0*u_g.z*mix(.30,1.0,smoothstep(.0,.50,px.a)));c*=u_g.w;c=sqrt(aces(c));\n"   // the fire itself (alpha near 0) takes little of its own bloom: the halo stands around it and its strands stay readable
-  " float l=dot(c,vec3(.299,.587,.114));float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
-  " c=mix(c,c*c*(3.0-2.0*c),u_g.x);l=dot(c,vec3(.299,.587,.114));c*=mix(vec3(1.0),u_shT*1.9,.16*(1.0-smoothstep(0.0,.55,l)));c*=mix(vec3(1.0),u_hiT*1.45,.10*smoothstep(.35,1.0,l));\n"
-  " vec2 q=uv-.5;c*=1.0-u_vg.x*smoothstep(.22,.95,length(q*vec2(1.0,1.15))*1.4);\n"
-  " c+=(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)/200.0;gl_FragColor=vec4(c,1.0);}\n";
+  "#endif\n"
+  " c*=c*2.5;vec3 b=texture2D(u_bl,uv).rgb;c+=b*b*(10.0*u_g.z*mix(.30,1.0,smoothstep(.0,.50,px.a)));c*=u_g.w;\n"   // the fire itself (alpha near 0) takes little of its own bloom: the halo stands around it and its strands stay readable
+  " vec3 v=vec3(dot(c,vec3(.59719,.35458,.04823)),dot(c,vec3(.07600,.90834,.01566)),dot(c,vec3(.02840,.13383,.83777)));v=(v*(v+.0245786)-.000090537)/(v*(.983729*v+.4329510)+.238081);\n"                  // ACES filmic curve (RRT + ODT fit by Stephen Hill)
+  " c=sqrt(clamp(vec3(dot(v,vec3(1.60475,-.53108,-.07367)),dot(v,vec3(-.10208,1.10813,-.00605)),dot(v,vec3(-.00327,-.07276,1.07602))),0.0,1.0));\n"
+  " float l=dot(c,K);float sa=max(c.r,max(c.g,c.b))-min(c.r,min(c.g,c.b));c=clamp(mix(vec3(l),c,1.0+(u_g.y-1.0)*(1.0-sa)),0.0,1.0);\n"
+  " c=mix(c,c*c*(3.0-2.0*c),u_g.x);l=dot(c,K);c*=mix(vec3(1.0),u_shT*1.9,.16*(1.0-smoothstep(0.0,.55,l)));c*=mix(vec3(1.0),u_hiT*1.45,.10*smoothstep(.35,1.0,l));\n"
+  " c*=1.0-u_vg.x*smoothstep(.22,.95,length(v_vg));\n"
+  " HP float nz=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));gl_FragColor=vec4(c+(nz-.5)*.005,1.0);}\n";

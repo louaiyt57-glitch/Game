@@ -19,17 +19,22 @@ static GLuint makeProg(const char* vs, const char* fs, std::initializer_list<con
   GLuint p = glCreateProgram(); const std::string v = std::string(def) + vs, f = std::string(def) + fs;
   glAttachShader(p, compile(GL_VERTEX_SHADER, v.c_str())); glAttachShader(p, compile(GL_FRAGMENT_SHADER, f.c_str()));
   int i = 0; for (const char* a : attribs) glBindAttribLocation(p, i++, a);
-  glLinkProgram(p); return p;
+  glLinkProgram(p);
+#ifdef BR_DBG
+  { GLint ok = 0; glGetProgramiv(p, 0x8B82, &ok); if (!ok) { char log[512]; glGetProgramInfoLog(p, 512, nullptr, log); std::fprintf(stderr, "link error: %s %s\n", def, log); } }
+#endif
+  return p;
 }
 
 #include "shaders.inc"
+#include "ground.inc"
 struct PostFx { V3 shT = V3(.5f, .5f, .5f), hiT = V3(.5f, .5f, .5f); float con = .15f, vib = 1.1f, bloom = .6f, expo = 1.f, vig = .3f, thr = .7f; V3 sunCol = V3(1, .9f, .7f); float sunI = 0, sunX = .5f, sunY = .5f; };
 static PostFx post; static bool fbLinear = true;
 static V3 sq3(V3 v) { return V3(v.x * v.x, v.y * v.y, v.z * v.z); }   // display colour -> linear light (gamma 2)
 
-static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0, progT = 0, progR = 0, progX = 0;
-enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_N };   // variants of the world shader
-static GLuint progW[WV_N] = {0, 0, 0, 0};
+static GLuint progP = 0, progS = 0, progU = 0, progF = 0, progF2 = 0, progF3 = 0, progSh = 0, progV = 0, progJ = 0, progK = 0, progC[2] = {0, 0}, progShF = 0, progQ = 0, progB = 0, progWk = 0, progT = 0, progR = 0, progX = 0;
+enum { WV_GROUND, WV_WATER, WV_OBJECT, WV_FOLIAGE, WV_G0, WV_G1, WV_G2, WV_G3, WV_G4, WV_METAL, WV_WAT0, WV_WAT1, WV_FOL0, WV_G5, WV_G6, WV_BED, WV_BAKE, WV_N };   // variants of the world shader. Land: WV_GROUND has everything (airbase, roads), G0 far, G1 far + shore, G2 near, G3 near + shore, G4 near + shore + live light and shadows (ground.inc), G5 near + shore + roads, G6 the same + airbase, BED deep under water. METAL: planes and vehicles (OBJECT is everything else). WATER: lava and ice, WAT0 plain water, WAT1 near the engine fire or a blast. FOLIAGE is trees near such light, FOL0 the others
+static GLuint progW[WV_N] = {0};
 // perf: cached uniform locations. glGetUniformLocation is a string lookup inside the driver, so code that runs every frame asks this table instead.
 // Keys are (program, name pointer): pass string literals or other static names only. Cleared in initGfx and gfxLost.
 struct ULocE { GLuint p; const char* n; GLint l; };
@@ -39,10 +44,11 @@ static GLint uLoc(GLuint p, const char* n) {
   GLint l = glGetUniformLocation(p, n); if (uLocN < 512) uLocT[uLocN++] = {p, n, l}; return l;
 }
 static GLint wU[48];
-enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_MOR, U_FG, U_N };
-static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul", "u_mor", "u_fg"};
+enum { U_VP, U_MODEL, U_TEX, U_USETEX, U_USEVC, U_TINT, U_EMIS, U_ALPHA, U_UNLIT, U_HEMIS, U_HEMIG, U_SUNC, U_SUND, U_PL0, U_PLC0, U_PL1, U_PLC1, U_FOGC, U_FOGD, U_CAM, U_CAMF, U_SAT, U_TIME, U_MACRO, U_VX, U_SHVP, U_SH, U_SHI, U_DET, U_BLEND, U_DETN, U_WAV, U_WX, U_WXP, U_ENV, U_SSH, U_SSVP, U_HUL, U_MOR, U_FG, U_LM, U_LMAP, U_DSH, U_DSVP, U_DSN, U_N };
+static const char* wNames[U_N] = {"u_vp", "u_model", "u_tex", "u_useTex", "u_useVC", "u_tint", "u_emis", "u_alpha", "u_unlit", "u_hemiS", "u_hemiG", "u_sunC", "u_sunD", "u_pl0", "u_plc0", "u_pl1", "u_plc1", "u_fogC", "u_fogD", "u_cam", "u_camF", "u_sat", "u_time", "u_macro", "u_vx", "u_shVP", "u_sh", "u_shi", "u_det", "u_blend", "u_detN", "u_wav", "u_wx", "u_wxp", "u_env", "u_ssh", "u_ssVP", "u_hul", "u_mor", "u_fg", "u_lm", "u_lmap", "u_dsh", "u_dsVP", "u_dsN"};
 static GLint wUV[WV_N][U_N], wUSh[2][U_N];   // wUSh: the shadow programs, solid and foliage
-static void useW(int v) { glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
+static int curW = -1;   // the variant that is bound, -1: a shadow program
+static void useW(int v) { curW = v; glUseProgram(progW[v]); std::memcpy(wU, wUV[v], sizeof(GLint) * U_N); }   // switch variant: wU[] always holds the uniform locations of the bound one
 
 // scene environment (set per map, per frame)
 struct Env {
@@ -89,6 +95,7 @@ struct Mat { GLuint tex = 0; V3 tint = {1, 1, 1}; V3 emis = {0, 0, 0}; bool vc =
 // so glass, water, smoke and glows must leave it as they found it.
 static inline void sceneBlend(bool add) { glBlendFuncSeparate(GL_SRC_ALPHA, add ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); }
 static void setMat(const Mat& m) {
+  if (curW == WV_OBJECT || curW == WV_METAL) { const int v = (m.metal || m.skin) && !m.unlit ? WV_METAL : WV_OBJECT; if (v != curW) useW(v); }
   glUniform1f(wU[U_USETEX], m.tex ? 1.f : 0.f);
   if (m.tex) glBindTexture(GL_TEXTURE_2D, m.tex);
   glUniform1f(wU[U_USEVC], m.vc ? 1.f : 0.f);
@@ -120,15 +127,15 @@ static bool sphereVisible(V3 c, float r) {
   if (z < -r) return false;
   return true;   // plane test refined in drawWorld using clip coordinates
 }
-static bool clipVisible(V3 c, float r) {
-  const float* m = gVP.m;
-  float x = m[0] * c.x + m[4] * c.y + m[8] * c.z + m[12], y = m[1] * c.x + m[5] * c.y + m[9] * c.z + m[13];
-  float w = m[3] * c.x + m[7] * c.y + m[11] * c.z + m[15];
-  float rr = r * 1.0f * std::max(std::fabs(m[0]) + std::fabs(m[4]) + std::fabs(m[8]), std::fabs(m[5]) + std::fabs(m[9]) + std::fabs(m[1]));
-  if (w < -r) return false;
-  float lim = w + rr * 1.7f;
-  return x > -lim && x < lim && y > -lim && y < lim;
+// the planes of the bound view, exact (left, right, bottom, top, near). Worked out once per view
+static const float (*viewPlanes())[4] {
+  static M4 at; static float P[5][4]; static bool have = false; const float* m = gVP.m; if (have && !std::memcmp(at.m, m, sizeof at.m)) return P; have = true; at = gVP;
+  for (int k = 0; k < 5; k++) { const int row = k < 4 ? k >> 1 : 2; const float sg = k & 1 ? -1.f : 1.f; float q[4]; for (int c = 0; c < 4; c++) q[c] = m[c * 4 + 3] + sg * m[c * 4 + row];
+    const float l = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]), il = l > 1e-12f ? 1.f / l : 0.f; for (int c = 0; c < 4; c++) P[k][c] = q[c] * il; if (l <= 1e-12f) P[k][3] = 1e9f; }
+  return P;
 }
+static bool clipVisible(V3 c, float r) { const float (*P)[4] = viewPlanes(); for (int k = 0; k < 5; k++) if (P[k][0] * c.x + P[k][1] * c.y + P[k][2] * c.z + P[k][3] < -r) return false; return true; }
+static bool boxVisible(V3 c, V3 h) { const float (*P)[4] = viewPlanes(); for (int k = 0; k < 5; k++) if (P[k][0] * c.x + P[k][1] * c.y + P[k][2] * c.z + P[k][3] < -(std::fabs(P[k][0]) * h.x + std::fabs(P[k][1]) * h.y + std::fabs(P[k][2]) * h.z)) return false; return true; }
 
 // ---------- procedural pixel textures
 struct Canvas {
@@ -534,7 +541,12 @@ struct ShRt { GLuint f = 0, t = 0, d = 0; int n = 0;
     t = makeTex(n, n, nullptr, false, false, false); glGenRenderbuffers(1, &d); glBindRenderbuffer(GL_RENDERBUFFER, d); glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, n, n);
     glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, d);
     glBindFramebuffer(GL_FRAMEBUFFER, 0); } };
-static ShRt shMap, shShip;   // the world around you, and a small sharp one that holds only your plane
+static ShRt shMap, shShip, shDyn;   // what stands still around you, a small sharp one that holds only your plane, and one for everything else that moves
+struct LmRt { GLuint f = 0, t = 0; int n = 0; float x = 0, z = 0, k = 1e-4f;   // baked ground shadow seen from above: centre, 1 / width
+  void setup(int N) { if (f && n == N) return; if (f) { glDeleteFramebuffers(1, &f); glDeleteTextures(1, &t); } n = N; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, 0x1907, N, N, 0, 0x1907, 0x8363, nullptr);   // 565: 6 bits of light are plenty after filtering, half the memory
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenFramebuffers(1, &f); glBindFramebuffer(GL_FRAMEBUFFER, f); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0); glBindFramebuffer(GL_FRAMEBUFFER, 0); } };
+static LmRt lmap[2]; static int lmCur = -1;   // the one in use (-1: none), the other is being painted
 
 // ---------- perf: post target. The post pass (ink lines, bloom, FXAA, grade) runs at the scene buffer's own resolution and a plain blit scales the result
 // to the screen. All post sampling is in scene-texel units, so the picture is the same; on a phone the screen has ~4x the pixels of the scene buffer,
@@ -615,7 +627,7 @@ static void uiLayer() {
 }
 // post effects that depend on the camera, filled in by renderScene
 struct PostCam { float m[4][4]; float blur = 0, near = 30, maxLen = .03f; float hz[4] = {0, 0, 0, 0}, hAmp = 0, hw0 = .05f, hw1 = .1f; float sw[4] = {0, 0, 0, 0}; };   // sw: pressure wave of a blast (centre, radius, strength)
-static PostCam pcam; static float postT = 0; static bool postHangar = false;   // the hangar looks into bright haze: expose a little darker
+static PostCam pcam; static float postT = 0; static bool postHangar = false, postLite = false;   // the hangar looks into bright haze: expose a little darker
    // postT: game clock, wrapped
 static const float FIRE_BLOOM = 7.f;   // extra glow of the engine flames
 static void bloomPass() {   // scene -> 1/4 (bright parts) -> 1/8 -> 1/16 -> 1/32, then back up; each target is small, the whole chain costs less than one full-size pass
@@ -633,20 +645,22 @@ static void blitFbo() {
   const int PW = lowPost ? fbW : SW, PH = lowPost ? fbH : SH;
   if (lowPost) setupPostFbo(fbW, fbH);
   glBindFramebuffer(GL_FRAMEBUFFER, lowPost ? pfbo : 0); glViewport(0, 0, PW, PH); if (lowPost) glClear(GL_COLOR_BUFFER_BIT);
-  glUseProgram(progF);
-  glUniform2f(uLoc(progF, "u_scr"), (float)PW, (float)PH); glUniform1i(uLoc(progF, "u_tex"), 0); glUniform1i(uLoc(progF, "u_bl"), 1);
-  glUniform2f(uLoc(progF, "u_texel"), 1.f / std::max(1, fbW), 1.f / std::max(1, fbH));
-  glUniform3f(uLoc(progF, "u_shT"), post.shT.x, post.shT.y, post.shT.z); glUniform3f(uLoc(progF, "u_hiT"), post.hiT.x, post.hiT.y, post.hiT.z);
-  glUniform4f(uLoc(progF, "u_g"), post.con, post.vib, post.bloom, post.expo * (postHangar ? .95f : 1.36f));
-  glUniform3f(uLoc(progF, "u_vg"), post.vig, (float)SW / std::max(1, SH), 0.f);
-  { static const char* const nm[4] = {"u_m0", "u_m1", "u_m2", "u_m3"}; for (int i = 0; i < 4; i++) glUniform4f(uLoc(progF, nm[i]), pcam.m[i][0], pcam.m[i][1], pcam.m[i][2], pcam.m[i][3]); }
-  glUniform3f(uLoc(progF, "u_mb"), pcam.blur, pcam.near, pcam.maxLen); glUniform4f(uLoc(progF, "u_hz"), pcam.hz[0], pcam.hz[1], pcam.hz[2], pcam.hz[3]); glUniform4f(uLoc(progF, "u_hp"), pcam.hAmp, pcam.hw0, pcam.hw1, postT); glUniform4f(uLoc(progF, "u_sw"), pcam.sw[0], pcam.sw[1], pcam.sw[2], pcam.sw[3]);
-  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtU[0].t);
-  glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
+  glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, rtU[0].t); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glActiveTexture(GL_TEXTURE0);
   glBindTexture(GL_TEXTURE_2D, fbTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, fbLinear ? GL_LINEAR : GL_NEAREST);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glDisableVertexAttribArray(3);
-  static std::vector<UVert> q; q.clear(); pushQ(q, 0, 0, (float)PW, (float)PH, 0, 1, 1, 0, 0xffffffff);
-  flushBatch(q, fbTex);
+  auto run = [&](GLuint p, std::vector<UVert>& q) {
+    if (q.empty()) return; glUseProgram(p); glUniform2f(uLoc(p, "u_scr"), (float)PW, (float)PH); glUniform1i(uLoc(p, "u_tex"), 0); glUniform1i(uLoc(p, "u_bl"), 1);
+    glUniform4f(uLoc(p, "u_texel"), 1.f / std::max(1, fbW), 1.f / std::max(1, fbH), (float)fbW, (float)fbH);
+    glUniform3f(uLoc(p, "u_shT"), post.shT.x, post.shT.y, post.shT.z); glUniform3f(uLoc(p, "u_hiT"), post.hiT.x, post.hiT.y, post.hiT.z);
+    glUniform4f(uLoc(p, "u_g"), post.con, post.vib, post.bloom, post.expo * (postHangar ? .95f : 1.36f)); glUniform3f(uLoc(p, "u_vg"), post.vig, (float)SW / std::max(1, SH), 0.f);
+    { static const char* const nm[4] = {"u_m0", "u_m1", "u_m2", "u_m3"}; for (int i = 0; i < 4; i++) glUniform4f(uLoc(p, nm[i]), pcam.m[i][0], pcam.m[i][1], pcam.m[i][2], pcam.m[i][3]); }
+    glUniform4f(uLoc(p, "u_mb"), pcam.blur, pcam.near, pcam.maxLen, std::log2(1.f + pcam.near * .125f) * .1205f); glUniform4f(uLoc(p, "u_hz"), pcam.hz[0], pcam.hz[1], pcam.hz[2], pcam.hz[3]); glUniform4f(uLoc(p, "u_hp"), pcam.hAmp, pcam.hw0, pcam.hw1, postT); glUniform4f(uLoc(p, "u_sw"), pcam.sw[0], pcam.sw[1], pcam.sw[2], pcam.sw[3]); flushBatch(q, fbTex); };
+  float bx0 = 1, by0 = 1, bx1 = 0, by1 = 0; const float asp = (float)SW / std::max(1, SH); auto grow = [&](float x, float y, float r) { bx0 = std::min(bx0, x - r / asp); bx1 = std::max(bx1, x + r / asp); by0 = std::min(by0, y - r); by1 = std::max(by1, y + r); };   // the piece of the screen that hot air or a pressure wave bends
+  if (pcam.hAmp > .001f) { grow(pcam.hz[0], pcam.hz[1], pcam.hw0); grow(pcam.hz[2], pcam.hz[3], pcam.hw1); } if (pcam.sw[3] > .0001f) grow(pcam.sw[0], pcam.sw[1], pcam.sw[2] * 1.5f + .03f);
+  const float X0 = std::floor(clampf(bx0, 0, 1) * PW), X1 = std::ceil(clampf(bx1, 0, 1) * PW), Y0 = std::floor(clampf(1 - by1, 0, 1) * PH), Y1 = std::ceil(clampf(1 - by0, 0, 1) * PH); const bool bend = X1 > X0 && Y1 > Y0;
+  static std::vector<UVert> q; q.clear(); auto rect = [&](float x0, float y0, float x1, float y1) { if (x1 > x0 && y1 > y0) pushQ(q, x0, y0, x1, y1, x0 / PW, 1 - y0 / PH, x1 / PW, 1 - y1 / PH, 0xffffffff); };
+  if (bend) { rect(X0, Y0, X1, Y1); run(progF2, q); rect(0, 0, (float)PW, Y0); rect(0, Y1, (float)PW, (float)PH); rect(0, Y0, X0, Y1); rect(X1, Y0, (float)PW, Y1); } else rect(0, 0, (float)PW, (float)PH);
+  run(postLite ? progF3 : progF, q);
   if (lowPost) {   // plain upscale to the screen (same filter the scene buffer used to be stretched with)
     glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, SW, SH);
     glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);   // a cleared target never has to be loaded back into tile memory (Mali)
@@ -657,9 +671,9 @@ static void blitFbo() {
 }
 
 static void initGfx() {
-  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define GROUND\n#define RINGS\n", "#define WATER\n#define RINGS\n", "#define OBJECT\n", "#define FOLIAGE\n"}; progW[v] = makeProg(WVS, WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
+  for (int v = 0; v < WV_N; v++) { static const char* const D[WV_N] = {"#define NEAR\n#define WET\n#define LIT\n#define ROAD\n#define BASE\n", "#define WATER\n#define RINGS\n#define LIT\n#define ODD\n", "#define OBJECT\n#define LIT\n", "#define FOLIAGE\n#define LIT\n", "", "#define WET\n", "#define NEAR\n", "#define NEAR\n#define WET\n", "#define NEAR\n#define WET\n#define LIT\n", "#define OBJECT\n#define METAL\n#define LIT\n", "#define WATER\n#define RINGS\n", "#define WATER\n#define RINGS\n#define LIT\n", "#define FOLIAGE\n", "#define NEAR\n#define WET\n#define ROAD\n", "#define NEAR\n#define WET\n#define ROAD\n#define BASE\n", "#define BED\n", "#define BAKE\n"}; const bool gr = v == WV_GROUND || (v >= WV_G0 && v <= WV_G4) || v == WV_G5 || v == WV_G6 || v == WV_BED || v == WV_BAKE; progW[v] = makeProg(gr ? GVS : WVS, gr ? GFS : WFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, D[v]); for (int i = 0; i < U_N; i++) wUV[v][i] = glGetUniformLocation(progW[v], wNames[i]); }
   progSh = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}); progShF = makeProg(SHVS, SHFS, {"a_pos", "a_nrm", "a_uv", "a_col"}, "#define FOLIAGE\n"); progP = makeProg(PVS, PFS, {"a_pos", "a_uv", "a_col"}); progV = makeProg(VVS, VFS, {"a_pos", "a_uv", "a_col", "a_l"}); progS = makeProg(SVS, SFS, {"a_pos", "a_uv"});
-  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(UVS, FFS, {"a_pos", "a_uv", "a_col"}); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"}); progT = makeProg(VVS, TFS, {"a_pos", "a_uv", "a_col", "a_l"}); progR = makeProg(KVS, RFS, {"a_pos", "a_nrm", "a_uv"}); progX = makeProg(XVS, XFS, {"a_pos", "a_uv"});
+  progJ = makeProg(JVS, JFS, {"a_pos"}); progK = makeProg(KVS, KFS, {"a_pos", "a_nrm", "a_uv"}); progU = makeProg(UVS, UFS, {"a_pos", "a_uv", "a_col"}); progF = makeProg(FVS, FFS, {"a_pos", "a_uv", "a_col"}); progF2 = makeProg(FVS, FFS, {"a_pos", "a_uv", "a_col"}, "#define BEND\n"); progF3 = makeProg(FVS, FFS, {"a_pos", "a_uv", "a_col"}, "#define LITE\n"); progB = makeProg(BVS, BFS, {"a_pos"}); progQ = makeProg(QVS, QFS, {"a_pos"}); progWk = makeProg(WKVS, WKFS, {"a_pos", "a_w"}); progT = makeProg(VVS, TFS, {"a_pos", "a_uv", "a_col", "a_l"}); progR = makeProg(KVS, RFS, {"a_pos", "a_nrm", "a_uv"}); progX = makeProg(XVS, XFS, {"a_pos", "a_uv"});
   progC[0] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 40\n#define FINE .017\n"); progC[1] = makeProg(CVS, CFS, {"a_pos"}, "#define STEPS 24\n#define FINE .028\n#define LOWQ\n");
   for (int i = 0; i < U_N; i++) { wUSh[0][i] = glGetUniformLocation(progSh, wNames[i]); wUSh[1][i] = glGetUniformLocation(progShF, wNames[i]); }
   uLocN = 0; useW(WV_OBJECT); initDiscard(); initMsaa();
@@ -673,7 +687,7 @@ static void initGfx() {
     sv.push_back({a.x, a.y, a.z, 0, 0, 0, u0, v0, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, u1, v1, 255, 255, 255, 255}); sv.push_back({b.x, b.y, b.z, 0, 0, 0, u1, v0, 255, 255, 255, 255});
     sv.push_back({a.x, a.y, a.z, 0, 0, 0, u0, v0, 255, 255, 255, 255}); sv.push_back({d.x, d.y, d.z, 0, 0, 0, u0, v1, 255, 255, 255, 255}); sv.push_back({c.x, c.y, c.z, 0, 0, 0, u1, v1, 255, 255, 255, 255});
   }
-  skyMesh = makeMesh(sv, false);
+  skyMesh = makeMesh(sv);
   std::vector<Vert> gv; { float G = 3200; V3 a(-G / 2, 0, G / 2), b(G / 2, 0, G / 2), c(G / 2, 0, -G / 2), d(-G / 2, 0, -G / 2); float t = 64;
     pushTri(gv, a, b, c, 0xffffff, 0, 0, t, 0, t, t); pushTri(gv, a, c, d, 0xffffff, 0, 0, t, t, 0, t); }
   groundMesh = makeMesh(gv);
@@ -683,6 +697,6 @@ static int glEpoch = 0;
 static void gfxLost() {
   glEpoch++;
   tSoft = tRing = tWhite = tSkin = tFont = tPuffs = tGlow = tRingS = tDet = tDetN = tWav = tHull = 0; tSky = tEnv = 0; skyMesh = Mesh(); groundMesh = Mesh(); fbo = fbTex = fbDepth = 0; fbW = fbH = 0; fbWant = -1; uvbo = 0; vVbo = triVbo = 0; pfbo = pfTex = 0; pfW = pfH = 0; uLocN = 0;
-  shMap = ShRt(); shShip = ShRt(); rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
-  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); pDust.lost(); progP = progS = progU = progF = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = progT = progR = progX = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
+  shMap = shShip = shDyn = ShRt(); lmap[0] = lmap[1] = LmRt(); lmCur = -1; rtCloud = rtCloudN = Rt(); for (Rt& r : rtB) r = Rt(); for (Rt& r : rtU) r = Rt();
+  pFire.lost(); pSmoke.lost(); pRing.lost(); pGlow.lost(); pDust.lost(); progP = progS = progU = progF = progF2 = progF3 = progShF = progSh = progV = progJ = progK = progQ = progB = progWk = progT = progR = progX = 0; progC[0] = progC[1] = 0; for (GLuint& p : progW) p = 0;
 }

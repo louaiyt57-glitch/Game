@@ -621,7 +621,7 @@ static void perfTick(float raw) {   // looks at windows of 0.7 s; the two slowes
   if (ms < 17.4f && perf.lvl > 0) { perf.good += .7f; if (perf.good > perf.upWait) { perf.lvl--; perf.good = 0; perf.sinceUp = 0; perf.warm = .5f; } } else perf.good = 0;
 }
 static int msaaWant() { return perf.lvl < 3 ? 4 : perf.lvl < 5 ? 2 : 0; }
-static float renderScale() { return PERF_K[std::max(0, std::min(PERF_N - 1, perf.lvl))]; }
+static float renderScale() { return PERF_K[std::max(0, std::min(PERF_N - 1, perf.lvl))] * (SAVE.set.lite ? .8f : 1.f); }   // PERFORMANCE: a third fewer pixels in the 3D picture
 static int blockSize() {   // Auto: SH / 720 rounded, i.e. 540 lines on a 1080p phone, 720 on a 1440p one; smoothed + edge anti-aliasing
   int b = SAVE.set.px ? std::max(1, (int)std::lround(SAVE.set.px * SH / 400.0)) : std::max(1, (int)std::lround(SH / 720.0));
   bool smooth = SAVE.set.px == 0 || b <= 2; return b + (perf.lvl >= 4 && !smooth ? 1 : 0);   // chunky pixel sizes keep whole-pixel steps
@@ -663,7 +663,7 @@ static void previewLevel() { applyMap(SAVE.map); S.level = 1; delayed.clear(); r
 static void ensurePreview() { if (infActive) previewLevel(); }
 
 // light of the current map in linear units, set once per frame. The palettes were picked by eye on screen, so they are squared to get back to light.
-static void fogScale(float k) { glUniform2f(wU[U_FG], fogS, fogK * k); }
+static void fogScale(float k) { glUniform2f(wU[U_FG], fogS, fogK * k); if (curW == WV_OBJECT || curW == WV_METAL) { const int c = curW; useW(c == WV_OBJECT ? WV_METAL : WV_OBJECT); glUniform2f(wU[U_FG], fogS, fogK * k); useW(c); } }
 static void lightSetup() {
   linSun = sq3(env.sunC) * 1.85f; linHemi = sq3(env.hemiS) * 1.12f + sq3(env.fogC) * .12f; linHemiG = sq3(env.hemiG) * .8f + linSun * (.035f * std::max(env.sunD.y, .2f)); linFogD = env.fogD * .30f; fogSetup(); nightK = 1.f - tsm(.25f, .32f, linHemi.y);
 }
@@ -677,7 +677,7 @@ static const Mat* tankMat() { static Mat m; m.vc = true; return &m; }
 // into it, and the world shader reads it with 4-tap PCF. Planes of the shadow box are snapped to whole texels so the shadows do not crawl.
 static bool gShadowOn = false; static M4 gShVP;
 static int shadowQuality() { return SAVE.set.shadow; }
-static M4 gSsVP; static float gShipSh = 0;   // the plane's own shadow map: matrix and strength on things far below
+static M4 gSsVP, gDsVP; static bool gDynSh = false; static float gShipSh = 0;   // the plane's own shadow map: matrix and strength on things far below
 static void setSceneUniforms(const M4& vp) {
   const V3 fc = sq3(env.fogC), c0 = sq3(rgbV(0xff8a30)) * (env.pi0 * 1.5f), c1 = engLightC * env.pi1, w = cloudWind(); terrTime = S.t;
   for (int v = 0; v < WV_N; v++) { useW(v);
@@ -691,7 +691,8 @@ static void setSceneUniforms(const M4& vp) {
     glUniform1f(wU[U_TIME], S.t); glUniform1f(wU[U_MACRO], 0); glUniform1f(wU[U_UNLIT], 0); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
     glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniformMatrix4fv(wU[U_SSVP], 1, GL_FALSE, gSsVP.m); glUniform4f(wU[U_SHI], (float)std::max(1, shMap.n), gShipSh, gShadowOn ? 1.f : 0.f, gTP.wl);
     glUniform4f(wU[U_WXP], std::fmod(w.x, CL_TILE), std::fmod(w.z, CL_TILE), CL_BASE, S.state == 3 ? 0.f : .50f);
-    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); glUniform1i(wU[U_HUL], 7); }
+    glUniform1i(wU[U_SH], 1); glUniform1i(wU[U_DET], 2); glUniform1i(wU[U_DETN], 3); glUniform1i(wU[U_WAV], 3); glUniform1i(wU[U_WX], 4); glUniform1i(wU[U_ENV], 5); glUniform1i(wU[U_SSH], 6); glUniform1i(wU[U_HUL], 7);
+    glUniform4f(wU[U_LM], lmCur < 0 ? 0.f : lmap[lmCur].x, lmCur < 0 ? 0.f : lmap[lmCur].z, lmCur < 0 ? 0.f : lmap[lmCur].k, 0.f); glUniform1i(wU[U_LMAP], v == WV_WATER || v == WV_WAT0 || v == WV_WAT1 ? 1 : 5); glUniform1i(wU[U_DSH], 7); glUniformMatrix4fv(wU[U_DSVP], 1, GL_FALSE, gDsVP.m); glUniform1f(wU[U_DSN], gDynSh ? (float)shDyn.n : 0.f); }
   const GLuint tx[7] = {gShadowOn ? shMap.t : tWhite, tDet, tDetN, tCloudMap, tEnv, gShipSh > 0 ? shShip.t : tWhite, tHull}; for (int i = 0; i < 7; i++) { glActiveTexture(GL_TEXTURE1 + i); glBindTexture(GL_TEXTURE_2D, tx[i]); } glActiveTexture(GL_TEXTURE0);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
 }
@@ -740,24 +741,25 @@ static void treesUpdate(bool all) {   // the background thread makes the detaile
 }
 static void drawTrees(bool shadow) {
   struct Ref { float d; TreeCell* q; }; static std::vector<Ref> ord; ord.clear(); const float R = TREE_R + 20.f, far = std::min(3200.f, fogFar);
-  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r)) continue; ord.push_back({d, &q}); }
+  for (Chunk* c : chunks) for (TreeCell& q : c->trees) { float d = q.c.dist(camPos) - q.r; if (d > far || !clipVisible(q.c, q.r) || (!shadow && horizonHides(q.c, q.r, q.c.y + q.r))) continue; ord.push_back({d, &q}); }
   if (ord.empty()) return; if (!shadow) std::sort(ord.begin(), ord.end(), [](const Ref& a, const Ref& b) { return a.d < b.d; });   // perf: nearest first, what stands behind is rejected before it is shaded
-  Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); setMat(m);
-  for (const Ref& o : ord) drawMesh(!shadow && o.q->near.vbo && o.d < R ? o.q->near : o.q->far, M4());
+  int cur = -1; Mat m; m.vc = true; m.tex = tFlora; m.tint = rgbV(LSTYLE[SAVE.map].trunk); m.emis = V3(LSTYLE[SAVE.map].snow, 0, 0); if (shadow) setMat(m);
+  for (const Ref& o : ord) { if (!shadow) { const int v = o.d < 420.f && litSpot(o.q->c, V3(o.q->r, 0, o.q->r)) ? WV_FOLIAGE : WV_FOL0; if (v != cur) { cur = v; useW(v); setMat(m); } }
+    drawMesh(!shadow && o.q->near.vbo && o.d < R ? o.q->near : o.q->far, M4()); }
 }
 static void drawPlayer(const M4& base, float flameL, bool on); static void drawRamp();
-static void drawShadowCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
-  { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 1); }   // the two finest levels cover the shadow box
+static void drawStaticCasters() {   // everything that stands still: land, rocks, props, trees, outposts
+  { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 2); }
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
-    for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
-  { drawSolid = false; std::memcpy(wU, wUSh[1], sizeof(GLint) * U_N); glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N); glUseProgram(progSh); drawSolid = true; }
+    for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c * WK, m.m.r * WK)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, sm); } }
+  { drawSolid = false; std::memcpy(wU, wUSh[1], sizeof(GLint) * U_N); curW = -1; glUseProgram(progShF); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, gVP.m); glUniform1i(wU[U_TEX], 0); { V3 L = camPos + env.sunD * 9000.f; glUniform3f(wU[U_CAM], L.x, L.y, L.z); } drawTrees(true); std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N); glUseProgram(progSh); drawSolid = true; }
   for (Target* t : targets) {
-    if (!t->visible) continue; if (t->alive == false && t->cT < 0 && !t->tank) continue;
-    M4 base = targetBase(t);
-    if (t->tank) { if (!clipVisible(t->center, 12)) continue; Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng)))); continue; }
-    if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
+    if (t->tank || (!t->alive && !(t->cT >= 0 && t->cT < 1)) || !clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)))) continue; M4 base = targetBase(t);
     for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON || p.type == PT_RING) continue; const Mesh& ms = p.owns ? p.own : p.lo ? *p.lo : *p.mesh; setMat(p.mat); drawMesh(ms, mul(base, p.local)); }
   }
+}
+static void drawMovingCasters(bool shipOwn) {   // shipOwn: the plane has a map of its own
+  for (Target* t : targets) { if (!t->tank || !t->visible || !clipVisible(t->center, 12)) continue; Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(targetBase(t), mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng)))); }
   inShadow = true; drawEnemies(); drawWreck(); inShadow = false;
   if (!shipOwn && shipVisible && (S.state == 1 || S.state == 2)) drawPlayer(mul(mTrans(shipPos.x, shipPos.y, shipPos.z), mul(shipRotM(), mScale(shipScale, shipScale, shipScale))), flameLen, false);
 }
@@ -765,11 +767,11 @@ static void drawIntoShadow(ShRt& rt, const M4& vp, const std::function<void()>& 
   glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE6); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE0);
   glBindFramebuffer(GL_FRAMEBUFFER, rt.f); glViewport(0, 0, rt.n, rt.n); glClearColor(1, 1, 1, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
   glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glDisable(GL_CULL_FACE);
-  M4 keep = gVP; gVP = vp; std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N);
-  glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, vp.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
+  M4 keep = gVP; gVP = vp; const bool hz = hzOn; hzOn = false; std::memcpy(wU, wUSh[0], sizeof(GLint) * U_N);
+  curW = -1; glUseProgram(progSh); glUniformMatrix4fv(wU[U_VP], 1, GL_FALSE, vp.m); glUniform3f(wU[U_VX], S.t, -1e5f, 0.f);
   glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3);
   drawSolid = true; draw(); drawSolid = false; discardDepth();   // perf: the shadow depth buffer is not needed after the pass
-  useW(WV_OBJECT); gVP = keep;
+  useW(WV_OBJECT); gVP = keep; hzOn = hz;
 }
 static M4 shipModelM();
 #include "vehdraw.inc"
@@ -787,18 +789,40 @@ static void shadowPass() {
     drawIntoShadow(shShip, gSsVP, [&] { drawPlayer(shipModelM(), flameLen, false); }); gShipSh = S.state == 3 ? 0.f : clampf(1.f - (shipPos.y - gH(shipPos.x, shipPos.z)) / 520.f, .25f, .9f);
     if (S.state == 3) gShipSh = .011f;
   }
+  gLitSpots.clear(); gDynSh = false; if (S.state == 1 && env.pi1 > .02f) gLitSpots.push_back({env.pl1.x, env.pl1.z, env.pr1 + 2.f, 112.f}); if (expLightI > .001f) gLitSpots.push_back({expLightPos.x, expLightPos.z, env.pr0, env.pr0});
+  auto fall = [&](V3 p, float r) {   // where its shadow lands: down the sun ray to the ground
+    float t = 0; for (int i = 0; i < 4; i++) t = std::max(0.f, (p.y - gH(p.x - L.x * t, p.z - L.z * t)) / L.y); if (t > 900.f) return false; const V3 g = p - L * t; const float R = r / L.y + 9.f; gLitSpots.push_back({g.x, g.z, R, R}); if (g.y < gTP.wl - 1.f && p.y > gTP.wl) { const float tw = (p.y - gTP.wl) / L.y; gLitSpots.push_back({p.x - L.x * tw, p.z - L.z * tw, R, R}); } return g.dist(camPos) < 480.f + r; };
+  if (gShipSh > 0 && S.state != 3) fall(shipPos, 7.f * shipScale);
   if (!q || S.state == 3) return;
-  const int N = q == 2 ? 1536 : 1024; const float E = q == 2 ? 400.f : 300.f, DIST = 1300.f;
-  // perf: the wide map is refreshed every second frame (the clouds take the other one). It is fixed to the ground, so what stands still keeps its shadow exactly; only moving shadows are one frame older.
-  static uint32_t gen = 0; static int ep = -1; static V3 at, dir; const bool keep = had && shMap.n == N && gen == worldGen && ep == glEpoch && !S.snap && (frameNo & 1) && at.dist(camPos) < 14.f && dir.dot(camFwd) > .97f;
-  if (keep) { gShadowOn = true; return; } gen = worldGen; ep = glEpoch; at = camPos; dir = camFwd;
-  shMap.setup(N);
-  V3 C = camPos + camFwd * (E * .55f); C.y = gH(C.x, C.z);
-  M4 V = mLookAt(C + L * DIST, C, V3(0, 1, 0));
-  V3 rt(V.m[0], V.m[4], V.m[8]), up(V.m[1], V.m[5], V.m[9]); float tx = 2.f * E / N;
-  float cx = C.dot(rt), cy = C.dot(up); C = C + rt * (std::round(cx / tx) * tx - cx) + up * (std::round(cy / tx) * tx - cy);   // snap the box centre to the texel grid
-  V = mLookAt(C + L * DIST, C, V3(0, 1, 0)); gShVP = mul(mOrtho(-E, E, -E, E, DIST - 1000.f, DIST + 600.f), V);
-  const bool own = gShipSh > 0; drawIntoShadow(shMap, gShVP, [&] { drawShadowCasters(own); }); gShadowOn = true;
+  // Shadows of everything that stands still. The sun of a map does not move, so they are drawn once for the land around you, painted into a map of the ground seen from
+  // above (one look-up when the land is drawn), and kept until you leave the middle of it, something in it is destroyed, or the sun or the world changes.
+  const int N = q == 2 ? 2048 : 1536; const float E = q == 2 ? 520.f : 450.f, DIST = 1300.f; static uint32_t gen = 0, sig = 0; static int ep = -1, step = 0; static V3 at, sun; static uint32_t when = 0, ver = 0; static bool rough = false; const bool settled = terrainSettled(camPos);
+  uint32_t sg = 7; bool falling = false; for (const Target* t : targets) if (!t->tank) { sg = sg * 31u + (t->alive ? 1u : t->cT >= 1 ? 2u : 3u); falling |= !t->alive && t->cT >= 0 && t->cT < 1 && t->center.dist(camPos) < E * 1.3f; }
+  V3 fl(camFwd.x, 0, camFwd.z); fl = fl.len2() > .01f ? fl.norm() : V3(0, 0, -1); V3 C = camPos + fl * (E * .36f); C.y = gH(C.x, C.z);
+  const bool lost = !had || shMap.n != N || gen != worldGen || ep != glEpoch || lmCur < 0 || sun.dot(L) < .9998f, far = std::hypot(C.x - at.x, C.z - at.z) > E * .24f, jump = lost || std::hypot(C.x - at.x, C.z - at.z) > E * .75f;
+  auto paint = [&](int part) {   // a quarter of the ground map per frame, so no frame pays for all of it
+    LmRt& M = lmap[lmCur == 0 ? 1 : 0]; const M4 keep = gVP; const bool hz = hzOn; hzOn = false; const float k = 1.f / E; if (part <= 0) { M.setup(N); M.x = at.x; M.z = at.z; M.k = .5f / E; }
+    glActiveTexture(GL_TEXTURE0 + 5); glBindTexture(GL_TEXTURE_2D, 0); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, shMap.t); glActiveTexture(GL_TEXTURE0); glBindFramebuffer(GL_FRAMEBUFFER, M.f); glViewport(0, 0, N, N); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glDisable(GL_BLEND); useW(WV_BAKE);
+    for (int i = 0; i < 4; i++) { if (part >= 0 && i != part) continue; const int h = N / 2; glEnable(GL_SCISSOR_TEST); glScissor(i & 1 ? h : 0, i & 2 ? h : 0, h, h); const float cx = at.x + (i & 1 ? E * .5f : -E * .5f), cz = at.z + (i & 2 ? E * .5f : -E * .5f);
+      M4 V; for (float& f : V.m) f = 0; V.m[0] = 2.f * k; V.m[9] = 2.f * k; V.m[12] = -cx * 2.f * k; V.m[13] = -cz * 2.f * k; V.m[15] = 1.f; gVP = V;   // only used to leave out the blocks outside this quarter
+      glUniformMatrix4fv(wU[U_SHVP], 1, GL_FALSE, gShVP.m); glUniform4f(wU[U_LM], M.x, M.z, M.k, 0); glUniform4f(wU[U_SHI], (float)N, 0, 0, 0); glUniform1i(wU[U_SH], 1); glUniform2f(uLoc(progW[WV_BAKE], "u_bk"), (float)N, 1.f / N);
+      glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); drawTerrain(camPos, 2, 1e9f, true); }
+    glDisable(GL_SCISSOR_TEST); glEnable(GL_DEPTH_TEST); gVP = keep; hzOn = hz; if (part < 0 || part == 3) lmCur = lmCur == 0 ? 1 : 0; useW(WV_OBJECT); };
+  if (step && ver != terrVer) step = -1;   // a ring moved on in between: land and shadow would not fit together, start over
+  if (!lost && step > 0) { paint(4 - step); step--; }
+  else if (jump || far || step < 0 || (rough && settled) || sg != sig || (falling && frameNo - when > 6)) {
+    gen = worldGen; ep = glEpoch; sig = sg; sun = L; when = frameNo; ver = terrVer; rough = !settled; shMap.setup(N); at = C;
+    M4 V = mLookAt(C + L * DIST, C, V3(0, 1, 0)); V3 rt(V.m[0], V.m[4], V.m[8]), up(V.m[1], V.m[5], V.m[9]); const float tx = 2.f * E / N, cx = C.dot(rt), cy = C.dot(up); C = C + rt * (std::round(cx / tx) * tx - cx) + up * (std::round(cy / tx) * tx - cy);   // snapped to whole texels, so nothing crawls when the map moves on
+    V = mLookAt(C + L * DIST, C, V3(0, 1, 0)); gShVP = mul(mOrtho(-E, E, -E, E, DIST - 1000.f, DIST + 600.f), V); at.x = std::round(at.x / tx) * tx; at.z = std::round(at.z / tx) * tx;
+    drawIntoShadow(shMap, gShVP, [&] { drawStaticCasters(); }); if (jump) { paint(-1); step = 0; } else step = 4; }
+  gShadowOn = true;
+  // moving things: a map of their own, every second frame, and only when there is one whose shadow you could see
+  { static int de = -1; bool any = gShipSh <= 0 && shipVisible && S.state != 0; if (any) any = fall(shipPos, 7.f * shipScale);
+    for (const Enemy& e : enemies) if (e.alive) any |= fall(e.p, 9.f); if (bs.on) any |= fall(bs.p, BOSSD[bs.id].R * 1.4f); for (const WreckBit& b : wreck) if (b.life > 0) any |= fall(b.pos, 8.f); for (const Target* t : targets) if (t->tank && t->visible) any |= fall(t->center, 6.f);
+    static bool was = false; if (any && (!was || de != glEpoch || S.snap || !(frameNo & 1))) { de = glEpoch; shDyn.setup(1024); const float D = 250.f; V3 c = camPos + fl * (D * .8f); c.y = gH(c.x, c.z);
+      M4 V = mLookAt(c + L * DIST, c, V3(0, 1, 0)); V3 rt(V.m[0], V.m[4], V.m[8]), up(V.m[1], V.m[5], V.m[9]); const float tx = 2.f * D / 1024.f, cx = c.dot(rt), cy = c.dot(up); c = c + rt * (std::round(cx / tx) * tx - cx) + up * (std::round(cy / tx) * tx - cy);
+      V = mLookAt(c + L * DIST, c, V3(0, 1, 0)); gDsVP = mul(mOrtho(-D, D, -D, D, DIST - 1000.f, DIST + 600.f), V); const bool own = gShipSh > 0; drawIntoShadow(shDyn, gDsVP, [&] { drawMovingCasters(own); }); }
+    was = any; gDynSh = any; }
 }
 // perf: drivers finish compiling a shader the first time it is drawn with a given blend state, which showed as a stutter at the first explosion, the first flame or the
 // first water of a run. Every program is drawn once into a corner nobody sees, right after start-up.
@@ -807,13 +831,13 @@ static void warmShaders() {
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, 2, 2); glDepthMask(GL_FALSE); glDisable(GL_DEPTH_TEST); glDisable(GL_CULL_FACE); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tWhite);
   static const float z[36] = {0}; GLuint vb; glGenBuffers(1, &vb); glBindBuffer(GL_ARRAY_BUFFER, vb); glBufferData(GL_ARRAY_BUFFER, sizeof z, z, GL_STREAM_DRAW); for (int i = 0; i < 4; i++) { glVertexAttribPointer(i, 2, GL_FLOAT, GL_FALSE, 0, (void*)0); glEnableVertexAttribArray(i); }
   auto go = [&](GLuint p, int blend) { glUseProgram(p); if (blend) { glEnable(GL_BLEND); if (blend == 1) sceneBlend(false); else if (blend == 2) sceneBlend(true); else glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE); } else glDisable(GL_BLEND); glDrawArrays(GL_TRIANGLES, 0, 3); };
-  for (int v = 0; v < WV_N; v++) go(progW[v], v == WV_WATER ? 1 : 0); go(progW[WV_OBJECT], 1); go(progS, 0); go(progP, 1); go(progP, 2); go(progV, 3); go(progJ, 3); go(progK, 1); go(progQ, 3); go(progWk, 1); go(progT, 3); go(progR, 1); go(progX, 3);
+  for (int v = 0; v < WV_N; v++) if (v != WV_BAKE) go(progW[v], v == WV_WATER || v == WV_WAT0 || v == WV_WAT1 ? 1 : 0); go(progW[WV_OBJECT], 1); go(progW[WV_METAL], 1); go(progF, 0); go(progF2, 0); go(progF3, 0); go(progS, 0); go(progP, 1); go(progP, 2); go(progV, 3); go(progJ, 3); go(progK, 1); go(progQ, 3); go(progWk, 1); go(progT, 3); go(progR, 1); go(progX, 3);
   glDisable(GL_BLEND); glDepthMask(GL_TRUE); glDeleteBuffers(1, &vb); glUseProgram(0);
 }
 static void renderScene() {
-  resizeFbo(); warmShaders(); lightSetup(); plumes.clear(); postHangar = S.state == 3;
+  resizeFbo(); warmShaders(); lightSetup(); plumes.clear(); postHangar = S.state == 3; postLite = SAVE.set.lite != 0;
   M4 proj = mPersp(camFov, (float)SW / SH, 1.5f, 9500), view = mLookAt(camPos, camLook, camUp); gVP = mul(proj, view);
-  frameNo++; { static V3 last; V3 cv = (camPos - last) * (1.f / std::max(.004f, frameDt)); last = camPos; if (cv.len() > 400.f) cv = V3(); terrainUpdate(camPos, cv); } setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
+  frameNo++; { static V3 last; V3 cv = (camPos - last) * (1.f / std::max(.004f, frameDt)); last = camPos; if (cv.len() > 400.f) cv = V3(); terrainUpdate(camPos, cv); } horizonStart(camPos); setupPostCam(gVP); treesUpdate(treesFresh); treesFresh = false; shadowPass();
   const bool clouds = S.state != 3; if (clouds) cloudPass(); else if (cloudEpoch != glEpoch || cloudMap != SAVE.map) buildClouds(SAVE.map);
   glBindFramebuffer(GL_FRAMEBUFFER, fbo); glViewport(0, 0, fbW, fbH);
   glClearColor(env.fogC.x, env.fogC.y, env.fogC.z, 1); glDepthMask(GL_TRUE); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -822,12 +846,15 @@ static void renderScene() {
   env.pl0 = expLightPos; env.pi0 = expLightI; if (S.state != 1) env.pi1 = 0;
   setSceneUniforms(gVP);
   // ground
-  { useW(WV_GROUND); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); roadUniforms(); drawTerrain(camPos, T_LV - 1, fogFar); useW(WV_OBJECT); }
+  roadPrepare(); auto useLand = [](int v) { useW(v); Mat tm; tm.vc = true; tm.tint = rgbV(gTPal.rock); setMat(tm); if (v == WV_GROUND || v == WV_G5 || v == WV_G6) roadUniforms(v); };
+  auto landTex = [](bool on) { glActiveTexture(GL_TEXTURE5); glBindTexture(GL_TEXTURE_2D, on ? (gShadowOn && lmCur >= 0 ? lmap[lmCur].t : tWhite) : tEnv); glActiveTexture(GL_TEXTURE7); glBindTexture(GL_TEXTURE_2D, on ? (gDynSh ? shDyn.t : tWhite) : tHull); glActiveTexture(GL_TEXTURE0); };
+  landTex(true); drawLand(camPos, fogFar, useLand); landTex(false); useW(WV_OBJECT);
   // static world meshes grouped by material
-  { M4 sm = mScale(WK, WK, WK); bool cull = SAVE.set.cull != 0;
-    for (int key = 0; key < K_N; key++) { bool set = false;
-      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; if (cull && !clipVisible(m.m.c, m.m.r)) continue; if (fogK > 0 && (m.m.c * WK).dist(camPos) - m.m.r * WK > fogFar) continue; if (!set) { if (key == K_ROCK) { useW(WV_GROUND); roadUniforms(); matK[key].tint = rgbV(gTPal.rock); } setMat(matK[key]); set = true; } drawMesh(m.m, sm); } if (set && key == K_ROCK) useW(WV_OBJECT); } }
-  useW(WV_FOLIAGE); drawTrees(false); useW(WV_OBJECT);
+  { M4 sm = mScale(WK, WK, WK);
+    for (int key = 0; key < K_N; key++) { int bound = -1; const bool rock = key == K_ROCK; if (rock) landTex(true);   // boulders are painted like the land they lie on
+      for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; const V3 mc = m.m.c * WK; const float mr = m.m.r * WK; if (!clipVisible(mc, mr) || horizonHides(mc, mr, mc.y + mr) || (fogK > 0 && mc.dist(camPos) - mr > fogFar)) continue;
+        const int v = rock ? groundVariant(mc, V3(mr, mr * .5f, mr), camPos, false) : WV_OBJECT; if (v != bound) { bound = v; if (rock) useLand(v); else setMat(matK[key]); } drawMesh(m.m, sm); } if (rock) { landTex(false); useW(WV_OBJECT); } } }
+  drawTrees(false); useW(WV_OBJECT);
   if (fogK > 0) fogScale(.45f);
   // targets (opaque parts)
   for (Target* t : targets) {
@@ -838,7 +865,7 @@ static void renderScene() {
       Mat tm; tm.vc = true; tm.metal = true; setMat(tm); M4 b2 = mul(base, mScale(1.35f, 1.35f, 1.35f)); drawMesh(tankBody, b2); drawMesh(tankTurret, mul(b2, mul(mTrans(0, 1.65f, 0), mRotY(t->turAng))));
       continue;
     }
-    if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .75f)) continue;
+    if (!clipVisible(t->center, std::max(t->h, std::max(t->w, t->d)) * .9f) || horizonHides(t->center, std::max(t->h, std::max(t->w, t->d)) * .9f, t->center.y + t->h)) continue;
     for (auto& p : t->parts) { if (!p.visible || p.type == PT_BEACON) continue; const Mesh& ms = p.owns ? p.own : p.lo && t->center.dist(camPos) > 110.f ? *p.lo : *p.mesh; M4 loc = p.local;
       if (p.type == PT_RING) { float pl = 1 + .05f * std::sin(S.t * 4 + t->h); loc = mul(mTrans(0, p.ringY, 0), mul(mRotX(PI_ / 2), mul(mRotZ(p.spin), mScale(pl, pl, 1)))); }
       setMat(p.mat); drawMesh(ms, mul(base, loc)); }
@@ -851,9 +878,9 @@ static void renderScene() {
     glDepthMask(GL_FALSE); glDisable(GL_BLEND); glEnableVertexAttribArray(0); glEnableVertexAttribArray(1); glDisableVertexAttribArray(2); glDisableVertexAttribArray(3);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tSky); glBindBuffer(GL_ARRAY_BUFFER, skyMesh.vbo);
     glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)0); glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vert), (void*)24);
-    glDrawArrays(GL_TRIANGLES, 0, skyMesh.n); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skyMesh.ibo); glDrawElements(GL_TRIANGLES, skyMesh.n, GL_UNSIGNED_SHORT, (void*)0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
   if (vehShown() || (ramp.on && S.state == 1)) drawRamp();
-  drawWater(camPos, fogFar);
+  { const GLuint lm = gShadowOn && lmCur >= 0 ? lmap[lmCur].t : tWhite; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, lm); drawWater(camPos, fogFar); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gShadowOn ? shMap.t : tWhite); glActiveTexture(GL_TEXTURE0); }
   if (fogK > 0) fogScale(.30f); drawEnemies(); drawEnemyMissiles(); if (fogK > 0) { useW(WV_OBJECT); fogScale(1.f); }
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
