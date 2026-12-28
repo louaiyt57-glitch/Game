@@ -15,6 +15,8 @@ tools/shot_gfx.cpp       fixed viewpoints for before / after pictures, cost benc
 tools/shot_open.cpp      the open world: maps from above, borders, weather, day and night, flights of hundreds of km (usage in the file)
 tools/perf_probe.cpp     vertices, uploads and main-thread time per frame
 tools/sim_drive.cpp      headless test of the ground vehicles: handling on a flat plain (FLAT=1), a bot on any map, engine sounds as wav (SOUND=1)
+tools/veh_fit.cpp        how well the vehicles sit on the drawn land: tyres and body against the ground, rocks, trunks and boxes, on any map (OPEN=1: open world)
+tools/shot_sit.cpp       pictures of the same spots in every build: a vehicle standing on uneven ground (SIT), or driven into a boulder (HIT)
 tools/shot_veh.cpp       pictures of the vehicles, the folding and the drive screen; joint / swap / ends check that the folding never comes apart
 tools/shot_land.cpp      headless renderer: scenic shots of every map, stress flights
 tools/shot_ui.cpp, shot_mission.cpp, shot_fx.cpp   menu/settings screenshots, mission fast-forward, explosions + audio sanity

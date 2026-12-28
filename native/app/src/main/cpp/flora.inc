@@ -107,8 +107,11 @@ static void treesToCells(const std::vector<TInst>& all, std::vector<TreeCell>& o
     C.c = (lo + hi) * .5f; C.r = (hi - lo).len() * .5f; C.far = makeMesh(v); out.push_back(std::move(C)); s = e; }
 }
 // ---------- boulder into the rock batch: colour = what grows or lies on it, alpha = how bare the stone is there (the ground shader paints the rest)
+struct Stone : V3 { float ex = 1, ez = 1, top = 1, cs = 1, sn = 0; };   // a boulder on the ground: x, z where, y its size; ex, ez: its real half widths, turned by cs, sn; top: height of its highest point
+static thread_local Stone rockLast;   // the one stampRock made last
 static void stampRock(std::vector<Vert>& o, int var, int lod, V3 pos, float yaw, V3 scl, V3 cover, float coverK) {
   const std::vector<V3>& P = gFlora.rockP[lod * 2 + var]; const std::vector<int>& I = gFlora.rockI[lod]; const float cs = std::cos(yaw), sn = std::sin(yaw), k = 1.f / WK; std::vector<V3> W(P.size()), N(P.size());
+  { Stone& L = rockLast; L.x = pos.x; L.z = pos.z; L.cs = cs; L.sn = sn; L.ex = L.ez = 0; L.top = -1e9f; for (const V3& q : P) { L.ex = std::max(L.ex, std::fabs(q.x) * scl.x); L.ez = std::max(L.ez, std::fabs(q.z) * scl.z); L.top = std::max(L.top, pos.y + q.y * scl.y); } L.ex *= .94f; L.ez *= .94f; }
   for (size_t i = 0; i < P.size(); i++) { float x = P[i].x * scl.x, z = P[i].z * scl.z; W[i] = V3(pos.x + x * cs + z * sn, pos.y + P[i].y * scl.y, pos.z - x * sn + z * cs); }
   for (size_t t = 0; t < I.size(); t += 3) { V3 f = (W[I[t + 1]] - W[I[t]]).cross(W[I[t + 2]] - W[I[t]]); for (int q = 0; q < 3; q++) N[I[t + q]] += f; } auto b = [](float f) { return (uint8_t)(clampf(f, 0.f, 1.f) * 255.f); };
   for (size_t t = 0; t < I.size(); t += 3) { V3 f = (W[I[t + 1]] - W[I[t]]).cross(W[I[t + 2]] - W[I[t]]).norm(); for (int q = 0; q < 3; q++) { int i = I[t + q]; V3 n = (N[i].norm() * .7f + f * .3f).norm(); float cv = coverK * tsm(.55f, .92f, n.y); o.push_back({W[i].x * k, W[i].y * k, W[i].z * k, n.x, n.y, n.z, 0, 0, b(cover.x), b(cover.y), b(cover.z), b(1.f - cv)}); } }

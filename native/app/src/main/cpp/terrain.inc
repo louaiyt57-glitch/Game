@@ -153,6 +153,15 @@ static float terrainHFast(float x, float z) {
     return (C[0] * (1 - u) + C[1] * u) * (1 - v) + (C[M] * (1 - u) + C[M + 1] * u) * v; }
   return terrainH(x, z);
 }
+// the land exactly as you see it: the drawn triangle of the finest ring under this point (its corners are sampled every 6 m, the land between them is flat). terrainH has bumps
+// between the corners that are never drawn, up to metres high on rough ground, so whatever stands or rolls close to the camera has to use this one.
+static float terrainSeen(float x, float z) {
+  const double sp = T_SP0, X = (gOX + x) / sp, Z = (gOZ + z) / sp, ix = std::floor(X), iz = std::floor(Z); const float u = (float)(X - ix), v = (float)(Z - iz); float a, b, c, d;
+  const int M = tHCm[0], i = tHCok[0] && !terrMapDirty ? (int)((int64_t)ix - tHCx[0]) : -1, j = tHCok[0] && !terrMapDirty ? (int)((int64_t)iz - tHCz[0]) : -1;
+  if (i >= 0 && j >= 0 && i < M - 1 && j < M - 1) { const float* C = &tHC[0][(size_t)j * M + i]; a = C[0]; b = C[1]; c = C[M]; d = C[M + 1]; }   // the ring still has them: no height function at all
+  else { const float x0 = (float)(ix * sp - gOX), z0 = (float)(iz * sp - gOZ), s = (float)sp; b = terrainH(x0 + s, z0); c = terrainH(x0, z0 + s); if (u + v <= 1) { a = terrainH(x0, z0); d = 0; } else { d = terrainH(x0 + s, z0 + s); a = 0; } }
+  return u + v <= 1 ? a + (b - a) * u + (c - a) * v : d + (c - d) * (1 - u) + (b - d) * (1 - v);
+}
 // one ring, computed away from GL (by the background thread during play). Besides its own shape every vertex knows the shape the next, coarser ring has at
 // that spot (height in u, normal + rockiness in v, colour in ny; the vertex shader unpacks them), and glides over to it before the ring ends:
 // mountains no longer jump into a new shape when a finer ring reaches them.

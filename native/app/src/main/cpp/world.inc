@@ -145,7 +145,7 @@ struct Target {
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
 #include "flora.inc"
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<V3> stones; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<Stone> stones; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -345,7 +345,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees; std::vector<V3> stones;   // stones: boulders big enough to stop a car, as x, radius, z
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees; std::vector<Stone> stones;   // stones: what a car can hit or climb over
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;

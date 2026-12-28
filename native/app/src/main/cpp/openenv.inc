@@ -56,7 +56,7 @@ static void owScenery(Gen& G, Rng& rnd, double X0, double Z0) {
     size_t w = 0; for (size_t i = 0; i < T.size(); i++) if (keep[i]) T[w++] = T[i]; T.resize(w); }
 }
 struct OwCellData { TreeCell c; MeshData far; };
-struct OwJob : BgJob { int64_t ci = 0, cj = 0; std::vector<OwCellData> cells; std::vector<std::pair<int, MeshData>> rocks; std::vector<V3> stones; };
+struct OwJob : BgJob { int64_t ci = 0, cj = 0; std::vector<OwCellData> cells; std::vector<std::pair<int, MeshData>> rocks; std::vector<Stone> stones; };
 static OwJob owJob; static bool owJobOn = false;
 static void owChunkMake(OwJob& J) {   // everything but the upload
 #ifdef BR_DBG
@@ -120,7 +120,7 @@ static void owRebase() {
   auto mv = [&](V3& p) { p.x -= dx; p.z -= dz; }; auto bx = [&](AABB& b) { b.x0 -= dx; b.x1 -= dx; b.z0 -= dz; b.z1 -= dz; };
   for (V3* p : {&shipPos, &camPos, &camLook, &chP, &chL, &vCamP, &vCamL, &ms.p, &expLightPos, &env.pl0, &env.pl1, &lockPos, &prevLock, &hitMarkP, &dr.p, &dr.safeP, &dr.known, &ramp.p, &wave.p, &wxCam, &wxDrift, &clAt, &shAt}) mv(*p);
   for (TLevel& T : tlv) { T.cx -= dx; T.cz -= dz; T.ox -= dx; T.oz -= dz; } for (auto& L : tBlk) for (TBlk& b : L) mv(b.c);
-  for (Chunk* c : chunks) { c->ox -= dx; c->oz -= dz; for (StaticMesh& m : c->meshes) mv(m.m.c); for (V3& s : c->stones) mv(s); for (AABB& b : c->ob) bx(b); for (TreeCell& q : c->trees) { mv(q.c); q.fx -= dx; q.fz -= dz; q.nx -= dx; q.nz -= dz; for (TInst& t : q.t) mv(t.pos); }
+  for (Chunk* c : chunks) { c->ox -= dx; c->oz -= dz; for (StaticMesh& m : c->meshes) mv(m.m.c); for (Stone& s : c->stones) mv(s); for (AABB& b : c->ob) bx(b); for (TreeCell& q : c->trees) { mv(q.c); q.fx -= dx; q.fz -= dz; q.nx -= dx; q.nz -= dz; for (TInst& t : q.t) mv(t.pos); }
     for (Target* t : c->tg) { t->px -= dx; t->pz -= dz; mv(t->center); bx(t->b); bx(t->b0); } }
   for (Pool* p : {&pFire, &pSmoke, &pRing, &pGlow, &pDust}) for (Particle& q : p->p) mv(q.pos); for (Trail& t : trails) for (TrPt& q : t.t) mv(q.p); for (Frag& f : frags) mv(f.p); for (Scorch& s : scorch) { mv(s.c); for (int i = 0; i < s.n; i++) { s.v[i].x -= dx; s.v[i].z -= dz; } } for (Shell& s : shells) mv(s.p);
   for (auto& T : tipTrail) for (TrailPt& q : T) mv(q.p); for (WakePt& q : wakeT) mv(q.p); for (auto& T : vTracks) for (TrackPt& q : T) mv(q.p); for (Debris& q : debris) mv(q.pos); for (Delayed& q : delayed) mv(q.pos); for (Clone& q : clones) mv(q.p); for (WreckBit& q : wreck) mv(q.pos); for (Shot& q : shots) mv(q.p); for (Flare& q : flares) mv(q.p); for (Bolt& q : bolts) { mv(q.a); mv(q.b); }
