@@ -12,8 +12,8 @@ static const uint32_t AF_FLAME[RK_N] = {0x8cc8ff, 0xff7a24, 0xffa340, 0xb890ff, 
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND, MK_LAND };   // MK_LAND: the procedural terrain worlds (every map now)
-enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD, GK_SEA };
-enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
+enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_UNUSED, GK_ROAD, GK_SEA };
+enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_UNUSED, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
@@ -21,12 +21,13 @@ static const MapDef MAPS[] = {
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
   {"Midnight Peaks", "Moonlit ridges · dark lakes", MK_LAND, {0x060a12, 0x0e1a28, 0x3c5262, 0x1a2831, 0x070a0e}, 0x25343f, .0030f, 0x5f7188, 0x2a3136, 1.f, 0xc6d6ee, 1.10f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_DUST, 10},
-  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x1c1c22, 0x443a38, 0xb87e56, 0x5e4030, 0x181010}, 0x64493a, .0036f, 0xa89a92, 0x6a4432, 1.05f, 0xffbc8c, 1.3f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 22},
+  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x1f5cb0, 0x74acE2, 0xe6e2d6, 0xc9bda8, 0x7a6858}, 0xccccc8, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffca92, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   {"Sunset Valley", "Autumn woods · wide lakes · sunset", MK_LAND, {0x2e4a72, 0x8296ae, 0xf2bc8a, 0xb48c78, 0x3c3636}, 0xb69a8c, .0032f, 0xa6b0cc, 0x4c4038, .95f, 0xffb87c, 1.32f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_LEAF, 12},
   {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x34495a, 0x6a7f8e, 0xbcc8ca, 0x7e8a8e, 0x2c3436}, 0x98a4a8, .0036f, 0xaabac6, 0x3e4440, .95f, 0xffeedc, 1.02f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_DUST, 16},
   {"Razor Badlands", "Red needles · cliffs", MK_LAND, {0x2c5e9c, 0x84acd0, 0xeacfb0, 0xc29c7c, 0x704c3a}, 0xd2b496, .0032f, 0xaac0e0, 0x7e543e, .75f, 0xffe0b6, 1.15f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SAND, 20},
   {"Archipelago", "Open sea · islands · coral", MK_LAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
-static const int MAPS_N = 9;
+static const int MAPS_N = 9, MAP_GONE = 4;   // the volcanic map was taken out at the user's wish. The numbers of the other maps stay: saves, best times and the layout of every map hang on them
+static int mapStep(int i, int d) { i = ((i + d) % MAPS_N + MAPS_N) % MAPS_N; return i == MAP_GONE ? (i + (d < 0 ? MAPS_N - 1 : 1)) % MAPS_N : i; }   // the next map in the list, over the gap
 #include "terrain.inc"
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Strike, defend, escort, race · boss every 5 stages", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
@@ -95,7 +96,7 @@ static void loadGame() {
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
-  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE && SAVE.mode != MD_OPEN) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
+  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); if (SAVE.map == MAP_GONE) SAVE.map = 0; SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE && SAVE.mode != MD_OPEN) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
   SAVE.cp = std::max(1, std::min(496, SAVE.cp - (SAVE.cp - 1) % 5)); SAVE.stage = std::max(1, std::min(SAVE.cp, SAVE.stage - (SAVE.stage - 1) % 5));   // start stages are 1, 6, 11 ... up to the last boss beaten
   ensureOwn(); for (int c = 0; c < CT_N; c++) { int e = SAVE.equip[c]; if (e < -1 || e >= (int)PARTS.size() || (e >= 0 && (PARTS[e].cat != c || !SAVE.own[e]))) SAVE.equip[c] = -1; }
   lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;

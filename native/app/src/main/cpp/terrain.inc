@@ -22,29 +22,29 @@ static float tridge(float x, float z, int oct, float pw, uint32_t s) {   // ridg
 
 enum { TS_HILLS, TS_CANYON, TS_MESA, TS_SPIRE, TS_ISLES };
 struct TP { uint32_t seed; float baseH, hillA, hillF, mtnA, mtnF, mtnTh, ridgeP, lakeTh, lakeDepth, wl; int style; float snowH, waterA; };
-struct TPal { uint32_t shore, low, mid, rock, high, bed, deep, water; bool lava; };
+struct TPal { uint32_t shore, low, mid, rock, high, bed, deep, water; };
 // one terrain per map (same order as MAPS)
 static const TP TERR[9] = {
   {11, 14, 14, .0042f, 190, .0021f, .52f, 2.0f, .44f, 30, 3, TS_HILLS, 150, .86f},     // Highlands: green hills, big mountains, blue lakes
   {23, 12, 9, .0035f, 125, .0022f, .54f, 1.6f, .40f, 22, 2, TS_MESA, 99999, .88f},     // Desert: dunes, stepped mesas, oasis lakes
   {37, 16, 12, .0040f, 215, .0020f, .48f, 2.2f, .45f, 26, 3, TS_HILLS, 40, .96f},      // Frozen: snow everywhere, ice lakes
   {53, 12, 13, .0045f, 180, .0022f, .50f, 2.0f, .45f, 28, 3, TS_HILLS, 130, .85f},     // Midnight: dark ridges, glowing lakes
-  {71, 16, 10, .0040f, 200, .0020f, .50f, 2.6f, .46f, 30, 3, TS_SPIRE, 99999, 1.0f},   // Volcanic: black ash, lava lakes
+  {11, 14, 14, .0042f, 190, .0021f, .52f, 2.0f, .44f, 30, 3, TS_HILLS, 150, .86f},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   {89, 10, 16, .0038f, 150, .0019f, .58f, 1.8f, .50f, 34, 3, TS_HILLS, 130, .84f},     // Sunset valley: soft hills, wide lakes
   {97, 8, 6, .0050f, 215, .0021f, .50f, 2.0f, 0.f, 0, 2, TS_CANYON, 99999, .85f},      // Gauntlet: a winding canyon between high walls
   {113, 14, 12, .0045f, 170, .0028f, .50f, 3.0f, .42f, 24, 3, TS_SPIRE, 99999, .85f},  // Badlands: needles and cliffs
   {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
 };
-static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water: colours measured by eye against photographs, nothing glows but the lava
-  {0xc4b48a, 0x5a6a38, 0x6c7046, 0x7c7870, 0xf0f2f4, 0x5e6450, 0x1c3c4c, 0x2a5c78, false},
-  {0xd8c294, 0xc49c66, 0xb27e4e, 0x96643f, 0xdcc294, 0xa08a62, 0x2a5e60, 0x2f7476, false},
-  {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8490, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea, false},
-  {0x74746e, 0x48523e, 0x525c4a, 0x5c5e62, 0xb2bac2, 0x2c3436, 0x101a22, 0x1c3440, false},
-  {0x4c4440, 0x4a4340, 0x58493f, 0x322e2c, 0x7c6454, 0x3a2a24, 0xa02800, 0xff6a14, true},
-  {0xc8b088, 0x687038, 0x8a7e4a, 0x82766a, 0xf4ede6, 0x6a6c4c, 0x22384a, 0x2e5870, false},
-  {0x8e9288, 0x4c5a3c, 0x606a4c, 0x686c6e, 0xdce2e2, 0x3c4840, 0x163038, 0x2c5c66, false},
-  {0xbc966c, 0x9c6442, 0xae744c, 0x8c4e38, 0xdab08c, 0x6e4a38, 0x24403e, 0x3a7070, false},
-  {0xe2d4aa, 0x5c7440, 0x747e50, 0x86847c, 0xf0f2f0, 0xc8ba88, 0x0e4470, 0x1c72a0, false},
+static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water: colours measured by eye against photographs
+  {0xc4b48a, 0x5a6a38, 0x6c7046, 0x7c7870, 0xf0f2f4, 0x5e6450, 0x1c3c4c, 0x2a5c78},
+  {0xd8c294, 0xc49c66, 0xb27e4e, 0x96643f, 0xdcc294, 0xa08a62, 0x2a5e60, 0x2f7476},
+  {0xdce8f0, 0xe6eef6, 0xcfdce8, 0x7a8490, 0xffffff, 0x9ab0c4, 0x4a6a8a, 0x9cc8ea},
+  {0x74746e, 0x48523e, 0x525c4a, 0x5c5e62, 0xb2bac2, 0x2c3436, 0x101a22, 0x1c3440},
+  {0xc4b48a, 0x5a6a38, 0x6c7046, 0x7c7870, 0xf0f2f4, 0x5e6450, 0x1c3c4c, 0x2a5c78},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
+  {0xc8b088, 0x687038, 0x8a7e4a, 0x82766a, 0xf4ede6, 0x6a6c4c, 0x22384a, 0x2e5870},
+  {0x8e9288, 0x4c5a3c, 0x606a4c, 0x686c6e, 0xdce2e2, 0x3c4840, 0x163038, 0x2c5c66},
+  {0xbc966c, 0x9c6442, 0xae744c, 0x8c4e38, 0xdab08c, 0x6e4a38, 0x24403e, 0x3a7070},
+  {0xe2d4aa, 0x5c7440, 0x747e50, 0x86847c, 0xf0f2f0, 0xc8ba88, 0x0e4470, 0x1c72a0},
 };
 static TP gTP = TERR[0]; static TPal gTPal = TPAL[0];
 static float terrTime = 0;   // seconds, copied from the game clock each frame (State is declared after this file)
@@ -238,8 +238,8 @@ static bool terrainBlkSeen(const TBlk& b, bool water) {
   if (!b.ok) return true; V3 c = b.c, h = b.h; if (water) { c.y = gTP.wl; h.y = 1.5f; }   // the water pass flattens its cells to the water level
   if (!boxVisible(c, h)) return false; const float r = h.x * 1.4143f; return std::hypot(c.x - tFogCam.x, c.z - tFogCam.z) - r <= tFogFar && !horizonHides(c, r, c.y + h.y);
 }
-static bool owOddWater(V3 c, V3 h);   // openenv.inc: lava or ice somewhere in this square
-static int waterPart = -1;   // which water blocks: -1 all, 0 plain, 1 near the engine fire, a blast or a live shadow, 2 (open world) lava or ice
+static bool owOddWater(V3 c, V3 h);   // openenv.inc: ice somewhere in this square
+static int waterPart = -1;   // which water blocks: -1 all, 0 plain, 1 near the engine fire, a blast or a live shadow, 2 (open world) ice
 static bool litSpot(V3 c, V3 h, bool water = false);
 static void terrainDrawRanges(int L, bool water) {   // draws the visible blocks of one level, merging neighbours that are contiguous in the index buffer
   int s0 = -1, s1 = -1;
@@ -360,8 +360,7 @@ static void owWaterUniforms(int v);   // openenv.inc
 static void drawWater(V3 cam, float far = 1e9f) {
   if (!terrBuilt || !waterMesh.vbo) return; tFogCam = cam; tFogFar = far;
   Mat w; w.tint = rgbV(gTPal.water); w.alpha = gTP.waterA; w.blend = true; w.depthWrite = false;
-  if (gTPal.lava && !owOn) { w.emis = rgbV(0xff5a10) * .85f; w.tint = rgbV(0x8a2a08); }
-  auto use = [&](int v) { useW(v); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); if (owOn) owWaterUniforms(v); }; const bool odd = !owOn && (gTPal.lava || terrIce);
+  auto use = [&](int v) { useW(v); setMat(w); glUniform3f(wU[U_VX], terrTime, gTP.wl, terrIce ? 1.f : 0.f); if (owOn) owWaterUniforms(v); }; const bool odd = !owOn && terrIce;
   glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, tWav); glActiveTexture(GL_TEXTURE0);
   for (int part = odd ? -1 : 0; part < (odd ? 0 : owOn ? 3 : 2); part++) { waterPart = part; use(odd || part == 2 ? WV_WATER : part ? WV_WAT1 : WV_WAT0);
     for (int L = T_LV - 1; L >= 0; L--) {

@@ -4,7 +4,7 @@ struct MapFx {
   V3 sun;                                   // direction toward the sun / moon
   uint32_t shT, hiT; float con, vib, bloom, expo, vig;   // grade: shadow tint, highlight tint, contrast, vibrance, bloom, exposure, vignette
   float cloud, cloudH; uint32_t cloudLit, cloudDark; float stars;
-  int mount; uint32_t mountC; float mountH;  // horizon silhouette: 0 none, 1 alpine, 2 skyline, 3 dunes, 4 volcano, 5 spires
+  int mount; uint32_t mountC; float mountH;  // horizon silhouette: 0 none, 1 alpine, 2 skyline, 3 dunes, 5 spires
   uint32_t disc; float discR; float haze; float thr;   // sun disc colour, radius (rad), horizon haze 0..1, bloom threshold
   bool win;                                 // lit windows on the skyline
 };
@@ -13,7 +13,7 @@ static const MapFx MAPFX[] = {
   /*1 Sahara: bright noon             */ {V3(-.45f, .78f, .2f), 0x5a4c88, 0xfff0c8, .2f, 1.2f, .7f, 1.05f, .3f, .25f, 1.f, 0xffffff, 0xb8c0d0, 0.f, 3, 0xc9a064, .06f, 0xffffff, .05f, .8f, 0.8f, false},
   /*2 Arctic: low cold sun            */ {V3(.5f, .38f, -.7f), 0x2e4a96, 0xfff4e6, .22f, 1.15f, 1.0f, 1.f, .32f, .5f, 1.f, 0xffeedd, 0x8aa4c8, 0.f, 1, 0xa8c0da, .13f, 0xfffaf0, .05f, .85f, 0.8f, false},
   /*3 Midnight: moonlight */ {V3(-.58f, .35f, -.62f), 0x223240, 0xe4ebf4, .20f, .98f, 1.1f, 1.22f, .42f, .30f, .8f, 0x74828e, 0x141b22, 1.f, 1, 0x1b2831, .085f, 0xeef2fa, .030f, .75f, 0.7f, false},
-  /*4 Ember: ash-darkened dusk */ {V3(.35f, .28f, .75f), 0x2a2430, 0xffc498, .26f, 1.15f, 1.0f, 1.04f, .45f, .6f, .85f, 0xb09482, 0x2c2422, 0.f, 4, 0x2a2220, .14f, 0xffc090, .05f, .8f, 0.65f, false},
+   {V3(-.6f, .5f, -.62f), 0x3a4a86, 0xffd0a0, .22f, 1.25f, .9f, 1.05f, .36f, .42f, 1.f, 0xfff2e2, 0xa094b8, 0.f, 1, 0x5c6490, .075f, 0xfff0d0, .05f, .75f, 0.78f, false},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   /*5 Sunset */ {V3(.55f, .22f, -.8f), 0x2c3c68, 0xffc894, .22f, 1.15f, 1.15f, 1.04f, .34f, .5f, 1.f, 0xffd0a8, 0x6a6276, 0.f, 1, 0x4c4a5a, .10f, 0xffe0b4, .05f, .8f, 0.68f, false},
   /*6 Gauntlet: cold overcast morning */ {V3(-.35f, .7f, .5f), 0x2c4258, 0xf2f2ea, .24f, 1.08f, .8f, 1.03f, .36f, .75f, .95f, 0xdce0e0, 0x66707a, 0.f, 1, 0x566068, .10f, 0xffffff, .045f, .85f, 0.8f, false},
   /*7 Badlands: hot dusty afternoon */ {V3(.55f, .45f, .7f), 0x4a3a5c, 0xfff0d4, .2f, 1.12f, .8f, 1.03f, .3f, .3f, 1.f, 0xfff4e6, 0xb0a09c, 0.f, 1, 0x9a6a54, .07f, 0xffffff, .045f, .75f, 0.8f, false},
@@ -39,8 +39,6 @@ static float fxRidge(int type, float H, float th, int layer, float* lit) {
       if (fr < .06f || fr > .94f) return 0;   // streets between blocks
       return h; }
     case 3: { float s = .5f + .3f * std::sin(th * 2 + .3f + layer) + .2f * std::sin(th * 5 + 1.7f) + .1f * std::sin(th * 11 + layer * 3); return H * lay * s * .9f; }
-    case 4: { float h = 0; for (int k = 0; k < 3; k++) { float c0 = (k * 2.1f + .7f + layer * 1.3f), d = std::fabs(std::remainder(th - c0, T)), w = .42f - k * .06f; float cone = 1.f - d / w; if (cone > 0) { cone = std::min(cone * 1.1f, .93f); if (k == 0) cone = std::min(cone, .86f); h = std::max(h, cone * H * (k == 0 ? 1.f : .62f) * lay); } }
-      float hills = .3f + .12f * std::sin(th * 9 + 1.f) + .06f * std::sin(th * 21); return std::max(h, H * lay * hills * .45f); }
     case 5: { int N = layer ? 46 : 30; float f = u * N; int c = (int)std::floor(f); float fr = f - c, r = fxHash(c, 13 + layer * 7);
       float tri = 1.f - std::fabs(fr - .5f) * 2.f; return H * lay * (.18f + .82f * r) * std::pow(std::max(tri, 0.f), .75f); }
   }
@@ -102,7 +100,6 @@ static GLuint texSkyDome(const MapDef& M, const MapFx& F, float satK) {
           (void)edge;
           if (F.mount == 2 && F.win && layer && ey > .004f) { int N = 150; float f = u * N; int cc2 = (int)std::floor(f); float fr = f - cc2; float cx = std::floor(fr * 6.f), cy = std::floor(ey * 2400.f);
             if (fxHash((int)cx + cc2 * 13, (int)cy) > .62f && fr > .12f && fr < .88f && std::fmod(fr * 6.f, 1.f) > .25f && std::fmod(ey * 2400.f, 1.f) > .3f) { float wb = .55f + .45f * fxHash((int)cx + cc2, (int)cy + 5); c[0] = lerpf(c[0], 1.f, wb * .8f); c[1] = lerpf(c[1], .86f, wb * .7f); c[2] = lerpf(c[2], .55f, wb * .5f); } }
-          if (F.mount == 4 && ey > h * .86f && h > F.mountH * .5f) { float g = fxSmooth(.86f, 1.f, ey / h); c[0] = lerpf(c[0], 1.f, g * .9f); c[1] = lerpf(c[1], .45f, g * .8f); c[2] = lerpf(c[2], .1f, g * .5f); }
           (void)base; for (int q = 0; q < 3; q++) c[q] = lerpf(c0[q], c[q], cov);
         }
       }

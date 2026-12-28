@@ -102,7 +102,7 @@ static const int NROWS = 16;
 
 // ---------- menu actions
 static void setMap(int i) {
-  SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
+  SAVE.map = mapStep(i, 0); saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
 static void setStage(int d) {   // pick any stage that starts right after a boss you have already beaten
   if (SAVE.mode != MD_CAMPAIGN) return; int n = (SAVE.cp - 1) / 5 + 1, i = ((SAVE.stage - 1) / 5 + d + n * 4) % n; SAVE.stage = i * 5 + 1; saveGame(); }
@@ -377,7 +377,7 @@ static void drawMenu() {
   { const Rect r[3] = {rHangar2(), rUpgB(), rSettingsB2()}; const char* n[3] = {"HANGAR", "UPGRADE", "SETTINGS"}; const int ic[3] = {IC_JET, IC_UP, IC_GEAR}; for (int i = 0; i < 3; i++) { metal(r[i].x, r[i].y, r[i].w, r[i].h); icon(ic[i], r[i].x + r[i].w * .5f, r[i].y + 5.2f * U, 7.f * U, rgba(C_CYAN, 1)); btnLabel(n[i], r[i].x + r[i].w * .5f, r[i].y + 11.2f * U, 2.5f * U, 0xffffff); } }
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
   bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "Stage " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
-  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const bool open = SAVE.mode == MD_OPEN; const char* nm[4] = {open ? "All nine lands" : M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {open ? "Mixed anew every time you enter" : M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()}; const bool live[4] = {!open, true, !open, camp && SAVE.cp > 5};
+  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const bool open = SAVE.mode == MD_OPEN; const char* nm[4] = {open ? "All eight lands" : M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {open ? "Mixed anew every time you enter" : M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()}; const bool live[4] = {!open, true, !open, camp && SAVE.cp > 5};
   for (int i = 0; i < 4; i++) { Rect r = rSel(i); const float k = r.h; drawText(lab[i], r.x + U, r.y - 3.6f * U, 2.5f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY);
     metal(r.x + k + U, r.y, r.w - 2 * k - 2 * U, r.h, PN_SLAB); for (int s = 0; s < 2; s++) { Rect b = {s ? r.x + r.w - k : r.x, r.y, k, k}; metal(b.x, b.y, b.w, b.h, live[i] ? PN_DARK : PN_OFF); chevrons(b.x + b.w * .5f, b.y + b.h * .5f, 3.4f * U, 2 + s, rgba(live[i] ? C_CYAN : 0x66747c, 1)); }
     const std::string sub = noDot(sb[i]); inkText(nm[i], r.x + r.w / 2, r.y + 2.3f * U, 4.f * U, 0xffffff); drawText(sub.c_str(), r.x + r.w / 2, r.y + 8.6f * U, fitPx(sub.c_str(), 2.4f * U, r.w - 2 * k - 6 * U), rgba(0xc4d2d8, 1), 1); }
@@ -552,7 +552,7 @@ static void handleTouch(int action, int id, float x, float y) {
     if (action != 0) return;
     if (upgOpen) { upgTap(x, y); return; }
     if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar2(), x, y)) openHangar(); else if (inRect(rUpgB(), x, y)) upgOpen = true; else if (inRect(rSettingsB2(), x, y)) toggleSettings(true);
-    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (SAVE.mode == MD_OPEN && (i == 0 || i == 2)) break; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
+    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (SAVE.mode == MD_OPEN && (i == 0 || i == 2)) break; if (i == 0) setMap(mapStep(SAVE.map, d)); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
     return;
   }
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }

@@ -56,7 +56,7 @@ static void throwFrags(V3 p, int n, float sp, float sz, V3 push) {
 // ---------- burn marks: a dark, ragged stain that hugs the ground
 struct Scorch { PVert v[96]; int n = 0; float t = 0; V3 c; float r = 0; }; static Scorch scorch[10];
 static void addScorch(V3 p, float r) {
-  if (Q() <= 0 || terrainH(p.x, p.z) < gTP.wl + .2f || gTPal.lava) return; Scorch* s = &scorch[0]; for (Scorch& q : scorch) if (q.t < s->t) s = &q; s->n = 0; s->t = 16.f; s->c = p; s->r = r; const uint8_t cr = landId() == 2 ? 46 : 15, cg = landId() == 2 ? 44 : 12, cb = landId() == 2 ? 46 : 10; const int N = 4; PVert g[5][5];
+  if (Q() <= 0 || terrainH(p.x, p.z) < gTP.wl + .2f) return; Scorch* s = &scorch[0]; for (Scorch& q : scorch) if (q.t < s->t) s = &q; s->n = 0; s->t = 16.f; s->c = p; s->r = r; const uint8_t cr = landId() == 2 ? 46 : 15, cg = landId() == 2 ? 44 : 12, cb = landId() == 2 ? 46 : 10; const int N = 4; PVert g[5][5];
   for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { const float u = i / (float)N, w = j / (float)N, x = p.x + (u * 2 - 1) * r, z = p.z + (w * 2 - 1) * r; const bool in = i > 0 && j > 0 && i < N && j < N; g[j][i] = {x, terrainH(x, z) + .22f, z, u, w, cr, cg, cb, (uint8_t)(in ? 150 + 90 * vr() : 200)}; }
   for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) for (const PVert& q : {g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j][i], g[j + 1][i + 1], g[j + 1][i]}) s->v[s->n++] = q;
 }
@@ -90,8 +90,8 @@ static void drawShells() { for (const Shell& s : shells) { if (s.t >= s.life) co
 // ---------- hits and blasts
 static float expLightI = 0; static V3 expLightPos;
 static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());   // (defined with the enemies)
-static bool overWater(V3 p) { return !terrIce && !gTPal.lava && terrainH(p.x, p.z) < gTP.wl - .3f; }
-static uint32_t groundTint(V3 p, float k) { uint8_t c[4]; const float g = gH(p.x, p.z); terrainColor(g + 1, 1.f, 0, p.x, p.z, c); return plMix((uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], landId() == 2 ? 0xeef4ff : landId() == 4 ? 0x5a524c : 0xd2bc96, k); }
+static bool overWater(V3 p) { return !terrIce && terrainH(p.x, p.z) < gTP.wl - .3f; }
+static uint32_t groundTint(V3 p, float k) { uint8_t c[4]; const float g = gH(p.x, p.z); terrainColor(g + 1, 1.f, 0, p.x, p.z, c); return plMix((uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], landId() == 2 ? 0xeef4ff : 0xd2bc96, k); }
 static void splash(V3 p, float k) {   // k: 1 = a cannon shell. A column of water, a collar round its foot, drops, and foam that spreads
   const float q = Q(); if (q <= 0) return; p.y = gTP.wl + .1f; const float s = std::sqrt(k); const int nj = std::max(2, (int)std::lround((2.f + 2.6f * s) * q));
   for (int i = 0; i < nj; i++) { const float an = vr() * 6.283f, o = i ? (1.f + 3.2f * vr()) * s : 0.f; PEmit e; e.life = (.75f + .45f * vr()) * (.75f + .3f * s); e.s0 = (.9f + .5f * vr()) * s; e.s1 = (3.4f + 1.8f * vr()) * s * (k < .5f ? .50f : 1.f); e.ease = true; e.stretch = (i ? 1.3f : 2.2f) + (k < .5f ? 1.6f : 0.f); e.c0 = 0xf2f8fc; e.c1 = 0xd4e4ee; e.a = k < .5f ? .42f : .85f; e.g = -21.f; e.drag = .35f; pSmoke.emit(p + V3(std::cos(an) * o * .25f, 0, std::sin(an) * o * .25f), std::cos(an) * o, (i ? 9.f + 7.f * vr() : 17.f) * s, std::sin(an) * o, e); }

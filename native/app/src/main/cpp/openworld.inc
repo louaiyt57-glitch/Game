@@ -1,4 +1,4 @@
-// ---- openworld.inc: the ground of the OPEN WORLD mode. All nine lands lie side by side in one world without an end, and every entry makes a new one from a 64-bit seed.
+// ---- openworld.inc: the ground of the OPEN WORLD mode. All eight lands lie side by side in one world without an end, and every entry makes a new one from a 64-bit seed.
 // Included from terrain.inc. While owOn is set, terrainH and terrainColor ask owH / owColor instead of the tables of a single map.
 //   Lands: cells of about 2 - 3 km with wandering borders. A climate noise decides which lands can be neighbours (ice far from desert, most of the time), the seed decides the
 //   rest. Across a border everything glides from one land into the other over half a kilometre: heights, soil, rock, plants, water, light and weather.
@@ -6,7 +6,7 @@
 //   with the player in steps of OW_SHIFT, so an hour of flight is as steady as the first metre (owRebase in openenv.inc).
 static bool owOn = false; static double gOX = 0, gOZ = 0;   // origin: absolute = local + origin. Changed only while the background threads are idle
 static const double OW_SHIFT = 30000.0;                     // every ground and water texture repeats a whole number of times in this distance, so a move of the origin cannot be seen
-static const float OW_WL = 3.f;                             // one water level for lakes, sea, ice and lava
+static const float OW_WL = 3.f;                             // one water level for lakes, sea and ice
 static int owHere = 0;                                      // the land you are in (index into MAPS)
 struct OwEnv {   // sky and weather right now (openenv.inc moves them)
   float tod = .3f, cover = 0, wet = 0, fog = 0, wxN = 0, flash = 0, wind = 0, cirrus = .3f, star = 0, haze = .05f, rain = 0; int wx = 0; V3 sky[5], disc, discD; float discK = 1; float cvA = 1, cvB = 0; };
@@ -30,9 +30,10 @@ struct OwCell { int64_t cx = 0, cz = 0; uint32_t gen = 0; double x = 0, z = 0; i
 struct OwW { int n = 0; const OwCell* c[3]; float w[3]; };
 static void owCellMake(OwCell& C, int64_t cx, int64_t cz) {
   C.cx = cx; C.cz = cz; C.gen = ow.gen; C.x = (cx + .5 + (owHash(cx, cz, 1) - .5f) * .72) * ow.land; C.z = (cz + .5 + (owHash(cx, cz, 2) - .5f) * .72) * ow.land;
-  static const float CT[9] = {.50f, .90f, .06f, .24f, .76f, .60f, .36f, .82f, .52f}, CW[9] = {.17f, .17f, .17f, .16f, .17f, .16f, .17f, .16f, .30f}, CR[9] = {1.f, 1.f, 1.f, .9f, .62f, 1.f, .8f, .9f, .55f};
+  static const float CT[9] = {.50f, .90f, .06f, .24f, .76f, .60f, .36f, .82f, .52f}, CW[9] = {.17f, .17f, .17f, .16f, .17f, .16f, .17f, .16f, .30f}, CR[9] = {1.f, 1.f, 1.f, .9f, 0, 1.f, .8f, .9f, .55f};
   const float T = clampf((oNoise(cx * .43 + 7.3, cz * .43 - 2.9, owS(3)) - .5f) * 1.45f + .5f + (owHash(cx, cz, 4) - .5f) * .22f, 0.f, 1.f); float w[9], sum = 0;
-  for (int i = 0; i < 9; i++) { const float d = (T - CT[i]) / CW[i]; w[i] = std::exp(-d * d) * CR[i] * ow.rar[i]; sum += w[i]; } float r = owHash(cx, cz, 5) * sum; C.land = 0; for (int i = 0; i < 9; i++) { C.land = i; if ((r -= w[i]) <= 0) break; }
+  // the fifth land (MAP_GONE) has no share: it never comes up
+  for (int i = 0; i < 9; i++) { const float d = (T - CT[i]) / CW[i]; w[i] = std::exp(-d * d) * CR[i] * ow.rar[i]; sum += w[i]; } float r = owHash(cx, cz, 5) * sum; C.land = 0; for (int i = 0; i < 9; i++) { if (w[i] <= 0) continue; C.land = i; if ((r -= w[i]) <= 0) break; }
   C.mtn = .62f + .72f * owHash(cx, cz, 6); C.hill = .75f + .6f * owHash(cx, cz, 7); C.ox = std::floor(owHash(cx, cz, 8) * 4000.f) * 64.0; C.oz = std::floor(owHash(cx, cz, 9) * 4000.f) * 64.0;
 }
 static const OwCell& owCell(int64_t cx, int64_t cz) { static thread_local OwCell T[256]; OwCell& C = T[((uint32_t)cx & 15) << 4 | ((uint32_t)cz & 15)]; if (C.gen != ow.gen || C.cx != cx || C.cz != cz) owCellMake(C, cx, cz); return C; }
@@ -44,11 +45,10 @@ static void owLands(double X, double Z, OwW& W) {   // the lands that share this
     if (W.n < 3) { W.c[W.n] = q[k]; W.w[W.n++] = t; } else { int lo = 0; for (int i = 1; i < 3; i++) if (W.w[i] < W.w[lo]) lo = i; if (t > W.w[lo]) { W.w[lo] = t; W.c[lo] = q[k]; } } }
   int n = 0; float mx = 0; for (int i = 0; i < W.n; i++) mx = std::max(mx, W.w[i]); for (int i = 0; i < W.n; i++) if (W.w[i] > mx * .012f) { W.w[n] = W.w[i] - mx * .012f; W.c[n++] = W.c[i]; s += W.w[n - 1]; } W.n = n; for (int i = 0; i < n; i++) W.w[i] /= s;
 }
-static inline int owKind(int land) { return land == 2 ? 1 : land == 4 ? -1 : 0; }   // what fills the hollows: 1 ice, 0 water, -1 lava
-static void owKinds(const OwW& W, float& ice, float& lava) { ice = lava = 0; for (int i = 0; i < W.n; i++) { const int k = owKind(W.c[i]->land); if (k > 0) ice += W.w[i]; else if (k < 0) lava += W.w[i]; } }
+static float owIce(const OwW& W) { float ice = 0; for (int i = 0; i < W.n; i++) if (W.c[i]->land == 2) ice += W.w[i]; return ice; }   // how much of the hollows here is ice instead of water
 
 // ---------- height
-static float owLandH(const OwCell& C, double X, double Z, float w, bool mixed, float bump) {   // the height function of one map (terrainH), with this land's own mountains. mixed: fire, ice and water meet here, so lakes stay away from the border
+static float owLandH(const OwCell& C, double X, double Z, float w, bool mixed, float bump) {   // the height function of one map (terrainH), with this land's own mountains. mixed: ice and water meet here, so lakes stay away from the border
   const TP& P = TERR[C.land]; const uint32_t sd = owS(40 + C.land); const double x = X + C.ox, z = Z + C.oz; const float up = OW_WL - P.wl;
   const float hills = clampf((oFbm(x * P.hillF, z * P.hillF, 5, sd) - .5f) * 3.2f, -1.4f, 1.4f) * C.hill; float h = P.baseH + P.hillA * hills;
   const float mm = oFbm(x * P.mtnF * .22 + 71., z * P.mtnF * .22 - 33., 3, sd + 101); float mask = tsm(P.mtnTh - .06f, P.mtnTh + .10f, mm), rg = 0;
@@ -66,7 +66,7 @@ static float owLandH(const OwCell& C, double X, double Z, float w, bool mixed, f
 }
 static float owRaw(double X, double Z, OwW& W) {   // without the levelled ground of the airfields
   owLands(X, Z, W); const float b = oFbm(X * .021 + 13., Z * .021 - 7., 3, owS(20)) - .5f, r2 = oNoise(X * .07, Z * .07, owS(21)) - .5f, bump = b * 9.f + r2 * 2.2f;
-  bool mixed = false; for (int i = 1; i < W.n; i++) mixed = mixed || owKind(W.c[i]->land) != owKind(W.c[0]->land); float h = 0; for (int i = 0; i < W.n; i++) h += W.w[i] * owLandH(*W.c[i], X, Z, W.w[i], mixed, bump); return h;
+  bool mixed = false; for (int i = 1; i < W.n; i++) mixed = mixed || (W.c[i]->land == 2) != (W.c[0]->land == 2); float h = 0; for (int i = 0; i < W.n; i++) h += W.w[i] * owLandH(*W.c[i], X, Z, W.w[i], mixed, bump); return h;
 }
 
 // ---------- airfields: here and there a flat dry place carries a base with a runway and gravel roads to three outposts. One at most per square of 6 km, always the same one for a world.
@@ -104,7 +104,7 @@ static float owH(float x, float z) { return owHAbs(gOX + x, gOZ + z); }
 
 // ---------- colours
 static void owPal(const OwW& W, TPal& o) {   // the palette at a point, for the radar, the dust and the tyre tracks
-  V3 c[8]; int k = 0; float best = 0; o.lava = false; for (int i = 0; i < W.n; i++) { const TPal& P = TPAL[W.c[i]->land]; const uint32_t q[8] = {P.shore, P.low, P.mid, P.rock, P.high, P.bed, P.deep, P.water}; for (k = 0; k < 8; k++) c[k] += rgbV(q[k]) * W.w[i]; if (W.w[i] > best) { best = W.w[i]; o.lava = P.lava; } }
+  V3 c[8]; int k = 0; for (int i = 0; i < W.n; i++) { const TPal& P = TPAL[W.c[i]->land]; const uint32_t q[8] = {P.shore, P.low, P.mid, P.rock, P.high, P.bed, P.deep, P.water}; for (k = 0; k < 8; k++) c[k] += rgbV(q[k]) * W.w[i]; }
   auto pk = [&](V3 v) { return (uint32_t)(clampf(v.x, 0, 1) * 255) << 16 | (uint32_t)(clampf(v.y, 0, 1) * 255) << 8 | (uint32_t)(clampf(v.z, 0, 1) * 255); }; o.shore = pk(c[0]); o.low = pk(c[1]); o.mid = pk(c[2]); o.rock = pk(c[3]); o.high = pk(c[4]); o.bed = pk(c[5]); o.deep = pk(c[6]); o.water = pk(c[7]);
 }
 static void owColor(float h, float ny, float cav, float x, float z, uint8_t* o) {   // terrainColor, mixed from the lands that meet here. Soil changes in ragged patches, not in one even fade

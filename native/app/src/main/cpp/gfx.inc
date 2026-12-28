@@ -205,7 +205,7 @@ static GLuint texBlock(int kind) {   // 0 grass 1 dirt 2 stone 3 plank 4 log 5 l
   if (kind == 3) { c.rect(0, 8, 32, 1, 0, .3f); c.rect(0, 24, 32, 1, 0, .3f); }
   return makeTex(32, 32, c.px.data(), true, true);
 }
-static GLuint texGround(uint32_t base, int gk) {   // gk: 0 plain,1 grass,2 sand,3 snow,4 lava,5 road
+static GLuint texGround(uint32_t base, int gk) {   // gk: 0 plain,1 grass,2 sand,3 snow,5 road
   Canvas c(64); Rng r(5);
   if (gk == 6) {   // sea: pixel water with white streaks
     static const uint32_t W[4] = {0x1a5da6, 0x1f68b4, 0x17559a, 0x1c62ad}; for (int y = 0; y < 64; y += 4) for (int x = 0; x < 64; x += 4) c.rect(x, y, 4, 4, W[(int)(r() * 4)], 1);
@@ -220,8 +220,7 @@ static GLuint texGround(uint32_t base, int gk) {   // gk: 0 plain,1 grass,2 sand
     for (int i = 0; i < 500; i++) { bool a = r() < .5f; int x = (int)(r() * 64), y = (int)(r() * 64);
       if (gk == 3) c.rect(x, y, 1, 1, a ? 0x3c506e : 0xffffff, a ? .18f : .5f); else c.rect(x, y, 1, 1, a ? 0 : 0xffffff, a ? .2f : .06f); }
     if (gk == 2) for (int y = 6; y < 64; y += 14) for (int x = 0; x < 64; x++) if (((x + y) % 9) < 4) c.rect(x, y + ((x >> 3) & 1), 1, 1, 0x78501e, .25f);
-    if (gk == 4) for (int i = 0; i < 4; i++) { int x = (int)(r() * 64), y = (int)(r() * 64); for (int k = 0; k < 12; k++) { c.rect(x & 63, y & 63, 1, 1, 0xff6e14, .9f); x += (int)(r() * 3) - 1; y += (int)(r() * 3) - 1 + (k & 1); } }
-    else if (gk != 3) for (int i = 0; i < 4; i++) { int x = (int)(r() * 64), y = (int)(r() * 64); for (int k = 0; k < 14; k++) { c.rect(x & 63, y & 63, 1, 1, 0, .5f); x += (int)(r() * 3) - 1; y += (int)(r() * 3) - 1 + (k & 1); } }
+    if (gk != 3) for (int i = 0; i < 4; i++) { int x = (int)(r() * 64), y = (int)(r() * 64); for (int k = 0; k < 14; k++) { c.rect(x & 63, y & 63, 1, 1, 0, .5f); x += (int)(r() * 3) - 1; y += (int)(r() * 3) - 1 + (k & 1); } }
     for (int i = 0; i < 3; i++) { int x = (int)(r() * 64), y = (int)(r() * 64), w = 5 + (int)(r() * 8); c.rect(x, y, w, 4, 0, .18f); }
   }
   return makeTex(64, 64, c.px.data(), true, true);

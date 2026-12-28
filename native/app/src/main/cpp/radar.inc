@@ -39,7 +39,7 @@ static float rdOx[RD_NR + 1][RD_NS], rdOz[RD_NR + 1][RD_NS]; static uint32_t rdC
 static void radarShift(float dx, float dz) { rdP.x -= dx; rdP.z -= dz; }
 static uint32_t radarLandC(float h, float lit, const TPal& gTPal) {
   uint32_t c;
-  if (h <= gTP.wl + .4f) { float d = clampf((h - (gTP.wl - 40.f)) / 40.f, 0.f, 1.f); c = gTPal.lava ? radarMixC(0x7a2a10, 0xd8641e, d) : radarMixC(radarMixC(gTPal.deep, 0x16365e, .35f), radarMixC(gTPal.water, 0x3a7fb8, .3f), d * .7f + .2f); lit = 1.f; }
+  if (h <= gTP.wl + .4f) { float d = clampf((h - (gTP.wl - 40.f)) / 40.f, 0.f, 1.f); c = radarMixC(radarMixC(gTPal.deep, 0x16365e, .35f), radarMixC(gTPal.water, 0x3a7fb8, .3f), d * .7f + .2f); lit = 1.f; }
   else { float t = clampf((h - gTP.wl) / 330.f, 0.f, 1.f); c = t < .36f ? radarMixC(gTPal.low, gTPal.mid, t / .36f) : t < .7f ? radarMixC(gTPal.mid, gTPal.rock, (t - .36f) / .34f) : radarMixC(gTPal.rock, gTPal.high, (t - .7f) / .3f);
     float lum = (((c >> 16) & 255) * .3f + ((c >> 8) & 255) * .59f + (c & 255) * .11f) / 255.f;
     c = lum > .72f ? radarMixC(c, 0xdfe8f6, .25f) : radarMixC(c, 0x3a4a5e, .22f); }   // a map, not a photo: calmer, a little toward slate (snow stays a clean cool white)

@@ -17,15 +17,15 @@ static GLuint owCloudProg(int q) { return owPrgC[q]; } static GLuint owSkyProg()
 static const int BIO_N = 128; static const float BIO_S = 96.f, BIO_L = BIO_N * BIO_S;
 struct BioJob : BgJob { std::vector<uint8_t> px; double x = 0, z = 0; }; static BioJob bioJob; static bool bioOn = false; static double bioX = 0, bioZ = 0;
 static void bioMake(BioJob& J) {
-  J.px.assign((size_t)BIO_N * BIO_N * 2 * 4, 255); for (int j = 0; j < BIO_N; j++) for (int i = 0; i < BIO_N; i++) { OwW W; owLands(J.x + (i + .5) * BIO_S, J.z + (j + .5) * BIO_S, W); V3 rk, wt; float ws = 0, ice, lava; owKinds(W, ice, lava);
-    for (int k = 0; k < W.n; k++) { const TPal& P = TPAL[W.c[k]->land]; rk += rgbV(P.rock) * W.w[k]; if (!P.lava) { wt += rgbV(P.water) * W.w[k]; ws += W.w[k]; } } wt = ws > .01f ? wt * (1.f / ws) : rgbV(0x2e5870);
+  J.px.assign((size_t)BIO_N * BIO_N * 2 * 4, 255); for (int j = 0; j < BIO_N; j++) for (int i = 0; i < BIO_N; i++) { OwW W; owLands(J.x + (i + .5) * BIO_S, J.z + (j + .5) * BIO_S, W); V3 rk, wt; const float ice = owIce(W);
+    for (int k = 0; k < W.n; k++) { const TPal& P = TPAL[W.c[k]->land]; rk += rgbV(P.rock) * W.w[k]; wt += rgbV(P.water) * W.w[k]; }
     auto put = [&](uint8_t* o, V3 c, float a) { o[0] = (uint8_t)(255 * clampf(c.x, 0, 1)); o[1] = (uint8_t)(255 * clampf(c.y, 0, 1)); o[2] = (uint8_t)(255 * clampf(c.z, 0, 1)); o[3] = (uint8_t)(255 * clampf(a, 0, 1)); };
-    put(&J.px[((size_t)j * BIO_N + i) * 4], rk, 1); put(&J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4], wt, .5f + .5f * (ice - lava)); }
+    put(&J.px[((size_t)j * BIO_N + i) * 4], rk, 1); put(&J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4], wt, .5f + .5f * ice); }
 }
-static int bioSum[(BIO_N + 1) * (BIO_N + 1)];   // how many spots of lava or ice lie up and left of each corner: answers "any in this square?" at once
+static int bioSum[(BIO_N + 1) * (BIO_N + 1)];   // how many spots of ice lie up and left of each corner: answers "any in this square?" at once
 static void bioUpload(BioJob& J) {
   freeTex(tOwBio); tOwBio = makeTex(BIO_N, BIO_N * 2, J.px.data(), false, false, true); bioX = J.x; bioZ = J.z;
-  for (int j = 0; j < BIO_N; j++) for (int i = 0; i < BIO_N; i++) { const int a = J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4 + 3]; bioSum[(j + 1) * (BIO_N + 1) + i + 1] = (a < 104 || a > 151) + bioSum[j * (BIO_N + 1) + i + 1] + bioSum[(j + 1) * (BIO_N + 1) + i] - bioSum[j * (BIO_N + 1) + i]; }
+  for (int j = 0; j < BIO_N; j++) for (int i = 0; i < BIO_N; i++) { const int a = J.px[((size_t)(j + BIO_N) * BIO_N + i) * 4 + 3]; bioSum[(j + 1) * (BIO_N + 1) + i + 1] = (a > 151) + bioSum[j * (BIO_N + 1) + i + 1] + bioSum[(j + 1) * (BIO_N + 1) + i] - bioSum[j * (BIO_N + 1) + i]; }
 }
 static bool owOddWater(V3 c, V3 h) {
   auto T = [](double w, double o, int e) { return std::max(0, std::min(BIO_N - 1, (int)std::floor((w - o) / BIO_S) + e)); }; const int i0 = T(gOX + c.x - h.x, bioX, -1), i1 = T(gOX + c.x + h.x, bioX, 1) + 1, j0 = T(gOZ + c.z - h.z, bioZ, -1), j1 = T(gOZ + c.z + h.z, bioZ, 1) + 1, W = BIO_N + 1;
@@ -133,12 +133,12 @@ static OwLook owLook(int i) {
 static void owAdd(OwLook& a, const OwLook& b, float k) { float* p = (float*)&a; const float* q = (const float*)&b; for (size_t i = 0; i < sizeof(OwLook) / 4; i++) p[i] += q[i] * k; }
 static OwLook owMixL(const OwLook& a, const OwLook& b, float t) { OwLook o; std::memset((void*)&o, 0, sizeof o); owAdd(o, a, 1 - t); owAdd(o, b, t); return o; }
 static const float OW_DAY = 620.f, OW_SUN = .68f;   // seconds for a day and a night; share of it with the sun up
-enum { OW_CLEAR, OW_CLOUDY, OW_FALL, OW_STORM, OW_MIST }; enum { FALL_RAIN, FALL_SNOW, FALL_SAND, FALL_ASH };
+enum { OW_CLEAR, OW_CLOUDY, OW_FALL, OW_STORM, OW_MIST }; enum { FALL_RAIN, FALL_SNOW, FALL_SAND };
 struct OwSkyS { float lw[9]; int cls = 0, kind = 0; float left = 30, cover = 0, pr = 0, mist = 0, wind = 0, wet = 0, bolt = 5, thAt = -1, thNear = 0; Rng r{1}; int named = -1; float hereT = 0; };
 static OwSkyS os; static V3 owCl, owCd;
-static const char* const OW_NAME[9] = {"GOLDEN HIGHLANDS", "DUNE SEA", "FROSTBITE", "MIDNIGHT PEAKS", "ASH CALDERA", "SUNSET VALLEY", "THE GAUNTLET", "RAZOR BADLANDS", "ARCHIPELAGO"};
-static const char* const OW_SUB[9] = {"Green hills and blue lakes", "Dunes, mesas and oases", "Snow peaks and frozen lakes", "Dark ridges and pine woods", "Black ash and lava lakes", "Autumn woods and wide lakes", "A winding canyon", "Red needles and cliffs", "Islands in the open sea"};
-static int owFallOf(int land) { static const int F[9] = {FALL_RAIN, FALL_SAND, FALL_SNOW, FALL_RAIN, FALL_ASH, FALL_RAIN, FALL_RAIN, FALL_SAND, FALL_RAIN}; return F[land]; }
+static const char* const OW_NAME[9] = {"GOLDEN HIGHLANDS", "DUNE SEA", "FROSTBITE", "MIDNIGHT PEAKS", "", "SUNSET VALLEY", "THE GAUNTLET", "RAZOR BADLANDS", "ARCHIPELAGO"};
+static const char* const OW_SUB[9] = {"Green hills and blue lakes", "Dunes, mesas and oases", "Snow peaks and frozen lakes", "Dark ridges and pine woods", "", "Autumn woods and wide lakes", "A winding canyon", "Red needles and cliffs", "Islands in the open sea"};
+static int owFallOf(int land) { static const int F[9] = {FALL_RAIN, FALL_SAND, FALL_SNOW, FALL_RAIN, FALL_RAIN, FALL_RAIN, FALL_RAIN, FALL_SAND, FALL_RAIN}; return F[land]; }
 static void owNewWeather(bool first) {
   const float a = os.r(); os.cls = first ? (a < .6f ? OW_CLEAR : OW_CLOUDY) : a < .32f ? OW_CLEAR : a < .50f ? OW_CLOUDY : a < .76f ? OW_FALL : a < .90f ? OW_STORM : OW_MIST; static int last = -1; if (!first && os.cls == last) os.cls = last == OW_CLEAR ? OW_FALL : OW_CLEAR; last = os.cls; os.left = first ? 26.f + 14.f * os.r() : 48.f + 46.f * os.r();
 }
@@ -146,7 +146,7 @@ static float owSunEl() { return oe.tod < OW_SUN ? std::sin(PI_ * oe.tod / OW_SUN
 static void owTick(float dt) {   // once per frame, before anything moves
   if (S.state != 1 && S.state != 2) return; if (S.state == 1) owRebase(); oe.tod = std::fmod(oe.tod + dt / OW_DAY, 1.f); OwW W; owLands(gOX + shipPos.x, gOZ + shipPos.z, W); float w[9] = {0}; for (int i = 0; i < W.n; i++) w[W.c[i]->land] += W.w[i];
   const float k = 1 - std::exp(-dt / 1.6f); int best = 0; for (int i = 0; i < 9; i++) { os.lw[i] += (w[i] - os.lw[i]) * k; if (w[i] > w[best]) best = i; } if (w[best] > w[owHere] + .06f) owHere = best;
-  float ice, lava; owKinds(W, ice, lava); terrIce = ice > .5f; owPal(W, gTPal); gTPal.lava = lava > .5f;
+  terrIce = owIce(W) > .5f; owPal(W, gTPal);
   if (os.named == owHere) os.hereT = 0; else if ((os.hereT += dt) > 1.6f && toastS.t <= 0) { os.named = owHere; os.hereT = 0; toast(OW_NAME[owHere], OW_SUB[owHere], 2.4f); }
   // weather: a new kind every minute or so; what falls depends on the land, and one kind fades out before the next begins
   if ((os.left -= dt) <= 0) owNewWeather(false); const bool on = SAVE.set.weather; const float k5 = 1 - std::exp(-dt / 5.f), k2 = 1 - std::exp(-dt / 2.2f);
@@ -155,8 +155,8 @@ static void owTick(float dt) {   // once per frame, before anything moves
   os.wind += ((os.cls == OW_STORM ? 1.f : os.cls == OW_FALL ? .5f : .1f) - os.wind) * k5; oe.wind = os.wind * (.75f + .25f * std::sin(S.t * .7f) * std::sin(S.t * .31f + 1)); os.wet = clampf(os.wet + (rain && os.pr > .15f ? dt * .07f * os.pr : -dt * .02f), 0.f, 1.f); oe.wet = os.wet;
   // clouds close from the holes outwards
   const float c = os.cover; oe.cvA = 1.f + .15f * c; oe.cvB = c < 0 ? c * .9f : c * .52f; oe.cover = std::max(0.f, c); if (c < 0) oe.cvA = 1.f + c * .8f;
-  static const float FG[4] = {.0024f, .0042f, .0066f, .0042f}; oe.fog = FG[os.kind] * std::pow(os.pr, 1.3f) + os.mist * .0052f; oe.fog *= tsm(620.f, 330.f, camPos.y) * .75f + .25f; if (oe.fog < 2e-5f) oe.fog = 0;
-  const float below = tsm(CL_BASE + 60.f, CL_BASE - 30.f, camPos.y); if (os.pr > .03f) { static const int X[4] = {7, 9, 8, 4}; oe.wx = X[os.kind]; oe.wxN = 40.f * os.pr * (os.kind == FALL_SAND ? 1.f : below); } else { oe.wx = MAPS[owHere].wx; oe.wxN = on && !fall ? MAPS[owHere].wr * .5f * clampf(1 - os.pr * 30, 0, 1) : 0; if (oe.wx == WX_SNOW) oe.wxN *= .5f; }
+  static const float FG[3] = {.0024f, .0042f, .0066f}; oe.fog = FG[os.kind] * std::pow(os.pr, 1.3f) + os.mist * .0052f; oe.fog *= tsm(620.f, 330.f, camPos.y) * .75f + .25f; if (oe.fog < 2e-5f) oe.fog = 0;
+  const float below = tsm(CL_BASE + 60.f, CL_BASE - 30.f, camPos.y); if (os.pr > .03f) { static const int X[3] = {7, 9, 8}; oe.wx = X[os.kind]; oe.wxN = 40.f * os.pr * (os.kind == FALL_SAND ? 1.f : below); } else { oe.wx = MAPS[owHere].wx; oe.wxN = on && !fall ? MAPS[owHere].wr * .5f * clampf(1 - os.pr * 30, 0, 1) : 0; if (oe.wx == WX_SNOW) oe.wxN *= .5f; }
   oe.rain = os.pr * (rain ? below : os.kind == FALL_SAND ? .55f : .08f);
   // lightning and its thunder. It strikes the land, never you
   oe.flash = std::max(0.f, oe.flash - dt * 3.4f); if (os.cls == OW_STORM && rain && os.pr > .6f && S.state == 1) { if ((os.bolt -= dt) <= 0) { os.bolt = 4.f + 9.f * os.r(); const float a = std::atan2(camFwd.x, camFwd.z) + (os.r() - .5f) * 1.5f, R = 520.f + 900.f * os.r(); const V3 g(camPos.x + std::sin(a) * R, 0, camPos.z + std::cos(a) * R); const float y = gH(g.x, g.z); if (Q() > 0) { Bolt b; b.a = V3(g.x + 60 * (os.r() - .5f), CL_BASE + 40, g.z + 60 * (os.r() - .5f)); b.b = V3(g.x, y, g.z); b.seed = (uint32_t)(os.r() * 1e6f); bolts.push_back(b); } oe.flash = .55f + .45f * (1 - R / 1500); os.thAt = R / 700.f; os.thNear = clampf(1 - (R - 400) / 1100.f, 0, 1); } }
@@ -164,7 +164,7 @@ static void owTick(float dt) {   // once per frame, before anything moves
 }
 static void owSky() {   // colours of this moment
   if (S.state == 3) return; static OwLook base[9]; static bool have = false; if (!have) { have = true; for (int i = 0; i < 9; i++) base[i] = owLook(i); }
-  static const int DAY[9] = {0, 1, 2, 2, 4, 0, 6, 7, 8}; OwLook D; std::memset((void*)&D, 0, sizeof D); float s = 0; for (int i = 0; i < 9; i++) s += os.lw[i]; for (int i = 0; i < 9; i++) if (os.lw[i] > .001f) owAdd(D, base[DAY[i]], os.lw[i] / s);
+  static const int DAY[9] = {0, 1, 2, 2, 0, 0, 6, 7, 8}; OwLook D; std::memset((void*)&D, 0, sizeof D); float s = 0; for (int i = 0; i < 9; i++) s += os.lw[i]; for (int i = 0; i < 9; i++) if (os.lw[i] > .001f) owAdd(D, base[DAY[i]], os.lw[i] / s);
   const float el = owSunEl(), nt = (oe.tod - OW_SUN) / (1 - OW_SUN), dusk = 1 - tsm(.12f, .52f, el), night = oe.tod < OW_SUN ? .42f * (1 - tsm(.0f, .15f, el)) : .42f + .58f * tsm(0.f, .14f, nt) * tsm(1.f, .86f, nt);
   OwLook L = owMixL(owMixL(D, base[5], dusk * .82f), base[3], night);
   // sun or moon: the one that is up, sinking into the haze before the other takes over. Light never comes flatter than 7 degrees, so shadows stay sane
@@ -173,7 +173,7 @@ static void owSky() {   // colours of this moment
   // what the weather does to it
   const float cv = oe.cover, ov = tsm(.25f, 1.f, cv) * (os.kind == FALL_SAND && os.pr > .1f ? .4f : 1.f); auto lum = [](V3 c) { return c.x * .3f + c.y * .59f + c.z * .11f; }; auto grey = [&](V3& c, float k, V3 to) { c = tmixv(c, to, k); }; const float bright = lum(L.fog);
   { const V3 g0 = V3(.80f, .86f, .92f) * (bright * .86f), g1 = V3(.94f, .97f, 1.f) * (bright * 1.02f); grey(L.sky[0], ov * .85f, g0 * .72f); grey(L.sky[1], ov * .85f, g0); grey(L.sky[2], ov * .75f, g1); grey(L.fog, ov * .55f, g1 * .94f); L.hemiS = tmixv(L.hemiS, V3(.92f, .97f, 1.02f) * (lum(L.hemiS) * .92f), ov * .7f); L.sunC = L.sunC * (1 - .72f * ov); L.vib *= 1 - .10f * ov; }
-  const float day = clampf(bright * 1.25f, .12f, 1.f); if (os.pr > .01f) { static const uint32_t C[4] = {0x9aa6b0, 0xd4dfe8, 0xd9a868, 0x6a564a}; static const float A[4] = {.35f, .75f, .92f, .75f}; const V3 c = rgbV(C[os.kind]) * day; const float a = A[os.kind] * std::min(1.f, os.pr * 1.25f); grey(L.fog, a, c); grey(L.sky[2], a, c); grey(L.sky[1], a * .8f, c * .96f); grey(L.sky[0], a * .6f, c * .8f); L.sunC = L.sunC * (1 - (os.kind == FALL_SAND ? .45f : .25f) * os.pr); if (os.kind == FALL_SAND) L.hemiS = tmixv(L.hemiS, c * .95f, a * .5f); }
+  const float day = clampf(bright * 1.25f, .12f, 1.f); if (os.pr > .01f) { static const uint32_t C[3] = {0x9aa6b0, 0xd4dfe8, 0xd9a868}; static const float A[3] = {.35f, .75f, .92f}; const V3 c = rgbV(C[os.kind]) * day; const float a = A[os.kind] * std::min(1.f, os.pr * 1.25f); grey(L.fog, a, c); grey(L.sky[2], a, c); grey(L.sky[1], a * .8f, c * .96f); grey(L.sky[0], a * .6f, c * .8f); L.sunC = L.sunC * (1 - (os.kind == FALL_SAND ? .45f : .25f) * os.pr); if (os.kind == FALL_SAND) L.hemiS = tmixv(L.hemiS, c * .95f, a * .5f); }
   if (os.mist > .01f) { const V3 c = V3(.90f, .94f, .97f) * (bright * 1.03f); grey(L.fog, os.mist * .7f, c); grey(L.sky[2], os.mist * .8f, c); grey(L.sky[1], os.mist * .45f, c); L.sunC = L.sunC * (1 - .35f * os.mist); }
   const float fl = oe.flash * oe.flash * (.6f + .4f * std::sin(S.t * 71.f)); if (fl > 0) { const V3 c(.75f, .82f, 1.f); L.hemiS += c * (fl * .55f); L.fog += c * (fl * .22f); for (V3& q : L.sky) q += c * (fl * .20f); }
   for (int i = 0; i < 5; i++) oe.sky[i] = L.sky[i]; oe.haze = L.haze; oe.cirrus = clampf(L.cloud + cv * .3f, 0.f, 1.f); oe.star = tsm(.45f, .95f, night) * (1 - ov); oe.disc = L.sunC; oe.discK = 1 - .9f * ov;
@@ -197,7 +197,7 @@ static GLuint owSkyTex() {   // high clouds and Milky Way of this world: upper h
   GLuint t; glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, W, H_, 0, GL_RGBA, GL_UNSIGNED_BYTE, px.data()); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); return tOwCir = t;
 }
 static void owHud(std::string& tl, std::string& lb) {
-  tl = OW_NAME[owHere]; static const char* const F[4] = {"RAIN", "SNOW", "SANDSTORM", "ASH FALL"}; const char* w = os.pr > .2f ? (os.kind == FALL_RAIN && os.cls == OW_STORM ? "STORM" : os.kind == FALL_SNOW && os.pr > .75f ? "BLIZZARD" : F[os.kind]) : os.mist > .4f ? "MIST" : os.cover > .35f ? "CLOUDY" : "CLEAR";
+  tl = OW_NAME[owHere]; static const char* const F[3] = {"RAIN", "SNOW", "SANDSTORM"}; const char* w = os.pr > .2f ? (os.kind == FALL_RAIN && os.cls == OW_STORM ? "STORM" : os.kind == FALL_SNOW && os.pr > .75f ? "BLIZZARD" : F[os.kind]) : os.mist > .4f ? "MIST" : os.cover > .35f ? "CLOUDY" : "CLEAR";
   const float h = std::fmod(oe.tod < OW_SUN ? 6 + 14 * oe.tod / OW_SUN : 20 + 10 * (oe.tod - OW_SUN) / (1 - OW_SUN), 24.f); char b[40]; std::snprintf(b, 40, "%s  %02d:%02d", w, (int)h, (int)(h * 6) % 6 * 10); lb = b;
 }
 

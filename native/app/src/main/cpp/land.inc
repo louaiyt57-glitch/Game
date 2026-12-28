@@ -10,7 +10,7 @@ static const LandStyle LSTYLE[9] = {
   {0, 0, 0, 0, 0, 1.0f, 0xb88a54, 0},                                         // Dune sea: no trees
   {1, 0x3e5a44, 0x2e4a3a, 0x4a3a30, .9f, .6f, 0x9aa8b6, 90, .85f},           // Frostbite: dark pines under snow
   {1, 0x3c5a42, 0x2e4a3c, 0x3a3028, .9f, .8f, 0x6a6e78, 110},                // Midnight: dark pines in moonlight
-  {0, 0, 0, 0, 0, 1.2f, 0x2a2220, 0},                                         // Ash caldera: bare
+  {2, 0x566e32, 0x3f582a, 0x5a3f2a, 1.0f, .7f, 0x8a8480, 120},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   {2, 0x7a7e34, 0x94742c, 0x5a3f2a, .9f, .6f, 0x8a7a70, 110, 0, .30f},      // Sunset valley: autumn woods
   {1, 0x44603a, 0x36523a, 0x4a3a30, .5f, 1.3f, 0x6a6e70, 90},                // Gauntlet: pines on the canyon floor
   {0, 0, 0, 0, 0, 1.3f, 0x8a5238, 0},                                         // Razor badlands: red rock
@@ -39,7 +39,7 @@ static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, flo
 }
 static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
 // there are no loose rocks on the land any more (the user had them removed): nothing is drawn, nothing can be hit. The random numbers they used are still drawn, so that the trees,
-// targets and enemies of the nine maps stand exactly where they stood before
+// targets and enemies of the maps stand exactly where they stood before
 static void noRock(Rng& rnd) { for (int i = 0; i < 6; i++) rnd(); }
 // woods and meadows for the square [cx +- half, cz +- half]
 static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int mapIdx, float density) {

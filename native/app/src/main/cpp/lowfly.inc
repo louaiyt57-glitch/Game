@@ -1,5 +1,5 @@
 // ---- lowfly.inc: what a jet close to the water does to it. A foaming wake with spreading arms and ripples stays on the surface along the path flown; sheets of spray
-// and a rooster tail rise under the plane. Everything grows with speed and with how low you fly. Not on ice, not on lava.
+// and a rooster tail rise under the plane. Everything grows with speed and with how low you fly. Not on ice.
 struct WakePt { V3 p, side; float s, age, d, dep; };   // s: strength, d: metres flown, dep: water depth
 static std::vector<WakePt> wakeT; static float wakeK = 0, wakeD = 0, sprayAcc = 0;
 static const float WAKE_TL = 3.4f;
@@ -9,7 +9,7 @@ static float swellAt(float x, float z, float dep) {   // the same rolling swell 
   return k * (std::sin(x * .071f + z * .043f + t * 1.05f) * .55f + std::sin(-x * .052f + z * .092f + t * 1.3f) * .4f + std::sin(x * .148f - z * .071f + t * 1.75f) * .22f);
 }
 static float lowFlyStrength(V3 p, float sp, float& dep) {   // 0 .. 1: how hard the plane works the water below it
-  dep = gTP.wl - terrainH(p.x, p.z); if (terrIce || gTPal.lava || dep < .4f) return 0;
+  dep = gTP.wl - terrainH(p.x, p.z); if (terrIce || dep < .4f) return 0;
   const float a = p.y - gTP.wl, v = clampf((sp - 16.f) / 90.f, 0.f, 1.f); return tsm(30.f + 14.f * v, 7.f, a) * (.04f + .96f * v) * std::min(1.f, dep * .5f);
 }
 static void updateLowFly(float dt) {

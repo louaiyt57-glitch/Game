@@ -67,17 +67,14 @@ static const char* WFS =
   "#endif\n"
   "varying vec4 v_fog;varying float v_dep;\n"
   "#ifdef WATER\n"
-  "#ifdef OPEN\n"   // open world: a map of the lands around you (openenv.inc). Upper half: colour of the water, alpha = lava 0, water .5, ice 1
-  "uniform sampler2D u_bio;uniform HP vec3 u_bic;float g_lv=0.0;\n"
+  "#ifdef OPEN\n"   // open world: a map of the lands around you (openenv.inc). Upper half: colour of the water, alpha = water .5, ice 1
+  "uniform sampler2D u_bio;uniform HP vec3 u_bic;\n"
   "vec4 bioW(HP vec2 g){HP vec2 q=clamp((g-u_bic.xy)*u_bic.z,.004,.996);return texture2D(u_bio,vec2(q.x,.5+q.y*.5));}\n"
   "#else\n"
   "#define WATC u_tint\n"
   "#endif\n"
   "#endif\n"
   "void put(vec3 col,float al){float f=u_unlit>1.5?0.0:v_fog.a;\n"
-  "#if defined(OPEN) && defined(WATER)\n"
-  " f*=1.0-.45*g_lv;\n"          // glowing lava shows through haze that hides cold ground
-  "#endif\n"
   " gl_FragColor=vec4(sqrt(clamp(mix(col,v_fog.rgb,f)*.4,0.0,1.0)),u_blend>.5?al:clamp(log2(1.0+max(v_dep,0.0))*.1205,0.0,.996));}\n"
 
   "#ifdef WATER\n"
@@ -90,12 +87,12 @@ static const char* WFS =
   "void main(){if(v_wd<0.0)discard;HP vec3 rv=v_pos-u_cam;HP float dist=length(rv);HP vec3 vh=rv/dist;vec3 vd=vh;HP vec2 g=v_pos.xz;HP float t=u_time;float dd=v_wd;\n"
   "#ifdef ODD\n"
   "#ifdef OPEN\n"
-  " vec4 bw=bioW(g);float lava=smoothstep(.35,.27,bw.a),ice=smoothstep(.65,.73,bw.a);vec3 WATC=bw.rgb;\n"
+  " vec4 bw=bioW(g);float ice=smoothstep(.65,.73,bw.a);vec3 WATC=bw.rgb;\n"
   "#else\n"
-  "float lava=step(.3,u_emis.r),ice=u_vx.z;\n"
-  "#endif\n"                                                       // maps with lava or frozen lakes
+  "float ice=u_vx.z;\n"
+  "#endif\n"                                                       // maps with frozen lakes
   "#else\n"
-  "const float lava=0.0,ice=0.0;\n"
+  "const float ice=0.0;\n"
   "#ifdef OPEN\n"
   "vec3 WATC=bioW(g).rgb;\n"
   "#endif\n"
@@ -111,17 +108,13 @@ static const char* WFS =
   " HP vec3 h=normalize(u_sunD-vh);HP float nh=max(dot(n,h),0.0);float gl=pow(nh,mix(160.0,620.0,fr1))*mix(5.0,14.0,fr1)*mix(1.0,.30,nightF())+pow(nh,36.0)*.16;\n"                              // sun glitter: tight hot sparkles in a broad soft road of light
   " vec3 col=mix(body,sky,F)+u_sunC*gl*sv*(.25+.75*F)*mix(1.0,.35,ice);\n"
   " float fz=w3.a*.55+w2.a*.45;float roll=sin(dd*1.15-t*1.25+w1.b*7.0)*.5+.5;float foam=smoothstep(900.0,250.0,dist)*smoothstep(3.4,.1,dd)*smoothstep(.36,.62,fz+roll*.28-dd*.06)+smoothstep(.45,0.0,dd)*.8*fr1;\n"
-  " foam+=smoothstep(.73,.92,hgt)*smoothstep(.5,.72,fz)*.55*fr1*smoothstep(5.0,14.0,dd);foam=clamp(foam,0.0,1.0)*(1.0-ice)*(1.0-lava);col=mix(col,vec3(.82,.88,.9)*(lit*.42),foam);\n"
+  " foam+=smoothstep(.73,.92,hgt)*smoothstep(.5,.72,fz)*.55*fr1*smoothstep(5.0,14.0,dd);foam=clamp(foam,0.0,1.0)*(1.0-ice);col=mix(col,vec3(.82,.88,.9)*(lit*.42),foam);\n"
   "#ifdef LIT\n"
-  " if(u_plc1.r+u_plc1.g+u_plc1.b>.01){HP vec3 fd=u_pl1.xyz-v_pos;HP float fl=length(fd);float fc=max(dot(normalize(vec3(r.x,abs(r.y),r.z)),fd/fl),0.0);float fr=clamp(1.0-fl/110.0,0.0,1.0);float fg=(pow(fc,14.0)*.16+pow(fc,70.0)*.95)*fr*fr*(.30+.70*F);float pa=clamp(1.0-fl/(u_pl1.w*1.25),0.0,1.0);{float sl=max(dot(normalize(vec3(-s.x*2.4,1.0,-s.y*2.4)),fd/fl),0.0);fg+=mix(pa*pa*mix(1.0,.16,smoothstep(.36,.56,u_hemiS.g))*(.04+.90*smoothstep(.42,.80,hgt+(w3.b-.5)*.35*fr2)),pa*pa*pa*sl*sl*(.05+.95*smoothstep(.40,.95,w2.b*.45+w3.b*.55*fr2+.22*(1.0-fr2))),nightF());}col+=u_plc1*fg*(1.0-lava);gl+=fg;}\n"   // engine fire mirrored in the waves: a broken streak that tightens as you come down
+  " if(u_plc1.r+u_plc1.g+u_plc1.b>.01){HP vec3 fd=u_pl1.xyz-v_pos;HP float fl=length(fd);float fc=max(dot(normalize(vec3(r.x,abs(r.y),r.z)),fd/fl),0.0);float fr=clamp(1.0-fl/110.0,0.0,1.0);float fg=(pow(fc,14.0)*.16+pow(fc,70.0)*.95)*fr*fr*(.30+.70*F);float pa=clamp(1.0-fl/(u_pl1.w*1.25),0.0,1.0);{float sl=max(dot(normalize(vec3(-s.x*2.4,1.0,-s.y*2.4)),fd/fl),0.0);fg+=mix(pa*pa*mix(1.0,.16,smoothstep(.36,.56,u_hemiS.g))*(.04+.90*smoothstep(.42,.80,hgt+(w3.b-.5)*.35*fr2)),pa*pa*pa*sl*sl*(.05+.95*smoothstep(.40,.95,w2.b*.45+w3.b*.55*fr2+.22*(1.0-fr2))),nightF());}col+=u_plc1*fg*(1.0);gl+=fg;}\n"   // engine fire mirrored in the waves: a broken streak that tightens as you come down
   "#endif\n"
   " float al=clamp(max(max(ab*u_alpha+.04,F),foam)+gl*.3,0.0,1.0);\n"
   "#ifdef ODD\n"
   " if(ice>.5){float ck=1.0-smoothstep(0.0,.045,abs(w1.b-w2.b));vec3 ic=mix(vec3(.30,.47,.60),vec3(.62,.74,.82),smoothstep(.35,.65,w1.a*.5+w2.a*.5));col=mix(ic*lit*.55+vec3(.35)*ck*lit*.3,sky,F*.7+.05)+u_sunC*gl*sv*.25;al=.96;}\n"      // frozen lakes: clouded ice with pale cracks
-  " if(lava>.5){float c=abs(w1.b-w2.b*.9-.02);float k=1.0-smoothstep(0.0,.2,c+.05*w3.b);vec3 hot=mix(vec3(.05,.008,.002),vec3(2.4,.42,.03),k*k)+vec3(1.6,1.0,.25)*pow(k,9.0);col=hot*(.85+.15*sin(t*1.3+w1.b*9.0))+u_hemiS*.02;al=1.0;}\n"       // lava: dark crust, glowing cracks
-  "#ifdef OPEN\n"
-  " g_lv=lava;\n"
-  "#endif\n"
   "#endif\n"
   " put(col,al);}\n"
   "#endif\n"
