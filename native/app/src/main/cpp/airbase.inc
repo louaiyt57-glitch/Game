@@ -5,6 +5,7 @@ static void baseFind(int mi) {
   static bool have[9] = {false}; static AirBase cache[9]; if (have[mi]) { gBase = cache[mi]; return; }
   gBase = AirBase(); AirBase best; float bc = 1e9f;
   for (int cx = -5; cx <= 5; cx++) for (int cz = -3; cz <= 5; cz++) for (int ax = 0; ax < 4; ax++) {
+    if (mi == 0 && (cx != -4 || cz != -3 || ax != 0)) continue;   // Golden Highlands: the airfield keeps its place on the hillside (the rounder land has a flatter spot on top of the mountain across)
     AirBase b; b.x = cx * 70.f; b.z = 300 + cz * 66.f; b.dx = (ax & 1) ? 1.f : 0.f; b.dz = (ax & 1) ? 0.f : 1.f; b.side = (ax & 2) ? 1.f : -1.f; float s = 0, s2 = 0, wet = 0, mx = -1e9f, mn = 1e9f; int n = 0; bool ok = true;
     for (int i = -4; i <= 4 && ok; i++) for (int j = -1; j <= 3; j++) { float u = i * AB_HL / 4.f, v = j * 34.f, x = b.wx(u, v), z = b.wz(u, v); if (std::hypot(x, z - 440) < 56 || std::hypot(x, z) < 90 || std::fabs(x) > 520 || std::fabs(z) > 600) { ok = false; break; } float h = terrainH(x, z); s += std::max(h, gTP.wl - 4.f); s2 += std::max(h, gTP.wl - 4.f) * std::max(h, gTP.wl - 4.f); mx = std::max(mx, h); mn = std::min(mn, h); if (h < gTP.wl + 1) wet++; n++; }
     if (!ok) continue; float m = s / n, var = std::sqrt(std::max(0.f, s2 / n - m * m)), c = var * 3.f + (mx - mn) * .5f + wet * 3.2f + std::hypot(b.x, b.z - 420) * .02f; if (c < bc) { bc = c; best = b; best.h = std::max(m, gTP.wl + 3.5f); }

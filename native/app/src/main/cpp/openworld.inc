@@ -23,7 +23,7 @@ static float oNoise(double x, double z, uint32_t s) {
   return lerpf(lerpf(a, b, fx), lerpf(c, d, fx), fz);
 }
 static float oFbm(double x, double z, int oct, uint32_t s) { float a = .5f, sum = 0, nrm = 0; for (int i = 0; i < oct; i++) { sum += a * oNoise(x, z, s + i * 17u); nrm += a; x = x * 2.03 + 31.7; z = z * 2.03 - 17.3; a *= .5f; } return sum / nrm; }
-static float oRidge(double x, double z, int oct, float pw, uint32_t s) { float a = .5f, sum = 0, nrm = 0; for (int i = 0; i < oct; i++) { const float n = 1.f - std::fabs(oNoise(x, z, s + i * 29u) * 2.f - 1.f); sum += a * std::pow(n, pw); nrm += a; x = x * 2.07 + 11.3; z = z * 2.07 - 23.9; a *= .5f; } return sum / nrm; }
+static float oRidge(double x, double z, int oct, float pw, uint32_t s) { float a = .5f, sum = 0, nrm = 0; for (int i = 0; i < oct; i++) { sum += a * ridgeLayer(oNoise(x, z, s + i * 29u), i, pw); nrm += a; x = x * 2.07 + 11.3; z = z * 2.07 - 23.9; a *= .5f; } return sum / nrm; }
 
 // ---------- which land lies where
 struct OwCell { int64_t cx = 0, cz = 0; uint32_t gen = 0; double x = 0, z = 0; int land = 0; float mtn = 1, hill = 1; double ox = 0, oz = 0; };   // x, z: centre. mtn, hill: this land's own mountains; ox, oz: its own piece of the noise, so no two deserts are alike
@@ -51,18 +51,18 @@ static float owIce(const OwW& W) { float ice = 0; for (int i = 0; i < W.n; i++) 
 static float owLandH(const OwCell& C, double X, double Z, float w, bool mixed, float bump) {   // the height function of one map (terrainH), with this land's own mountains. mixed: ice and water meet here, so lakes stay away from the border
   const TP& P = TERR[C.land]; const uint32_t sd = owS(40 + C.land); const double x = X + C.ox, z = Z + C.oz; const float up = OW_WL - P.wl;
   const float hills = clampf((oFbm(x * P.hillF, z * P.hillF, 5, sd) - .5f) * 3.2f, -1.4f, 1.4f) * C.hill; float h = P.baseH + P.hillA * hills;
-  const float mm = oFbm(x * P.mtnF * .22 + 71., z * P.mtnF * .22 - 33., 3, sd + 101); float mask = tsm(P.mtnTh - .06f, P.mtnTh + .10f, mm), rg = 0;
-  if (mask > 0 || P.style == TS_CANYON) rg = clampf((oRidge(x * P.mtnF, z * P.mtnF, 6, P.ridgeP, sd + 202) - .22f) / .5f, 0.f, 1.f);
-  float ld = 0; if (P.lakeTh > 0) { ld = tsm(P.lakeTh + .03f, P.lakeTh - .05f, oFbm(x * .0016 + 5., z * .0016 - 9., 3, sd + 303)); if (mixed) ld *= tsm(.62f, .97f, w); }
+  const float mm = oFbm(x * P.mtnF * .22 + 71., z * P.mtnF * .22 - 33., 3, sd + 101); float mask = tsm(P.mtnTh - .09f, P.mtnTh + .13f, mm), rg = 0;
+  if (mask > 0 || P.style == TS_CANYON) rg = ridgeTop((oRidge(x * P.mtnF, z * P.mtnF, 6, P.ridgeP, sd + 202) - .22f) / .5f);
+  float ld = 0, lm = 0; if (P.lakeTh > 0) { const float lk = oFbm(x * .0016 + 5., z * .0016 - 9., 3, sd + 303); ld = tsm(P.lakeTh + .03f, P.lakeTh - .05f, lk); lm = tsm(P.lakeTh + .085f, P.lakeTh - .05f, lk); if (mixed) { const float q = tsm(.62f, .97f, w); ld *= q; lm *= q; } }
   const float A = P.mtnA * C.mtn * ow.amp;
   switch (P.style) {
     case TS_MESA: { const float t = rg * 5.f; rg = (std::floor(t) + tsm(.55f, .92f, t - std::floor(t))) / 5.f; break; }
-    case TS_SPIRE: rg = std::pow(rg, 1.5f) * (.8f + .4f * oNoise(x * .02, z * .02, sd + 7)); break;
-    case TS_CANYON: { const float wx = (oFbm(x * .0009 + 3., z * .0009 + 8., 2, sd + 404) - .5f) * 700.f, d = std::fabs((oFbm((x + wx) * .0013, z * .0013, 3, sd + 505) - .5f) * 2.f); h = P.baseH + P.hillA * hills * .5f + A * tsm(.07f, .26f, d) * (.5f + .5f * rg); mask = 0; break; }
+    case TS_SPIRE: rg = std::pow(rg, 1.42f) * (.8f + .4f * oNoise(x * .02, z * .02, sd + 7)); break;
+    case TS_CANYON: { const float wx = (oFbm(x * .0009 + 3., z * .0009 + 8., 2, sd + 404) - .5f) * 700.f, d = std::fabs((oFbm((x + wx) * .0013, z * .0013, 3, sd + 505) - .5f) * 2.f); h = P.baseH + P.hillA * hills * .5f + A * tsm(.06f, .34f, d) * (.5f + .5f * rg); mask = 0; break; }
     default: break;
   }
-  if (P.style != TS_CANYON) h += A * mask * (1.f - ld) * (.1f + .9f * rg);
-  return h - ld * P.lakeDepth + bump * (.35f + .65f * mask) * (1.f - ld) + up;
+  if (P.style != TS_CANYON) h += A * mask * (1.f - lm) * (.1f + .9f * rg);
+  return h - ld * P.lakeDepth + bump * (.35f + .15f * mask) * (1.f - ld) + up;
 }
 static float owRaw(double X, double Z, OwW& W) {   // without the levelled ground of the airfields
   owLands(X, Z, W); const float b = oFbm(X * .021 + 13., Z * .021 - 7., 3, owS(20)) - .5f, r2 = oNoise(X * .07, Z * .07, owS(21)) - .5f, bump = b * 9.f + r2 * 2.2f;

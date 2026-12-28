@@ -137,7 +137,7 @@ enum { OW_CLEAR, OW_CLOUDY, OW_FALL, OW_STORM, OW_MIST }; enum { FALL_RAIN, FALL
 struct OwSkyS { float lw[9]; int cls = 0, kind = 0; float left = 30, cover = 0, pr = 0, mist = 0, wind = 0, wet = 0, bolt = 5, thAt = -1, thNear = 0; Rng r{1}; int named = -1; float hereT = 0; };
 static OwSkyS os; static V3 owCl, owCd;
 static const char* const OW_NAME[9] = {"GOLDEN HIGHLANDS", "DUNE SEA", "FROSTBITE", "MIDNIGHT PEAKS", "", "SUNSET VALLEY", "THE GAUNTLET", "RAZOR BADLANDS", "ARCHIPELAGO"};
-static const char* const OW_SUB[9] = {"Green hills and blue lakes", "Dunes, mesas and oases", "Snow peaks and frozen lakes", "Dark ridges and pine woods", "", "Autumn woods and wide lakes", "A winding canyon", "Red needles and cliffs", "Islands in the open sea"};
+static const char* const OW_SUB[9] = {"Green hills and blue lakes", "Dunes, mesas and oases", "Snow peaks and frozen lakes", "Dark ridges and pine woods", "", "Autumn woods and wide lakes", "A winding canyon", "Red buttes and cliffs", "Islands in the open sea"};
 static int owFallOf(int land) { static const int F[9] = {FALL_RAIN, FALL_SAND, FALL_SNOW, FALL_RAIN, FALL_RAIN, FALL_RAIN, FALL_RAIN, FALL_SAND, FALL_RAIN}; return F[land]; }
 static void owNewWeather(bool first) {
   const float a = os.r(); os.cls = first ? (a < .6f ? OW_CLEAR : OW_CLOUDY) : a < .32f ? OW_CLEAR : a < .50f ? OW_CLOUDY : a < .76f ? OW_FALL : a < .90f ? OW_STORM : OW_MIST; static int last = -1; if (!first && os.cls == last) os.cls = last == OW_CLEAR ? OW_FALL : OW_CLEAR; last = os.cls; os.left = first ? 26.f + 14.f * os.r() : 48.f + 46.f * os.r();

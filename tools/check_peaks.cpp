@@ -1,0 +1,13 @@
+// How pointed the mountains are, map by map (and OPEN=1: land by land in the open world).   check_peaks
+//   Looks at every crest and top higher than 35 m over the water: how far it stands above its surroundings 24 m away, and the angle the two flanks make there (180 = flat, 90 = a right-angled edge).
+#define BR_DBG 1
+#include "../native/app/src/main/cpp/game.cpp"
+static void one(const char* n, std::function<float(float, float)> H, float R, float x0, float z0, int only) {
+  std::vector<float> ang, sl, tops; float mx = -1e9f; long crest = 0, high = 0; const float D = 24.f;
+  for (float z = -R; z <= R; z += 12) for (float x = -R; x <= R; x += 12) { const float X = x0 + x, Z = z0 + z, h = H(X, Z); mx = std::max(mx, h); if (h < 35) continue; if (only >= 0) { OwW W; owLands(X, Z, W); if (W.c[0]->land != only || W.w[0] < .8f) continue; } high++; float s = 0, best = 0, g = 0; bool top = true;
+      for (int k = 0; k < 4; k++) { const float a = k * PI_ / 4, dx = std::cos(a) * D, dz = std::sin(a) * D, l = H(X - dx, Z - dz), r = H(X + dx, Z + dz); g = std::max(g, std::fabs(r - l) / (2 * D)); if (l > h || r > h) top = false; if (l < h && r < h) best = std::max(best, (std::atan((h - l) / D) + std::atan((h - r) / D)) * 57.3f); }
+      sl.push_back(std::atan(g) * 57.3f); if (best > 0) { crest++; ang.push_back(best); } if (top) tops.push_back(best); }
+  auto q = [](std::vector<float>& v, float p) { if (v.empty()) return 0.f; std::sort(v.begin(), v.end()); return v[(size_t)(p * (v.size() - 1))]; };
+  int s90 = 0; for (float a : ang) s90 += a > 60; printf("%-18s highest %4.0f m | flanks at crests: middle %3.0f deg, sharpest tenth %3.0f, sharpest 1%% %3.0f | crests sharper than 120 deg: %4.1f%% | tops: %4zu, middle %3.0f deg | slope: middle %2.0f, steepest tenth %2.0f deg | high ground %4.1f%%\n", n, mx, 180 - q(ang, .5f), 180 - q(ang, .9f), 180 - q(ang, .99f), 100. * s90 / std::max((size_t)1, ang.size()), tops.size(), 180 - q(tops, .5f), q(sl, .5f), q(sl, .9f), 100. * high * 144 / (4 * R * R)); }
+int main() { for (int m = 0; m < 9; m++) if (m != MAP_GONE) { terrainSetMap(m); one(MAPS[m].name, [](float x, float z) { return terrainH(x, z); }, 2200, 0, 0, -1); }
+  if (getenv("OPEN")) { owOn = true; ow = OwWorld(); ow.seed = 4242; ow.gen = 1; for (float& r : ow.rar) r = 1; for (int l = 0; l < 9; l++) if (l != MAP_GONE) { float X = 0, Z = 0; int n = 0; for (int i = 0; i < 40000 && !n; i++) { X = (i % 200 - 100) * 900.f; Z = (i / 200 - 100) * 900.f; OwW W; owLands(X, Z, W); if (W.c[0]->land == l && W.w[0] > .99f) n = 1; } one((std::string("open: ") + MAPS[l].name).c_str(), [](float x, float z) { return owH(x, z); }, 1500, X, Z, l); } } return 0; }

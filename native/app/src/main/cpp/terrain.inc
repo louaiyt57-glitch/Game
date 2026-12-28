@@ -14,9 +14,17 @@ static float tfbm(float x, float z, int oct, uint32_t s) {   // 0..1, clusters a
   for (int i = 0; i < oct; i++) { sum += a * tnoise(x, z, s + i * 17u); nrm += a; x = x * 2.03f + 31.7f; z = z * 2.03f - 17.3f; a *= .5f; }
   return sum / nrm;
 }
-static float tridge(float x, float z, int oct, float pw, uint32_t s) {   // ridged multifractal, 0..1: sharp crests, gentler flanks
+// one layer of mountains from a noise value: a crest runs where the noise crosses one half. The crest is a rounded back (R_RND wide) and not a crease, and the small layers, which used to cut
+// every ridge and flank into teeth, keep their average height (R_AVG) but only a part of their ups and downs. So the mountains stand where they always stood, as high as before, only softer.
+static const float R_RND = .42f, R_KEEP[6] = {1.f, .72f, .36f, .16f, .08f, .05f};
+static inline float ridgeLayer(float noise, int i, float pw) {
+  const float u = std::fabs(noise * 2.f - 1.f), n = 1.f - (u < R_RND ? u * u / (2 * R_RND) + R_RND * .5f : u) + .12f * tsm(R_RND * 1.4f, 0.f, u), avg = 1.f / (.62f * pw + .92f);
+  return avg + (std::pow(n, pw) - avg) * R_KEEP[i < 6 ? i : 5];
+}
+static inline float ridgeTop(float r) { r *= 1.07f; return r <= .7f ? std::max(r, 0.f) : .7f + .4f * (1.f - std::exp((.7f - r) / .4f)); }   // the highest tops round off instead of being cut flat
+static float tridge(float x, float z, int oct, float pw, uint32_t s) {   // ridged multifractal, 0..1: rounded crests, gentle flanks
   float a = .5f, sum = 0, nrm = 0;
-  for (int i = 0; i < oct; i++) { float n = 1.f - std::fabs(tnoise(x, z, s + i * 29u) * 2.f - 1.f); sum += a * std::pow(n, pw); nrm += a; x = x * 2.07f + 11.3f; z = z * 2.07f - 23.9f; a *= .5f; }
+  for (int i = 0; i < oct; i++) { sum += a * ridgeLayer(tnoise(x, z, s + i * 29u), i, pw); nrm += a; x = x * 2.07f + 11.3f; z = z * 2.07f - 23.9f; a *= .5f; }
   return sum / nrm;
 }
 
@@ -32,7 +40,7 @@ static const TP TERR[9] = {
   {11, 14, 14, .0042f, 190, .0021f, .52f, 2.0f, .44f, 30, 3, TS_HILLS, 150, .86f},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   {89, 10, 16, .0038f, 150, .0019f, .58f, 1.8f, .50f, 34, 3, TS_HILLS, 130, .84f},     // Sunset valley: soft hills, wide lakes
   {97, 8, 6, .0050f, 215, .0021f, .50f, 2.0f, 0.f, 0, 2, TS_CANYON, 99999, .85f},      // Gauntlet: a winding canyon between high walls
-  {113, 14, 12, .0045f, 170, .0028f, .50f, 3.0f, .42f, 24, 3, TS_SPIRE, 99999, .85f},  // Badlands: needles and cliffs
+  {113, 14, 12, .0045f, 170, .0028f, .50f, 2.2f, .42f, 24, 3, TS_SPIRE, 99999, .85f},  // Badlands: tall rounded buttes
   {131, -16, 16, .0040f, 170, .0025f, .52f, 2.0f, 0.f, 0, 0, TS_ISLES, 120, .78f},     // Archipelago: islands in open sea
 };
 static const TPal TPAL[9] = {   // shore, low, mid, rock, high, bed, deep, water: colours measured by eye against photographs
@@ -74,23 +82,23 @@ static float terrainH(float x, float z) {
   float hills = clampf((tfbm(x * P.hillF, z * P.hillF, 5, P.seed) - .5f) * 3.2f, -1.4f, 1.4f);
   float h = P.baseH + P.hillA * hills;
   float mm = tfbm(x * P.mtnF * .22f + 71.f, z * P.mtnF * .22f - 33.f, 3, P.seed + 101);
-  float mask = tsm(P.mtnTh - .06f, P.mtnTh + .10f, mm);
-  float rg = clampf((tridge(x * P.mtnF, z * P.mtnF, 6, P.ridgeP, P.seed + 202) - .22f) / .5f, 0.f, 1.f);
-  float ld = 0;
-  if (P.lakeTh > 0) { float lk = tfbm(x * .0016f + 5.f, z * .0016f - 9.f, 3, P.seed + 303); ld = tsm(P.lakeTh + .03f, P.lakeTh - .05f, lk); }
+  float mask = tsm(P.mtnTh - .09f, P.mtnTh + .13f, mm);
+  float rg = ridgeTop((tridge(x * P.mtnF, z * P.mtnF, 6, P.ridgeP, P.seed + 202) - .22f) / .5f);
+  float ld = 0, lm = 0;   // lm: mountains step back from a lake before its shore, so no knife edge is left between two lakes
+  if (P.lakeTh > 0) { float lk = tfbm(x * .0016f + 5.f, z * .0016f - 9.f, 3, P.seed + 303); ld = tsm(P.lakeTh + .03f, P.lakeTh - .05f, lk); lm = tsm(P.lakeTh + .085f, P.lakeTh - .05f, lk); }
   switch (P.style) {
     case TS_MESA: { float t = rg * 5.f; rg = (std::floor(t) + tsm(.55f, .92f, t - std::floor(t))) / 5.f; break; }   // flat-topped steps
-    case TS_SPIRE: rg = std::pow(rg, 1.5f) * (.8f + .4f * tnoise(x * .02f, z * .02f, P.seed + 7)); break;               // needles
+    case TS_SPIRE: rg = std::pow(rg, 1.42f) * (.8f + .4f * tnoise(x * .02f, z * .02f, P.seed + 7)); break;               // buttes
     case TS_CANYON: {
       float wx = (tfbm(x * .0009f + 3.f, z * .0009f + 8.f, 2, P.seed + 404) - .5f) * 700.f;   // domain warp makes the canyon wind
       float d = std::fabs((tfbm((x + wx) * .0013f, z * .0013f, 3, P.seed + 505) - .5f) * 2.f);
-      float wall = tsm(.07f, .26f, d);
+      float wall = tsm(.06f, .34f, d);
       h = P.baseH + P.hillA * hills * .5f + P.mtnA * wall * (.5f + .5f * rg); mask = 0; break; }
     default: break;
   }
-  if (P.style != TS_CANYON) h += P.mtnA * mask * (1.f - ld) * (.1f + .9f * rg);
+  if (P.style != TS_CANYON) h += P.mtnA * mask * (1.f - lm) * (.1f + .9f * rg);
   h -= ld * P.lakeDepth;
-  { float b = tfbm(x * .021f + 13.f, z * .021f - 7.f, 3, P.seed + 909) - .5f, r2 = tnoise(x * .07f, z * .07f, P.seed + 919) - .5f; h += (b * 9.f + r2 * 2.2f) * (.35f + .65f * mask) * (1.f - ld); }   // fine bumps, knolls and gullies
+  { float b = tfbm(x * .021f + 13.f, z * .021f - 7.f, 3, P.seed + 909) - .5f, r2 = tnoise(x * .07f, z * .07f, P.seed + 919) - .5f; h += (b * 9.f + r2 * 2.2f) * (.35f + .15f * mask) * (1.f - ld); }   // fine bumps, knolls and gullies
   float spawnH = P.style == TS_ISLES ? 6.f : P.baseH + 2.f;
   h = lerpf(spawnH, h, flat);
   h = terrainLevel(x, z, h);
