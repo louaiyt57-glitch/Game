@@ -1,7 +1,7 @@
 // ---- bgwork.inc: one background thread for work that used to stop a frame: terrain rings and detailed trees are computed there, and the main thread only
 // uploads the finished arrays. Jobs may read the terrain parameters, so whoever changes those (map, level, airbase, pads) calls bgWait() first.
 struct BgJob { std::function<void()> run; std::atomic<bool> done{false}; };
-// A second thread (lane 1) grows the open world's trees and boulders, so that a slow piece of country never keeps the terrain rings waiting.
+// A second thread (lane 1) grows the open world's trees, so that a slow piece of country never keeps the terrain rings waiting.
 struct BgWorker { std::mutex m; std::condition_variable cv, idle; std::vector<BgJob*> q; int open = 0; bool started = false; };
 static BgWorker& bgw(int lane = 0) { static BgWorker* w = new BgWorker[2]; return w[lane]; }   // never destroyed: the thread may outlive static destructors
 #if defined(BR_DBG) && !defined(BR_ASYNC)

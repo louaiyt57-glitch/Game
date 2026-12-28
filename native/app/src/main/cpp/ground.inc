@@ -1,6 +1,6 @@
 // ---- ground.inc: the shader that paints the land, and which version of it each piece of land needs. Included from gfx.inc.
 // The land fills most of the screen, so this is where the frame time goes. Three things keep it cheap without changing the picture:
-//   1. what does not change is not computed again: the shadows that hills, trees, rocks and buildings throw on the ground are baked into a map seen from above
+//   1. what does not change is not computed again: the shadows that hills, trees and buildings throw on the ground are baked into a map seen from above
 //      (shadowPass in play.inc) and read with one texture look-up; haze, snow and base colour are worked out per vertex;
 //   2. every block of land is drawn with the smallest version that covers it (enum below), so nobody pays for runway markings, wet shores or engine light far from them;
 //   3. colour and light run in half precision, which phone GPUs do at twice the speed. Positions stay in full precision.

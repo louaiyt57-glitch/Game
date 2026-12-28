@@ -42,35 +42,31 @@ static void owScenery(Gen& G, Rng& rnd, double X0, double Z0) {
   G.setCell(0); const int N = 18; const float st = (float)OWC / N, lx = (float)(X0 - gOX), lz = (float)(Z0 - gOZ); const std::shared_ptr<OwSite> S0 = owSiteAt((int64_t)std::floor((X0 + 120) / OW_SITE), (int64_t)std::floor((Z0 + 120) / OW_SITE)); const OwSite& Q0 = *S0; const float sx = (float)(X0 - Q0.x), sz = (float)(Z0 - Q0.z); const bool nearS = Q0.ok && std::fabs(sx + 120) < 900 && std::fabs(sz + 120) < 900;
   auto road = [&](float x, float z, float m) { if (!nearS || Q0.road.empty()) return false; const int i = (int)((x + 700.f) / RD_S * RD_N), j = (int)((z + 700.f) / RD_S * RD_N); return i >= 0 && j >= 0 && i < RD_N && j < RD_N && Q0.road[j * RD_N + i] < (uint8_t)std::min(254.f, m / RD_R * 255.f); };
   auto base = [&](float x, float z, float m) { return nearS && owNearBase(Q0, x, z, m); };
-  OwW C; owLands(X0 + OWC / 2, Z0 + OWC / 2, C); bool wood = false; for (int i = 0; i < C.n; i++) wood = wood || LSTYLE[C.c[i]->land].tree; float rk = 0; for (int i = 0; i < C.n; i++) rk += LSTYLE[C.c[i]->land].rock * C.w[i];
+  OwW C; owLands(X0 + OWC / 2, Z0 + OWC / 2, C); bool wood = false; for (int i = 0; i < C.n; i++) wood = wood || LSTYLE[C.c[i]->land].tree;
   auto pick = [&](const OwW& W, float q) { int k = 0; for (int i = 0; i < W.n; i++) { k = i; if ((q -= W.w[i]) <= 0) break; } return W.c[k]->land; };   // near a border plants of both lands stand mixed
   if (wood) for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) { const float u = (i + rnd()) * st, v = (j + rnd()) * st, a = rnd(), q = rnd(), e = rnd(); const double X = X0 + u, Z = Z0 + v; const float w = oFbm(X * .0052 + 40., Z * .0052 + 12., 3, owS(50)), p = tsm(.47f, .60f, w); if (a > .74f && w < .40f) continue; if (a > p * .66f + .012f + .05f) continue;
       OwW W; owLands(X, Z, W); const LandStyle& L = LSTYLE[pick(W, e)]; if (!L.tree) continue; const float x = lx + u, z = lz + v, want = (p * .66f + .012f) * L.density; const bool bush = a > want; if (bush && !(a < want + .05f * tsm(.40f, .5f, w) && q < .8f)) continue;
       const float h = terrainH(x, z); if (h < OW_WL + (bush ? 2.f : 3.f) || h > L.treeMaxH + (bush ? 0.f : (q - .5f) * 40.f) || base(sx + u, sz + v, bush ? 8.f : 16.f) || road(sx + u, sz + v, 7.f) || terrainN(x, z).y < .80f) continue;
       if (bush) landBush(G, rnd, L, x, z, .7f + rnd() * .7f); else landTree(G, rnd, L, x, z, (.72f + .75f * q * q) * (.8f + .3f * p)); }
-  const int rocks = (int)std::lround((3.f + rnd() * 5.f) * rk); for (int i = 0; i < rocks; i++) { const float u = rnd() * (float)OWC, v = rnd() * (float)OWC, x = lx + u, z = lz + v, r = 1.4f + rnd() * rnd() * rnd() * 11; if (terrainH(x, z) < OW_WL + .5f || base(sx + u, sz + v, 12.f) || road(sx + u, sz + v, 9.f)) continue; rock(G, rnd, LSTYLE[C.c[0]->land], x, z, r);
-    const int peb = 2 + (int)(rnd() * 5.f); for (int q = 0; q < peb; q++) { const float a = rnd() * 6.283f, d = r * (1.0f + rnd() * 1.6f) + 1.f, px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > OW_WL + .5f) rock(G, rnd, LSTYLE[C.c[0]->land], px, pz, r * (.12f + rnd() * .3f)); } }
   // the same thinning as on the maps (landThin): crowns that stand too close lose a neighbour, some groves stay close, others open into clearings
   std::vector<TInst>& T = G.trees; if (T.size() > 1) { struct Ord { float key, gap; int i; }; std::vector<Ord> o; for (int i = 0; i < (int)T.size(); i++) { const TInst& t = T[i]; const bool edge = t.pos.y < OW_WL + 7.f; const float open = tsm(.40f, .66f, oNoise((gOX + t.pos.x) * .0085, (gOZ + t.pos.z) * .0085, owS(51))); o.push_back({(edge ? 1.f : 0.f) + .8f * t.tint + t.h * .012f, (t.kind == TR_BUSH ? 9.f : 13.5f + 9.f * open) * (edge ? .72f : 1.f), i}); }
     std::sort(o.begin(), o.end(), [](const Ord& a, const Ord& b) { return a.key != b.key ? a.key > b.key : a.i < b.i; }); std::vector<char> keep(T.size(), 0); std::vector<int> in; for (const Ord& q : o) { bool ok = true; for (int k : in) { const float dx = T[k].pos.x - T[q.i].pos.x, dz = T[k].pos.z - T[q.i].pos.z; if (dx * dx + dz * dz < q.gap * q.gap) { ok = false; break; } } if (ok) { keep[q.i] = 1; in.push_back(q.i); } }
     size_t w = 0; for (size_t i = 0; i < T.size(); i++) if (keep[i]) T[w++] = T[i]; T.resize(w); }
 }
 struct OwCellData { TreeCell c; MeshData far; };
-struct OwJob : BgJob { int64_t ci = 0, cj = 0; std::vector<OwCellData> cells; std::vector<std::pair<int, MeshData>> rocks; std::vector<Stone> stones; };
+struct OwJob : BgJob { int64_t ci = 0, cj = 0; std::vector<OwCellData> cells; };
 static OwJob owJob; static bool owJobOn = false;
 static void owChunkMake(OwJob& J) {   // everything but the upload
 #ifdef BR_DBG
   gDbgTrees.clear();
 #endif
-  J.cells.clear(); J.rocks.clear(); J.stones.clear(); Rng rnd(owMix(((uint64_t)owS(52) << 32) ^ ((uint64_t)J.ci * 73856093ull) ^ ((uint64_t)J.cj * 19349663ull))); Gen G(rnd, MAPS[0], 1); const double X0 = J.ci * OWC, Z0 = J.cj * OWC; owScenery(G, rnd, X0, Z0);
+  J.cells.clear(); Rng rnd(owMix(((uint64_t)owS(52) << 32) ^ ((uint64_t)J.ci * 73856093ull) ^ ((uint64_t)J.cj * 19349663ull))); Gen G(rnd, MAPS[0], 1); const double X0 = J.ci * OWC, Z0 = J.cj * OWC; owScenery(G, rnd, X0, Z0);
   const float mx = (float)(X0 + OWC / 2 - gOX), mz = (float)(Z0 + OWC / 2 - gOZ); std::vector<Vert> v;
   for (int q = 0; q < 4; q++) { OwCellData D; v.clear(); V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f); float sn = 0; for (const TInst& T : G.trees) { if (((T.pos.x > mx) | (T.pos.z > mz) << 1) != q) continue; D.c.t.push_back(T); stampFar(v, T); sn += T.snow; const float w = T.w * .5f; lo = V3(std::min(lo.x, T.pos.x - w), std::min(lo.y, T.pos.y), std::min(lo.z, T.pos.z - w)); hi = V3(std::max(hi.x, T.pos.x + w), std::max(hi.y, T.pos.y + T.h), std::max(hi.z, T.pos.z + w)); }
     if (v.empty()) continue; D.c.c = (lo + hi) * .5f; D.c.r = (hi - lo).len() * .5f; D.c.snow = sn / D.c.t.size(); OwW W; owLands(gOX + D.c.c.x, gOZ + D.c.c.z, W); V3 tr; float s = 0; for (int i = 0; i < W.n; i++) if (LSTYLE[W.c[i]->land].tree) { tr += rgbV(LSTYLE[W.c[i]->land].trunk) * W.w[i]; s += W.w[i]; } D.c.trunk = s > .001f ? tr * (1.f / s) : rgbV(0x5a3f2a); weldMesh(v, D.far); J.cells.push_back(std::move(D)); }
-  for (auto& e : G.acc) if (!e.second.empty()) { J.rocks.emplace_back(e.first % 16, MeshData()); weldMesh(e.second, J.rocks.back().second); } J.stones = G.stones;
 }
 static void owAdopt(OwJob& J, bool fade) {
   Chunk* c = newChunk("", (int)J.ci, (int)J.cj); for (OwCellData& D : J.cells) { D.c.far = uploadMesh(D.far.v, D.far.i); D.c.born = fade ? S.t : -1e9f; c->trees.push_back(std::move(D.c)); } J.cells.clear();
-  for (auto& r : J.rocks) { StaticMesh m; m.key = r.first; m.m = uploadMesh(r.second.v, r.second.i, r.second.s); m.m.c = m.m.c * WK; m.m.r *= WK; c->meshes.push_back(m); } c->stones = J.stones;
 }
 static void owDrawTree(const TreeCell& q, bool near) {   // every group has its own bark and snow; a group that has just been made rises out of the ground, a kilometre away
   glUniform3f(wU[U_TINT], q.trunk.x, q.trunk.y, q.trunk.z); glUniform3f(wU[U_EMIS], q.snow, 0, 0); const float k = clampf((S.t - q.born) / 1.6f, 0.f, 1.f), y = -26.f * (1 - k) * (1 - k); drawMesh(near ? q.near : q.far, near ? mTrans(q.nx, y, q.nz) : mTrans(q.fx, y, q.fz));
@@ -120,7 +116,7 @@ static void owRebase() {
   auto mv = [&](V3& p) { p.x -= dx; p.z -= dz; }; auto bx = [&](AABB& b) { b.x0 -= dx; b.x1 -= dx; b.z0 -= dz; b.z1 -= dz; };
   for (V3* p : {&shipPos, &camPos, &camLook, &chP, &chL, &vCamP, &vCamL, &ms.p, &expLightPos, &env.pl0, &env.pl1, &lockPos, &prevLock, &hitMarkP, &dr.p, &dr.safeP, &dr.known, &ramp.p, &wave.p, &wxCam, &wxDrift, &clAt, &shAt}) mv(*p);
   for (TLevel& T : tlv) { T.cx -= dx; T.cz -= dz; T.ox -= dx; T.oz -= dz; } for (auto& L : tBlk) for (TBlk& b : L) mv(b.c);
-  for (Chunk* c : chunks) { c->ox -= dx; c->oz -= dz; for (StaticMesh& m : c->meshes) mv(m.m.c); for (Stone& s : c->stones) mv(s); for (AABB& b : c->ob) bx(b); for (TreeCell& q : c->trees) { mv(q.c); q.fx -= dx; q.fz -= dz; q.nx -= dx; q.nz -= dz; for (TInst& t : q.t) mv(t.pos); }
+  for (Chunk* c : chunks) { c->ox -= dx; c->oz -= dz; for (StaticMesh& m : c->meshes) mv(m.m.c); for (AABB& b : c->ob) bx(b); for (TreeCell& q : c->trees) { mv(q.c); q.fx -= dx; q.fz -= dz; q.nx -= dx; q.nz -= dz; for (TInst& t : q.t) mv(t.pos); }
     for (Target* t : c->tg) { t->px -= dx; t->pz -= dz; mv(t->center); bx(t->b); bx(t->b0); } }
   for (Pool* p : {&pFire, &pSmoke, &pRing, &pGlow, &pDust}) for (Particle& q : p->p) mv(q.pos); for (Trail& t : trails) for (TrPt& q : t.t) mv(q.p); for (Frag& f : frags) mv(f.p); for (Scorch& s : scorch) { mv(s.c); for (int i = 0; i < s.n; i++) { s.v[i].x -= dx; s.v[i].z -= dz; } } for (Shell& s : shells) mv(s.p);
   for (auto& T : tipTrail) for (TrailPt& q : T) mv(q.p); for (WakePt& q : wakeT) mv(q.p); for (auto& T : vTracks) for (TrackPt& q : T) mv(q.p); for (Debris& q : debris) mv(q.pos); for (Delayed& q : delayed) mv(q.pos); for (Clone& q : clones) mv(q.p); for (WreckBit& q : wreck) mv(q.pos); for (Shot& q : shots) mv(q.p); for (Flare& q : flares) mv(q.p); for (Bolt& q : bolts) { mv(q.a); mv(q.b); }

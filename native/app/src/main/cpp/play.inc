@@ -599,7 +599,7 @@ static void distCull() {
   for (Target* t : targets) { if (!t->alive && !(t->cT >= 0 && t->cT < 1)) continue; t->visible = cp.dist(t->center) < far; }
 }
 static void resizeFbo();
-// Adaptive quality: only the resolution of the 3D picture moves (the interface is always drawn at full resolution). Shadows, effects, trees, boulders, mountains and
+// Adaptive quality: only the resolution of the 3D picture moves (the interface is always drawn at full resolution). Shadows, effects, trees, mountains and
 // view distance stay as they are at every step. The step is kept in the save file, so a phone settles once and starts there the next time.
 //   step 0..5: 100, 90, 82, 74, 67, 67% render scale (never below what the game used before); multisampling 4x, from step 3 on 2x, at the last step the post pass smooths edges alone
 static const int PERF_N = 6; static const float PERF_K[PERF_N] = {1.f, .90f, .82f, .74f, .67f, .67f};
@@ -759,7 +759,7 @@ static void drawTrees(bool shadow) {
     const bool near = !shadow && o.q->near.vbo && o.d < R; if (owOn) owDrawTree(*o.q, near); else drawMesh(near ? o.q->near : o.q->far, M4()); }
 }
 static void drawPlayer(const M4& base, float flameL, bool on); static void drawRamp();
-static void drawStaticCasters() {   // everything that stands still: land, rocks, props, trees, outposts
+static void drawStaticCasters() {   // everything that stands still: land, props, trees, outposts
   { Mat tm; tm.vc = true; setMat(tm); drawTerrain(camPos, 2); }
   { M4 sm = mScale(WK, WK, WK); int cur = -1;
     for (int key = 0; key < K_N; key++) for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !clipVisible(m.m.c, m.m.r)) continue; if (cur != key) { setMat(matK[key]); cur = key; } drawMesh(m.m, c->ox != 0 || c->oz != 0 ? mul(mTrans(c->ox, 0, c->oz), sm) : sm); } }
@@ -867,9 +867,9 @@ static void renderScene() {
   landTex(true); drawLand(camPos, fogFar, useLand); landTex(false); if (owOn) owUnbind(); useW(WV_OBJECT);
   // static world meshes grouped by material
   { M4 sm = mScale(WK, WK, WK);
-    for (int key = 0; key < K_N; key++) { int bound = -1; const bool rock = key == K_ROCK; if (rock) landTex(true);   // boulders are painted like the land they lie on (but are no terrain ring: useLand switches the gliding off)
+    for (int key = 0; key < K_N; key++) { bool bound = false;
       for (Chunk* c : chunks) for (auto& m : c->meshes) { if (m.key != key || !m.vis) continue; const V3 mc = m.m.c; const float mr = m.m.r; if (!clipVisible(mc, mr) || horizonHides(mc, mr, mc.y + mr) || (fogK > 0 && mc.dist(camPos) - mr > fogFar)) continue;
-        const int v = rock ? groundVariant(mc, V3(mr, mr * .5f, mr), camPos, false) : WV_OBJECT; if (v != bound) { bound = v; if (rock) useLand(v); else setMat(matK[key]); } drawMesh(m.m, c->ox != 0 || c->oz != 0 ? mul(mTrans(c->ox, 0, c->oz), sm) : sm); } if (rock) { landTex(false); if (owOn) owUnbind(); useW(WV_OBJECT); } } }
+        if (!bound) { bound = true; setMat(matK[key]); } drawMesh(m.m, c->ox != 0 || c->oz != 0 ? mul(mTrans(c->ox, 0, c->oz), sm) : sm); } } }
   drawTrees(false); useW(WV_OBJECT);
   if (fogK > 0) fogScale(.45f);
   // targets (opaque parts)

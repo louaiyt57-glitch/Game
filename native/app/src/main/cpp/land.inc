@@ -1,16 +1,16 @@
-// ---- land.inc: what sits on the terrain. No buildings: groves of trees, boulders, small military outposts (the mission targets)
+// ---- land.inc: what sits on the terrain. No buildings: groves of trees, small military outposts (the mission targets)
 // and tanks that patrol the slopes. Everything here is authored in final world units (the Gen builders divide by WK on flush).
 static bool nearCourse(float x, float z);
 static bool baseNear(float x, float z, float m); static bool roadNear(float x, float z, float m);   // airbase.inc
 #include "airbase.inc"
 
-struct LandStyle { int tree; uint32_t leaf, leaf2, trunk; float density, rock; uint32_t rockC; float treeMaxH; float snow = 0; float warm = .02f; };   // snow: how much snow sits on the upward faces of trees and rocks
+struct LandStyle { int tree; uint32_t leaf, leaf2, trunk; float density, rock; uint32_t rockC; float treeMaxH; float snow = 0; float warm = .02f; };   // snow: how much snow sits on the upward faces of trees
 static const LandStyle LSTYLE[9] = {
   {2, 0x566e32, 0x3f582a, 0x5a3f2a, 1.0f, .7f, 0x8a8480, 120},              // Highlands: broadleaf + pine
-  {0, 0, 0, 0, 0, 1.0f, 0xb88a54, 0},                                         // Dune sea: no trees, sandstone boulders
+  {0, 0, 0, 0, 0, 1.0f, 0xb88a54, 0},                                         // Dune sea: no trees
   {1, 0x3e5a44, 0x2e4a3a, 0x4a3a30, .9f, .6f, 0x9aa8b6, 90, .85f},           // Frostbite: dark pines under snow
   {1, 0x3c5a42, 0x2e4a3c, 0x3a3028, .9f, .8f, 0x6a6e78, 110},                // Midnight: dark pines in moonlight
-  {0, 0, 0, 0, 0, 1.2f, 0x2a2220, 0},                                         // Ash caldera: charred boulders
+  {0, 0, 0, 0, 0, 1.2f, 0x2a2220, 0},                                         // Ash caldera: bare
   {2, 0x7a7e34, 0x94742c, 0x5a3f2a, .9f, .6f, 0x8a7a70, 110, 0, .30f},      // Sunset valley: autumn woods
   {1, 0x44603a, 0x36523a, 0x4a3a30, .5f, 1.3f, 0x6a6e70, 90},                // Gauntlet: pines on the canyon floor
   {0, 0, 0, 0, 0, 1.3f, 0x8a5238, 0},                                         // Razor badlands: red rock
@@ -38,13 +38,10 @@ static void landTree(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, flo
   const float h = (pine ? 15 + rnd() * 13 : 12 + rnd() * 9) * sc; landPlant(G, rnd, L, x, z, pine ? TR_PINE : TR_BROAD, h, h * (pine ? .85f + rnd() * .3f : .92f + rnd() * .35f));
 }
 static void landBush(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float sc) { float h = sc * (3.2f + rnd() * 2.f); landPlant(G, rnd, L, x, z, TR_BUSH, h, h * (1.2f + rnd() * .5f)); }
-static void rock(Gen& G, Rng& rnd, const LandStyle& L, float x, float z, float r) {
-  floraBuild(); const float sy = .75f + rnd() * .6f; V3 s(r * 2.2f * (.8f + rnd() * .5f), r * 2.2f * sy, r * 2.2f * (.8f + rnd() * .5f)); uint8_t c[4]; terrainColor(gH(x, z) + 1, 1.f, 0, x, z, c);
-  const int cell = G.cellId; G.setCell(100 + ((int)std::floor(x / 180.f) + 512) * 1024 + (int)std::floor(z / 180.f) + 512);   // perf: boulders are batched per 180 m square, so the ones behind you (and outside the shadow box) are skipped
-  stampRock(G.batch(K_ROCK), (int)(rnd() * 2) & 1, r > 3.2f ? 1 : 0, V3(x, gH(x, z) - r * .30f, z), rnd() * 6.283f, s, V3(c[0] / 255.f, c[1] / 255.f, c[2] / 255.f), .35f + .6f * rnd()); G.setCell(cell);
-  if (r > .30f) { Stone s_ = rockLast; s_.y = r; if (s_.top > gH(x, z)) G.stones.push_back(s_); }
-}
-// woods, meadows and boulders for the square [cx +- half, cz +- half]
+// there are no loose rocks on the land any more (the user had them removed): nothing is drawn, nothing can be hit. The random numbers they used are still drawn, so that the trees,
+// targets and enemies of the nine maps stand exactly where they stood before
+static void noRock(Rng& rnd) { for (int i = 0; i < 6; i++) rnd(); }
+// woods and meadows for the square [cx +- half, cz +- half]
 static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int mapIdx, float density) {
   const LandStyle& L = LSTYLE[mapIdx]; G.setCell(0); auto clear = [&](float x, float z) { return std::hypot(x, z - 561) < 60 || std::hypot(x, z) < 60; };
   if (L.tree && L.density > 0) {   // a woodland map: trees stand close together where the noise says forest, thin out toward its edge, and leave open meadows between
@@ -56,14 +53,14 @@ static void landScenery(Gen& G, Rng& rnd, float cx, float cz, float half, int ma
   int rocks = (int)std::lround((7 + rnd() * 8) * L.rock * density);
   for (int i = 0; i < rocks; i++) {
     float x = cx + (rnd() * 2 - 1) * half, z = cz + (rnd() * 2 - 1) * half; if (terrainH(x, z) < gTP.wl + .5f || baseNear(x, z, 12.f) || roadNear(x, z, 9.f)) continue;
-    float r = 1.4f + rnd() * rnd() * rnd() * 11; rock(G, rnd, L, x, z, r);
-    int peb = 2 + (int)(rnd() * 5.f); for (int q = 0; q < peb; q++) { float a = rnd() * 6.283f, d = r * (1.0f + rnd() * 1.6f) + 1.f, px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > gTP.wl + .5f) rock(G, rnd, L, px, pz, r * (.12f + rnd() * .3f)); }
+    float r = 1.4f + rnd() * rnd() * rnd() * 11; noRock(rnd);
+    int peb = 2 + (int)(rnd() * 5.f); for (int q = 0; q < peb; q++) { float a = rnd() * 6.283f, d = r * (1.0f + rnd() * 1.6f) + 1.f, px = x + std::cos(a) * d, pz = z + std::sin(a) * d; if (terrainH(px, pz) > gTP.wl + .5f) { rnd(); noRock(rnd); } }
   }
 }
 
 // perf: about half of the woods' trees are taken out again, the way a forester would: where crowns stand closest together, one of the neighbours goes. The spacing follows
 // a slow noise, so some groves stay close and others open into clearings; lone trees always stay, and those near water, roads, the airbase and outposts stand closer.
-// Works on the finished list and draws nothing from the level's random numbers, so targets, boulders and enemies are placed exactly as before.
+// Works on the finished list and draws nothing from the level's random numbers, so targets and enemies are placed exactly as before.
 static const float TREE_GAP = 1.f;
 static void landThin(std::vector<TInst>& T) {
   if (T.size() < 2) return; const float CELL_ = 24.f; const uint32_t sd = 7700u + (uint32_t)SAVE.map; struct Ord { float key, gap; int i; }; std::vector<Ord> o; o.reserve(T.size());

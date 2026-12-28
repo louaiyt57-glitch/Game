@@ -123,7 +123,7 @@ static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CE
 static const float CSIZE = CELL * WK * CHK;
 
 // ---- materials per generation key
-enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_ROCK, K_N };
+enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_N };
 static Mat matK[K_N], matHaz, matTower, matHouseT, matRoofT, matGround, matCityTint[5];
 static GLuint texWallT[4] = {0, 0, 0, 0}, texConcT = 0, texHazT = 0, texGroundT = 0, texDarkT = 0, texRustT = 0; static int curMapIdx = -1;
 static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt = false;
@@ -145,7 +145,7 @@ struct Target {
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
 #include "flora.inc"
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<Stone> stones; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -328,7 +328,7 @@ static void applyMap(int mi) {
     for (int i = 0; i < 4; i++) { texWallT[i] = texWall(M.walls[i], 11 + i * 13, M.lit, M.wdark); matK[K_W0 + i].tex = texWallT[i]; }
     texConcT = texConc(M.conc); matK[K_CONC].tex = texConcT; matK[K_DARK].tint = rgbV(M.dark); matK[K_RUST].tint = rgbV(M.rust);
   }
-  matK[K_VC].vc = true; matK[K_ROCK].vc = true;
+  matK[K_VC].vc = true;
   matK[K_TLEAF].tint = rgbV(0x4f9a3c); matK[K_TTRUNK].tint = rgbV(0x7a5230);
   matK[K_RMARK].tint = rgbV(0xece2b0); matK[K_RMARK].emis = rgbV(0x22200e); matK[K_ROOFC].tint = rgbV(0x5a5d62);
   matHaz = Mat(); matHaz.tex = texHazT; matHaz.emis = rgbV(0x3a2200);
@@ -345,7 +345,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees; std::vector<Stone> stones;   // stones: what a car can hit or climb over
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees;
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;
@@ -515,7 +515,7 @@ struct Gen {
   void flush(Chunk& ch) {
     for (auto& e : acc) { StaticMesh sm; sm.key = e.first % 16; sm.m = makeMesh(e.second); sm.m.c = sm.m.c * WK; sm.m.r *= WK; ch.meshes.push_back(sm); }
     for (auto& o : ob) { o.x0 *= WK; o.x1 *= WK; o.y0 *= WK; o.y1 *= WK; o.z0 *= WK; o.z1 *= WK; }
-    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob; ch.stones = stones;
+    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob;
     for (Target* t : tg) {
       if (!t->tank) { t->px *= WK; t->pz *= WK; t->sc = WK; t->center = t->center * WK; t->b.x0 *= WK; t->b.x1 *= WK; t->b.y0 *= WK; t->b.y1 *= WK; t->b.z0 *= WK; t->b.z1 *= WK; t->h *= WK; t->w *= WK; t->d *= WK; }
       for (auto& p : t->parts) if (p.owns) p.mesh = &p.own;

@@ -59,7 +59,7 @@ static Env env;
 static M4 gVP; static V3 gCam, gCamF; static float gFov = 62;
 
 // perf: triangles are built as loose corners, three vertices each; identical corners are merged here and drawn through an index buffer, so the GPU transforms
-// every vertex once instead of up to six times (planes, trees and boulders shrink to a third or less). Same triangles, same order, same picture.
+// every vertex once instead of up to six times (planes and trees shrink to a third or less). Same triangles, same order, same picture.
 struct MeshData { std::vector<Vert> v; std::vector<unsigned short> i, s; };   // i empty: draw v as it is. s: the same triangles for the shadow maps, which only care about positions: corners that differ in normal or colour alone are one vertex there
 static void weldMesh(const std::vector<Vert>& s, MeshData& o) {
   o.v.clear(); o.i.clear(); o.s.clear(); const size_t n = s.size(); size_t cap = 64; while (cap < n * 2) cap <<= 1; std::vector<int> tab(cap, -1); o.i.reserve(n);
