@@ -1,5 +1,6 @@
 // Android NativeActivity platform layer: EGL context, touch input, main loop.
 #include <EGL/egl.h>
+#include <jni.h>
 #include <android/input.h>
 #include <SLES/OpenSLES.h>
 #include <SLES/OpenSLES_Android.h>
@@ -12,6 +13,9 @@
 #include <string>
 
 #include "game.h"
+#include <android/multinetwork.h>
+#include <android/window.h>
+#include <cstring>
 
 
 // ---- audio: one OpenSL ES buffer-queue player fed by gameAudioMix()
@@ -56,7 +60,56 @@ struct Platform {
   int width = 0, height = 0;
   bool ready = false;
   bool focused = false;
+  float hzMax = 0, hzNow = 0, hzAsked = 0; double hzT = -10;
 };
+
+// ---- refresh rate. The screen's rates are read from the system; the game then asks for the one chosen in the settings (Android 11 and later; before that the phone decides).
+static JNIEnv* jni(android_app* app) {
+  JNIEnv* e = nullptr; JavaVM* vm = app->activity->vm; if (vm->GetEnv((void**)&e, JNI_VERSION_1_6) == JNI_OK) return e;
+  return vm->AttachCurrentThread(&e, nullptr) == JNI_OK ? e : nullptr;   // detached again when android_main returns
+}
+static void readScreen(android_app* app, float& highest, float& current) {
+  JNIEnv* e = jni(app); if (!e || e->PushLocalFrame(32) < 0) return;
+  auto call = [&](jobject o, const char* name, const char* sig) -> jobject { if (!o || e->ExceptionCheck()) return nullptr; jmethodID m = e->GetMethodID(e->GetObjectClass(o), name, sig); return m ? e->CallObjectMethod(o, m) : nullptr; };
+  auto num = [&](jobject o, const char* name) -> float { if (!o || e->ExceptionCheck()) return 0; jmethodID m = e->GetMethodID(e->GetObjectClass(o), name, "()F"); const float v = m ? e->CallFloatMethod(o, m) : 0; return e->ExceptionCheck() ? 0 : v; };
+  auto width = [&](jobject o) -> int { if (!o || e->ExceptionCheck()) return 0; jmethodID m = e->GetMethodID(e->GetObjectClass(o), "getPhysicalWidth", "()I"); const int v = m ? e->CallIntMethod(o, m) : 0; return e->ExceptionCheck() ? 0 : v; };
+  jobject disp = call(call(app->activity->clazz, "getWindowManager", "()Landroid/view/WindowManager;"), "getDefaultDisplay", "()Landroid/view/Display;");
+  current = num(disp, "getRefreshRate");
+  if (highest <= 0) { jobject mode = call(disp, "getMode", "()Landroid/view/Display$Mode;"); jobjectArray all = (jobjectArray)call(disp, "getSupportedModes", "()[Landroid/view/Display$Mode;"); const int w = width(mode);
+    highest = std::max(current, num(mode, "getRefreshRate")); if (all && !e->ExceptionCheck()) for (int i = 0, n = e->GetArrayLength(all); i < n; i++) { jobject m = e->GetObjectArrayElement(all, i); if (width(m) == w) highest = std::max(highest, num(m, "getRefreshRate")); e->DeleteLocalRef(m); } }
+  if (e->ExceptionCheck()) e->ExceptionClear(); e->PopLocalFrame(nullptr);
+}
+static void askRate(ANativeWindow* win, float hz) {
+  typedef int32_t (*SetRate)(ANativeWindow*, float, int8_t); static void* lib = dlopen("libandroid.so", RTLD_NOW); static SetRate setRate = lib ? (SetRate)dlsym(lib, "ANativeWindow_setFrameRate") : nullptr;
+  if (setRate && win) setRate(win, hz, 0);
+}
+
+// ---- fights over a hotspot. A Wi-Fi without internet (a friend's hotspot) is not the network Android sends plain traffic to while mobile data is on, so the game's socket is tied to it by hand.
+// Everything here is called on the game thread. Any call the phone refuses just leaves the plain socket in use.
+static android_app* gApp = nullptr;
+struct Jv {   // short, exception-safe calls into the system
+  JNIEnv* e; bool ok = true; explicit Jv(JNIEnv* env) : e(env) { ok = e && e->PushLocalFrame(48) >= 0; if (!ok && e) e->ExceptionClear(); } ~Jv() { if (ok) { if (e->ExceptionCheck()) e->ExceptionClear(); e->PopLocalFrame(nullptr); } }
+  bool bad() { if (e->ExceptionCheck()) { e->ExceptionClear(); return true; } return false; }
+  jmethodID m(jobject o, const char* n, const char* s) { if (!ok || !o) return nullptr; jmethodID id = e->GetMethodID(e->GetObjectClass(o), n, s); return bad() ? nullptr : id; }
+  template <class... A> jobject obj(jobject o, const char* n, const char* s, A... a) { jmethodID id = m(o, n, s); if (!id) return nullptr; jobject r = e->CallObjectMethod(o, id, a...); return bad() ? nullptr : r; }
+  template <class... A> bool yes(jobject o, const char* n, const char* s, A... a) { jmethodID id = m(o, n, s); if (!id) return false; const bool r = e->CallBooleanMethod(o, id, a...); return bad() ? false : r; }
+  template <class... A> void run(jobject o, const char* n, const char* s, A... a) { jmethodID id = m(o, n, s); if (!id) return; e->CallVoidMethod(o, id, a...); bad(); }
+  jobject service(const char* name) { return obj(gApp->activity->clazz, "getSystemService", "(Ljava/lang/String;)Ljava/lang/Object;", e->NewStringUTF(name)); }
+};
+static bool bindWifi(int fd, char* ifname, int cap) {
+  Jv j(jni(gApp)); if (!j.ok) return false; jobject cm = j.service("connectivity"); jobjectArray all = (jobjectArray)j.obj(cm, "getAllNetworks", "()[Landroid/net/Network;"); if (!all) return false;
+  for (int i = 0, n = std::min(12, (int)j.e->GetArrayLength(all)); i < n; i++) {
+    jobject net = j.e->GetObjectArrayElement(all, i); jobject caps = j.obj(cm, "getNetworkCapabilities", "(Landroid/net/Network;)Landroid/net/NetworkCapabilities;", net); if (!caps || !j.yes(caps, "hasTransport", "(I)Z", (jint)1) || j.yes(caps, "hasTransport", "(I)Z", (jint)4)) continue;   // 1 Wi-Fi, 4 VPN
+    jobject lp = j.obj(cm, "getLinkProperties", "(Landroid/net/Network;)Landroid/net/LinkProperties;", net); jstring nm = (jstring)j.obj(lp, "getInterfaceName", "()Ljava/lang/String;"); if (!nm) continue;
+    jmethodID h = j.m(net, "getNetworkHandle", "()J"); if (!h) continue; const net_handle_t hd = (net_handle_t)j.e->CallLongMethod(net, h); if (j.bad()) continue; if (android_setsocknetwork(hd, fd) != 0) { LOG("Wi-Fi network refused the socket"); continue; }
+    const char* c = j.e->GetStringUTFChars(nm, nullptr); if (!c) { j.bad(); return false; } std::strncpy(ifname, c, cap - 1); ifname[cap - 1] = 0; j.e->ReleaseStringUTFChars(nm, c); LOG("match socket on %s", ifname); return true; }
+  return false;
+}
+static jobject wifiLock = nullptr;
+static void netMode(bool on) {   // keep the Wi-Fi radio awake during a match: its power saving adds up to a tenth of a second
+  Jv j(jni(gApp)); if (!j.ok) return; if (wifiLock) { if (j.yes(wifiLock, "isHeld", "()Z")) j.run(wifiLock, "release", "()V"); j.e->DeleteGlobalRef(wifiLock); wifiLock = nullptr; } if (!on) return;
+  jobject l = j.obj(j.service("wifi"), "createWifiLock", "(ILjava/lang/String;)Landroid/net/wifi/WifiManager$WifiLock;", (jint)(gApp->activity->sdkVersion >= 29 ? 4 : 3), j.e->NewStringUTF("breakerrun")); if (!l) return; j.run(l, "acquire", "()V"); wifiLock = j.e->NewGlobalRef(l);
+}
 
 static bool initEgl(android_app* app, Platform& p) {
   p.display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -77,8 +130,6 @@ static bool initEgl(android_app* app, Platform& p) {
   eglQuerySurface(p.display, p.surface, EGL_WIDTH, &p.width);
   eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &p.height);
   eglSwapInterval(p.display, 1);
-  // 90 and 120 Hz panels: ask for 60 (Android 11 and later). Otherwise a frame that just misses a 90 Hz tick waits for the next one and the picture stutters.
-  typedef int32_t (*SetRate)(ANativeWindow*, float, int8_t); static void* lib = dlopen("libandroid.so", RTLD_NOW); static SetRate setRate = lib ? (SetRate)dlsym(lib, "ANativeWindow_setFrameRate") : nullptr; if (setRate) setRate(app->window, 60.f, 0);
   return true;
 }
 
@@ -90,7 +141,7 @@ static void termEgl(Platform& p) {
     eglTerminate(p.display);
   }
   p.display = EGL_NO_DISPLAY; p.context = EGL_NO_CONTEXT; p.surface = EGL_NO_SURFACE;
-  p.ready = false;
+  p.ready = false; p.hzAsked = 0; p.hzT = -10;
 }
 
 static void onCmd(android_app* app, int32_t cmd) {
@@ -145,7 +196,7 @@ void android_main(android_app* app) {
   Platform p;
   app->userData = &p;
   app->onAppCmd = onCmd;
-  app->onInputEvent = onInput;
+  app->onInputEvent = onInput; gApp = app; { GamePlatform g; g.bindWifi = bindWifi; g.netMode = netMode; gameSetPlatform(g); } bool awake = false;
   double last = nowSec(); float smooth = 1.f / 60, owed = 0;
   // Frames are shown at an even pace, but the moments the loop wakes up jitter by several milliseconds. Moving the world by the raw gap makes a steady 60 look shaky,
   // so it moves by a running average, and what that misses is paid back little by little (game time and real time never drift apart).
@@ -155,7 +206,7 @@ void android_main(android_app* app) {
     android_poll_source* src = nullptr;
     while (ALooper_pollAll(p.ready ? 0 : -1, nullptr, &events, (void**)&src) >= 0) {
       if (src) src->process(app, src);
-      if (app->destroyRequested) { gameGlLost(); termEgl(p); return; }
+      if (app->destroyRequested) { gameQuit(); gameGlLost(); termEgl(p); app->activity->vm->DetachCurrentThread(); return; }
     }
     if (p.ready) {
       double t = nowSec(); float dt = (float)(t - last); last = t;
@@ -163,7 +214,9 @@ void android_main(android_app* app) {
       eglQuerySurface(p.display, p.surface, EGL_WIDTH, &w);
       eglQuerySurface(p.display, p.surface, EGL_HEIGHT, &h);
       if (w != p.width || h != p.height) { p.width = w; p.height = h; gameResize(w, h); }
-      gameFrame(pace(dt), dt);
+      if (t - p.hzT > 3) { p.hzT = t; readScreen(app, p.hzMax, p.hzNow); gameScreenRate(p.hzMax, p.hzNow); }
+      const float want = gameMaxRate() ? std::max(60.f, p.hzMax) : 60.f; if (want != p.hzAsked) { p.hzAsked = want; askRate(app->window, want); LOG("asked for %.0f Hz (screen: up to %.0f, now %.0f)", want, p.hzMax, p.hzNow); }
+      gameFrame(pace(dt), dt); if (gameKeepAwake() != awake) { awake = !awake; ANativeActivity_setWindowFlags(app->activity, awake ? AWINDOW_FLAG_KEEP_SCREEN_ON : 0, awake ? 0 : AWINDOW_FLAG_KEEP_SCREEN_ON); }
       eglSwapBuffers(p.display, p.surface);
     } else {
       last = nowSec();

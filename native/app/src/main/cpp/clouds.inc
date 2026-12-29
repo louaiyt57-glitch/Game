@@ -2,11 +2,11 @@
 // from the ground (G). The cloud shader (shaders.inc) turns that into real volume with a 3D noise and marches light through it. You can fly under, through and over them.
 static const float CL_TILE = 4096.f; static const int CL_N = 256;
 static std::vector<uint8_t> clMap; static GLuint tCloudMap = 0, tNoise3 = 0; static int cloudMap = -1, cloudEpoch = -1;
-static V3 cloudWind() { return V3(S.t * 5.f, 0, S.t * 2.2f); }   // the whole layer drifts, and its shadows with it
+static V3 cloudWind() { if (owOn) return V3((float)std::fmod(gOX + S.t * 5.0, 4096.0), 0, (float)std::fmod(gOZ + S.t * 2.2, 4096.0)); return V3(S.t * 5.f, 0, S.t * 2.2f); }   // the whole layer drifts, and its shadows with it
 static float cloudHeap(float x, float z) {   // height of the heap at a world point, 0..1 (same lookup as the shader)
   if (clMap.empty()) return 0; const V3 w = cloudWind(); float fx = (x + w.x) / CL_TILE * CL_N - .5f, fz = (z + w.z) / CL_TILE * CL_N - .5f; int i = (int)std::floor(fx), j = (int)std::floor(fz); fx -= i; fz -= j;
   auto at = [&](int a, int b) { return clMap[((((b % CL_N) + CL_N) % CL_N) * CL_N + (((a % CL_N) + CL_N) % CL_N)) * 4] / 255.f; };
-  return (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fz) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fz;
+  const float h = (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fz) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fz; return owOn ? clampf(h * oe.cvA + oe.cvB, 0.f, 1.f) : h;
 }
 static GLuint texNoise3() {   // 62^2 x 32 tileable billow noise as a sheet of 32 slices; R / G = this slice / the next, B / A = the same for a finer noise, so one read gives both
   static std::vector<uint8_t> px; const int T = 64, I = 62, D = 32;
@@ -23,12 +23,13 @@ static GLuint texNoise3() {   // 62^2 x 32 tileable billow noise as a sheet of 3
       o[0] = a[(z * I + sy) * I + sx]; o[1] = a[(z1 * I + sy) * I + sx]; o[2] = b[(z * I + sy) * I + sx]; o[3] = b[(z1 * I + sy) * I + sx]; } }
   return makeTex(T * 8, T * 4, px.data(), false, false, true);
 }
+static int cloudKey() { return owOn ? 100 + (int)(ow.gen & 0xffff) : SAVE.map; }
 static void buildClouds(int mapIdx) {
   if (cloudEpoch != glEpoch) { tNoise3 = texNoise3(); tCloudMap = 0; } freeTex(tCloudMap); cloudMap = mapIdx; cloudEpoch = glEpoch;
-  Rng rnd(4242 + mapIdx * 131); const int N = CL_N; const float cell = CL_TILE / N; std::vector<float> H(N * N, 0.f);
+  Rng rnd(owOn ? owS(70) : 4242 + mapIdx * 131); const int N = CL_N; const float cell = CL_TILE / N; std::vector<float> H(N * N, 0.f);
   auto dome = [&](float cx, float cz, float r, float h) { int R = (int)std::ceil(r / cell) + 1, ci = (int)(cx / cell), cj = (int)(cz / cell);
     for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) { float dx = (ci + i + .5f) * cell - cx, dz = (cj + j + .5f) * cell - cz, d2 = (dx * dx + dz * dz) / (r * r); if (d2 >= 1) continue; float& q = H[(((cj + j) % N + N) % N) * N + (((ci + i) % N + N) % N)]; float v = h * std::pow(1.f - d2, .62f); q = std::max(q, v) + std::min(q, v) * .12f; } };
-  const int nC = 20 + (int)(MAPFX[mapIdx].cloud * 52.f);
+  const int nC = 20 + (int)((owOn ? .5f : MAPFX[mapIdx].cloud) * 52.f);
   for (int k = 0; k < nC; k++) { float x = rnd() * CL_TILE, z = rnd() * CL_TILE, size = 85.f + std::pow(rnd(), 1.7f) * 190.f, ang = rnd() * 6.283f, big = clampf(size / 230.f, .35f, 1.f); float ax = std::cos(ang), az = std::sin(ang); int n = 5 + (int)(rnd() * 5);
     for (int i = 0; i < n; i++) { float t = rnd() * 2 - 1, s = (rnd() - .5f) * .9f; dome(x + (ax * t - az * s) * size, z + (az * t + ax * s) * size, size * (.42f + rnd() * .36f) * (1.1f - .45f * std::fabs(t)), big * (.55f + rnd() * .5f) * (1.f - .4f * std::fabs(t))); } }
   std::vector<float> G(N * N), G2(N * N); for (int i = 0; i < N * N; i++) G[i] = std::min(1.f, H[i] * 2.6f);
@@ -41,23 +42,24 @@ static void updateClouds(float dt) {   // flying through one: a soft white-out a
   if (in > .3f && cloudIn <= .3f && S.state == 1) sWhoosh();
   cloudIn += (in - cloudIn) * std::min(1.f, dt * 5.f);
 }
-static int cloudQuality() { return Q() <= 0 ? 0 : Q() < 1 ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
+static int cloudQuality() { return Q() <= 0 ? 0 : Q() < 1 || SAVE.set.lite ? 1 : 2; }   // 0 short march, 1 short march in a smaller buffer step, 2 full
 // perf: the clouds are marched every second frame (the wide shadow map takes the other one). In between the last picture is turned to the new view (clH: from a point on
 // the screen to one in that picture); it was marched CL_PAD wider than the screen, and a turn that would look past its edge, or flying among the clouds, marches a new one at once.
 static const float CL_PAD = 1.08f; static V3 clF, clR, clU, clAt; static float clH[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}; static int clLast = -1; static float clT = -1;
 static void cloudMatrix(V3 f, V3 r, V3 u) {   // rows: x and y in the marched picture (times w), w
   const V3 c[3] = {r, u, f}; const float ir = 1.f / clR.len2(), iu = 1.f / clU.len2(); for (int k = 0; k < 3; k++) { clH[k * 3] = c[k].dot(clR) * ir; clH[k * 3 + 1] = c[k].dot(clU) * iu; clH[k * 3 + 2] = c[k].dot(clF); }
 }
+static GLuint owCloudProg(int q);   // openenv.inc
 static void cloudPass() {   // before the scene: march the layer into a small buffer (a third of the scene resolution at most)
-  if (cloudMap != SAVE.map || cloudEpoch != glEpoch) buildClouds(SAVE.map);
+  if (cloudMap != cloudKey() || cloudEpoch != glEpoch) buildClouds(cloudKey());
   const int q = cloudQuality(), dv = q == 2 ? (perf.lvl ? 4 : 3) : 5; const int cw = (int)(fbW * CL_PAD + dv - 1) / dv, ch = (int)(fbH * CL_PAD + dv - 1) / dv;
   const V3 rt = camFwd.cross(camUp).norm(), up = rt.cross(camFwd); const float ty = std::tan(camFov * PI_ / 360.f), tx = ty * SW / SH;
-  { const int key = SAVE.map * 64 + cloudEpoch * 8 + q; const V3 r1 = rt * tx, u1 = up * ty;
+  { const int key = cloudKey() * 64 + cloudEpoch * 8 + q; const V3 r1 = rt * tx, u1 = up * ty;
     if (clLast == key && rtCloud.f && rtCloud.w == std::max(4, cw) && rtCloud.h == std::max(4, ch) && !(frameNo & 1) && S.t - clT < .12f && clAt.dist(camPos) < 12.f && (camPos.y < CL_BASE - 30.f || camPos.y > CL_TOP + 30.f)) {
       cloudMatrix(camFwd, r1, u1); bool in = true; for (int k = 0; k < 4; k++) { const float x = k & 1 ? 1.f : -1.f, y = k & 2 ? 1.f : -1.f, w = clH[2] * x + clH[5] * y + clH[8]; in = in && w > .1f && std::fabs(clH[0] * x + clH[3] * y + clH[6]) < w && std::fabs(clH[1] * x + clH[4] * y + clH[7]) < w; }
       if (in) return; }
     clLast = key; clT = S.t; clAt = camPos; clF = camFwd; clR = r1 * CL_PAD; clU = u1 * CL_PAD; cloudMatrix(camFwd, r1, u1); }
-  rtCloud.setup(cw, ch); rtCloud.bind(); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); const GLuint p = progC[q == 2 ? 0 : 1]; glUseProgram(p);
+  rtCloud.setup(cw, ch); rtCloud.bind(); glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); const GLuint p = owOn ? owCloudProg(q == 2 ? 0 : 1) : progC[q == 2 ? 0 : 1]; glUseProgram(p); if (owOn) glUniform2f(uLoc(p, "u_cv"), oe.cvA, oe.cvB);
   const V3 r = clR, u = clU, w = cloudWind(), sc = linSun * (1.f - .34f * nightK), ha = linHemi, fc = sq3(env.fogC);
   glUniform1i(uLoc(p, "u_n"), 0); glUniform1i(uLoc(p, "u_w"), 1); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, tCloudMap); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tNoise3);
   glUniform3f(uLoc(p, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(p, "u_f"), camFwd.x, camFwd.y, camFwd.z); glUniform3f(uLoc(p, "u_r"), r.x, r.y, r.z); glUniform3f(uLoc(p, "u_u"), u.x, u.y, u.z);

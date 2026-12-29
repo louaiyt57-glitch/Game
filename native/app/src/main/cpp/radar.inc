@@ -33,11 +33,13 @@ static bool radarTap(float x, float y) {   // true (and zoom cycled) when the to
 static inline void radarTriC(float ax, float ay, uint32_t ca, float bx, float by, uint32_t cb, float qx, float qy, uint32_t cq) { uiTri(ax, ay, ca, bx, by, cb, qx, qy, cq); }
 // terrain map: world-aligned polar grid around the player, sampled only when you have moved a little or the range changed (cheap), then
 // turned to the view every frame. Each vertex carries its colour, so the GPU blends it smoothly - no blocky mosaic.
+static uint32_t radarKey() { return owOn ? 0x4f570000u + ow.gen : gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map; }
 static const int RD_NR = 14, RD_NS = 48;
 static float rdOx[RD_NR + 1][RD_NS], rdOz[RD_NR + 1][RD_NS]; static uint32_t rdCol[RD_NR + 1][RD_NS]; static V3 rdP(1e9f, 0, 0); static float rdRng = -1, rdT = -1; static uint32_t rdMap = 0xffffffffu;
-static uint32_t radarLandC(float h, float lit) {
+static void radarShift(float dx, float dz) { rdP.x -= dx; rdP.z -= dz; }
+static uint32_t radarLandC(float h, float lit, const TPal& gTPal) {
   uint32_t c;
-  if (h <= gTP.wl + .4f) { float d = clampf((h - (gTP.wl - 40.f)) / 40.f, 0.f, 1.f); c = gTPal.lava ? radarMixC(0x7a2a10, 0xd8641e, d) : radarMixC(radarMixC(gTPal.deep, 0x16365e, .35f), radarMixC(gTPal.water, 0x3a7fb8, .3f), d * .7f + .2f); lit = 1.f; }
+  if (h <= gTP.wl + .4f) { float d = clampf((h - (gTP.wl - 40.f)) / 40.f, 0.f, 1.f); c = radarMixC(radarMixC(gTPal.deep, 0x16365e, .35f), radarMixC(gTPal.water, 0x3a7fb8, .3f), d * .7f + .2f); lit = 1.f; }
   else { float t = clampf((h - gTP.wl) / 330.f, 0.f, 1.f); c = t < .36f ? radarMixC(gTPal.low, gTPal.mid, t / .36f) : t < .7f ? radarMixC(gTPal.mid, gTPal.rock, (t - .36f) / .34f) : radarMixC(gTPal.rock, gTPal.high, (t - .7f) / .3f);
     float lum = (((c >> 16) & 255) * .3f + ((c >> 8) & 255) * .59f + (c & 255) * .11f) / 255.f;
     c = lum > .72f ? radarMixC(c, 0xdfe8f6, .25f) : radarMixC(c, 0x3a4a5e, .22f); }   // a map, not a photo: calmer, a little toward slate (snow stays a clean cool white)
@@ -46,7 +48,7 @@ static uint32_t radarLandC(float h, float lit) {
   return c;
 }
 static void radarSample(V3 P, float RNG) {   // heights on the polar grid, one light blur (broad shapes read better than every gully), then slope light from the grid itself
-  rdP = P; rdRng = RNG; rdT = S.t; rdMap = gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map; V3 sd(env.sunD.x, 0, env.sunD.z); sd = sd.len() < .05f ? V3(.6f, 0, .8f) : sd.norm();
+  rdP = P; rdRng = RNG; rdT = S.t; rdMap = radarKey(); V3 sd(env.sunD.x, 0, env.sunD.z); sd = sd.len() < .05f ? V3(.6f, 0, .8f) : sd.norm();
   static float h0[RD_NR + 1][RD_NS], h1[RD_NR + 1][RD_NS]; const float dr = RNG / RD_NR, dth = 6.2832f / RD_NS;
   for (int i = 0; i <= RD_NR; i++) for (int j = 0; j < RD_NS; j++) {
     float a = j * dth, r = dr * i, ox = std::cos(a) * r, oz = std::sin(a) * r; rdOx[i][j] = ox; rdOz[i][j] = oz;
@@ -61,7 +63,8 @@ static void radarSample(V3 P, float RNG) {   // heights on the polar grid, one l
       float dhr = (h1[ii][j] - h1[i - 1][j]) / (dr * (ii - i + 1)), dht = (h1[i][jp] - h1[i][jm]) / (2.f * dr * i * dth);
       float gx = dhr * cr - dht * sr, gz = dhr * sr + dht * cr; lit = .86f + (gx * sd.x + gz * sd.z) * 1.6f; }
     lit = clampf(lit, .5f, 1.3f); if (i == RD_NR) lit *= .8f; else if (i == RD_NR - 1) lit *= .93f;   // soft vignette at the rim
-    rdCol[i][j] = radarLandC(h1[i][j], lit);
+    if (owOn) { OwW W; static TPal q; owLands(gOX + P.x + rdOx[i][j], gOZ + P.z + rdOz[i][j], W); owPal(W, q); rdCol[i][j] = radarLandC(h1[i][j], lit, q); }
+    else rdCol[i][j] = radarLandC(h1[i][j], lit, gTPal);
   }
 }
 static void drawRadar() {
@@ -76,7 +79,7 @@ static void drawRadar() {
   const uint32_t NAVY = 0x060b0e;
   radarDisc(cx, cy, R + .4f * U, rgba(0x0d1418, .92f), 40);
   // terrain
-  { V3 dP = P - rdP; if (rdRng != RNG || rdT < 0 || rdMap != (gTPal.low ^ (gTPal.water << 1) ^ (uint32_t)SAVE.map) || S.t < rdT || S.t - rdT > .6f || dP.x * dP.x + dP.z * dP.z > (RNG / RD_NR * .2f) * (RNG / RD_NR * .2f)) radarSample(P, RNG);
+  { V3 dP = P - rdP; if (rdRng != RNG || rdT < 0 || rdMap != radarKey() || S.t < rdT || S.t - rdT > .6f || dP.x * dP.x + dP.z * dP.z > (RNG / RD_NR * .2f) * (RNG / RD_NR * .2f)) radarSample(P, RNG);
     static float sx[RD_NR + 1][RD_NS], sy[RD_NR + 1][RD_NS]; float offx = rdP.x - P.x, offz = rdP.z - P.z;
     for (int i = 0; i <= RD_NR; i++) for (int j = 0; j < RD_NS; j++) {
       float ox = rdOx[i][j] + offx, oz = rdOz[i][j] + offz, a = ox * rH.x + oz * rH.z, b = ox * fH.x + oz * fH.z, x = a * k, y = -b * k;
@@ -117,7 +120,7 @@ static void drawRadar() {
   // aircraft
   for (const Enemy& e : enemies) {
     if (!e.alive) continue; float x, y; bool in = place(e.p, x, y); float g = glow(x, y) * (in ? 1.f : .7f), s = (in ? 1.15f : .8f) * U * (e.type == EN_DRONE ? .78f : 1.f);
-    float ha = e.fwd.dot(rH), hb = e.fwd.dot(fH); radarTri(x, y, ha, -hb, s + .38f * U, rgba(NAVY, .9f)); radarTri(x, y, ha, -hb, s, rgba(RED, .7f + .3f * g));
+    float ha = e.fwd.dot(rH), hb = e.fwd.dot(fH); radarTri(x, y, ha, -hb, s + .38f * U, rgba(NAVY, .9f)); radarTri(x, y, ha, -hb, s, rgba(e.type == EN_PLAYER ? SEAT_COL[e.var] : RED, .7f + .3f * g));
     float dy = e.p.y - P.y; if (in && std::fabs(dy) > 70.f) { float by = y + (dy > 0 ? -s * 2.0f : s * 1.7f); rRect(x - .55f * U, by - .05f * U, 1.1f * U, .42f * U, .2f * U, rgba(NAVY, .85f)); rRect(x - .45f * U, by + .04f * U, .9f * U, .24f * U, .12f * U, rgba(RED, g)); }   // small bar above / below: higher or lower than you
   }
   if (bs.on && !bs.dead) { float x, y; bool in = place(bs.p, x, y); float pulse = .6f + .4f * std::sin(S.t * 6.f), s = (in ? 2.1f : 1.4f) * U;

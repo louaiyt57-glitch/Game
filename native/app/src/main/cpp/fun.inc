@@ -7,7 +7,7 @@ static float shieldT = 0, tripleT = 0, doubleT = 0;
 static int stShots = 0, stHits = 0, stHull0 = 0, stCoins0 = 0, stStars = 0, stBonus = 0; static float stTime = 0; static bool resultsOpen = false;   // per-stage results (play.inc / ui.inc)   // power-up timers (powerup.inc)
 static void dropPowerUp(V3 p, float chance); static void clearPowerUps();
 static float cloudIn = 0; static void updateClouds(float dt);   // clouds.inc
-static void stopTime(float t) { hitStop = std::max(hitStop, t); }      // a tiny freeze on big hits, like a cartoon impact frame
+static void stopTime(float t) { if (!pvOn) hitStop = std::max(hitStop, t); }      // a tiny freeze on big hits, like a cartoon impact frame
 static Mesh eyeMesh; static bool eyeBuilt = false;
 static void buildEyeMesh() {
   if (eyeBuilt) return; eyeBuilt = true; std::vector<Vert> v; const int NU = 14, NV = 9;

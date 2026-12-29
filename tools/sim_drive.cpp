@@ -1,4 +1,5 @@
 // Headless test of the ground vehicles.  sim_drive MAP VEHICLE SECONDS SEED [T=1: one line per second]
+//   OPEN=1: in the open world (MAP is ignored)
 //   A bot folds the plane up near dry land, drives about (turns, brakes, jumps), then has to get back into the air with the RAMP and FLY keys. Repeats until time is up.
 //   Prints top speed, slides, jumps, crashes, dunkings, how often the wheels were under the ground, and how long each way back into the air took. Exit code 1 = got stuck.
 #define BR_DBG 1
@@ -7,14 +8,14 @@
 #include <unistd.h>
 static float R01() { return rand() / (float)RAND_MAX; }
 static void simFrame(float dt) {
-  S.t += dt; frameDt = dt; if (S.state == 1) updatePlay(dt); updateTargets(dt); if (S.state == 1) updateCombat(dt); updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); updateDebris(dt); updateWreck(dt); updateSurfaces(dt); updateJetFx(dt); if (toastS.t > 0) toastS.t -= dt; updateCamera(dt, 2); static float c = 0; c += dt; if (c > .25f) { c = 0; distCull(); }
+  S.t += dt; frameDt = dt; if (owOn) owTick(dt); if (S.state == 1) updatePlay(dt); updateTargets(dt); if (S.state == 1) updateCombat(dt); updateDelayed(dt); pFire.update(dt); pSmoke.update(dt); pRing.update(dt); pGlow.update(dt); updateDebris(dt); updateWreck(dt); updateSurfaces(dt); updateJetFx(dt); if (toastS.t > 0) toastS.t -= dt; updateCamera(dt, 2); static float c = 0; c += dt; if (c > .25f) { c = 0; distCull(); }
 }
 int main(int argc, char** argv) {
   setvbuf(stdout, nullptr, _IONBF, 0); const int map = argc > 1 ? atoi(argv[1]) : 0, kind = argc > 2 ? atoi(argv[2]) : 0; const float secs = argc > 3 ? atof(argv[3]) : 60; const int seed = argc > 4 ? atoi(argv[4]) : 1; const bool tr = getenv("T");
   EGLDisplay d = eglGetDisplay(EGL_DEFAULT_DISPLAY); eglInitialize(d, 0, 0); eglBindAPI(EGL_OPENGL_ES_API); EGLint ca[] = {EGL_SURFACE_TYPE, EGL_PBUFFER_BIT, EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, EGL_DEPTH_SIZE, 16, EGL_NONE}; EGLConfig cfg; EGLint n; eglChooseConfig(d, ca, &cfg, 1, &n);
   EGLint pa[] = {EGL_WIDTH, 64, EGL_HEIGHT, 36, EGL_NONE}; EGLSurface s = eglCreatePbufferSurface(d, cfg, pa); EGLint xa[] = {EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}; EGLContext c = eglCreateContext(d, cfg, EGL_NO_CONTEXT, xa); eglMakeCurrent(d, s, s, c);
   const std::string sv = "/tmp/br_sd_" + std::to_string((long)getpid()) + ".dat"; gameSetSavePath(sv.c_str()); gameGlInit(640, 288); srand(seed);
-  SAVE.owned = 31; SAVE.mode = getenv("CAMP") ? MD_CAMPAIGN : MD_FREE; SAVE.map = map; SAVE.rocket = kind; SAVE.set.ctrl = 4; SAVE.set.cam = 0; setMap(map); startRun(); gfxSeed = 777 + seed; const float dt = 1 / 30.f;
+  SAVE.owned = 31; SAVE.mode = getenv("OPEN") ? MD_OPEN : getenv("CAMP") ? MD_CAMPAIGN : MD_FREE; SAVE.map = map; SAVE.rocket = kind; SAVE.set.ctrl = 4; SAVE.set.cam = 0; setMap(map); startRun(); gfxSeed = 777 + seed; const float dt = 1 / 30.f;
   float top = 0, slip = 0, air = 0, tb = 0, steerT = 0, goT = 0, worst = 0, sum = 0, upMin = 1, t = 0, on = 0, camIn = 0, still = 0, stillMax = 0; int under = 0, trips = 0, sunk = 0, fails = 0, crash = 0, nan = 0, flips = 0; std::string last; float sx = 0; int phase = 0; float acc0 = -1, t100 = -1;
   if (getenv("FLAT")) {   // handling on a flat plain: 0-100, top speed, braking, then full lock with gas, off the gas, and gas + brake flicks
     dbgFlat = true; vehPrepare(kind); shipPos = V3(0, gTP.wl + 63, 0); vel = V3(0, 0, -1); fwdV = V3(0, 0, -1); upV = V3(0, 1, 0); rgtV = V3(1, 0, 0); S.inf = true; driveIn(); for (int i = 0; i < 60; i++) simFrame(dt); dr.hv = V3(); btnGas = true; float t0 = 0, a100 = 0, q = 0; const V3 p0 = dr.p; for (; t0 < 14; t0 += dt) { simFrame(dt); if (!a100 && dr.hv.len() > 27.8f) a100 = t0; if (!q && dr.p.dist(p0) > 402) q = t0; }
@@ -30,7 +31,7 @@ int main(int argc, char** argv) {
     t += dt; if (S.state != 1) { if (S.state == 2) { S.deadT = 0; } startRun(); phase = 0; continue; } S.hull = std::max(S.hull, 3);
     if (getenv("BOSS") && !bossActive()) { SAVE.stage = S.level = 5 * (1 + rand() % 5); bossReset(); bossBegin(); }
     if (phase == 0) {   // put the plane low over dry land and press the key
-      if (dr.st != DV_PLANE) { stick.x = stick.y = 0; simFrame(dt); continue; } bool ok = false; for (int k = 0; k < 600 && !ok; k++) { const float x = (R01() - .5f) * 560 * WK, z = (R01() - .5f) * 620 * WK, a = R01() * 6.28f; const V3 f(std::sin(a), 0, std::cos(a)); shipPos = V3(x, gH(x, z) + 14, z); fwdV = f; rgtV = f.cross(V3(0, 1, 0)).norm(); upV = V3(0, 1, 0); vel = f * 70.f; S.speed = 70; if (boxAt(shipPos, 9.f)) continue; ok = canDrive(); }
+      if (dr.st != DV_PLANE) { stick.x = stick.y = 0; simFrame(dt); continue; } bool ok = false; for (int k = 0; k < 600 && !ok; k++) { const float x = (owOn ? shipPos.x : 0) + (R01() - .5f) * 560 * WK, z = (owOn ? shipPos.z : 0) + (R01() - .5f) * 620 * WK, a = R01() * 6.28f; const V3 f(std::sin(a), 0, std::cos(a)); shipPos = V3(x, gH(x, z) + 14, z); fwdV = f; rgtV = f.cross(V3(0, 1, 0)).norm(); upV = V3(0, 1, 0); vel = f * 70.f; S.speed = 70; if (boxAt(shipPos, 9.f)) continue; ok = canDrive(); }
       if (!ok) { printf("map %d: no place to land\n", map); return 1; } S.snap = true; driveButton(); if (dr.st != DV_IN) { printf("DRIVE refused\n"); return 1; } phase = 1; goT = 0; acc0 = -1; continue; }
     if (phase == 1) {
       goT += dt; btnGas = goT > 1.f; steerT -= dt; if (steerT <= 0) { steerT = .4f + R01() * 1.6f; const float u = R01(); sx = u < .35f ? 0 : (R01() * 2 - 1); btnBrk = R01() < .12f; } stick.x = sx; stick.y = dr.air && dr.airT > .3f && dr.airT < 1.f ? (R01() < .5f ? 1.f : -1.f) : 0; if (dr.st == DV_ON && dr.hv.len() < 2 && goT > 3) { btnGas = std::fmod(goT, 4.f) < 2; btnBrk = !btnGas; }

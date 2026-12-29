@@ -40,7 +40,10 @@ typedef unsigned int GLuint; typedef int GLint; typedef unsigned int GLenum; typ
 #define GL_TEXTURE1 0x84C1
 #define GL_TEXTURE2 0x84C2
 #define GL_TEXTURE3 0x84C3
+#define GL_TEXTURE5 0x84C5
 #define GL_TEXTURE6 0x84C6
+#define GL_TEXTURE7 0x84C7
+#define GL_SCISSOR_TEST 0x0C11
 #define GL_FRONT 0x404
 #define GL_BACK 0x405
 #define GL_ARRAY_BUFFER 0x8892
@@ -66,6 +69,7 @@ void glDeleteFramebuffers(GLsizei, const GLuint*); void glDeleteRenderbuffers(GL
 void glDisable(GLenum); void glDisableVertexAttribArray(GLuint); void glDrawArrays(GLenum, GLint, GLsizei); void glDrawElements(GLenum, GLsizei, GLenum, const void*); void glEnable(GLenum); void glEnableVertexAttribArray(GLuint);
 void glFramebufferRenderbuffer(GLenum, GLenum, GLenum, GLuint); void glFramebufferTexture2D(GLenum, GLenum, GLenum, GLuint, GLint); void glGenBuffers(GLsizei, GLuint*); void glGenFramebuffers(GLsizei, GLuint*);
 void glGenRenderbuffers(GLsizei, GLuint*); void glGenTextures(GLsizei, GLuint*); void glGenerateMipmap(GLenum); void glGetShaderInfoLog(GLuint, GLsizei, GLsizei*, GLchar*); void glGetShaderiv(GLuint, GLenum, GLint*);
+void glScissor(GLint, GLint, GLsizei, GLsizei); void glGetProgramiv(GLuint, GLenum, GLint*); void glGetProgramInfoLog(GLuint, GLsizei, GLsizei*, GLchar*);
 GLint glGetUniformLocation(GLuint, const GLchar*); void glLinkProgram(GLuint); void glPixelStorei(GLenum, GLint); void glReadPixels(GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, void*);
 void glRenderbufferStorage(GLenum, GLenum, GLsizei, GLsizei); void glShaderSource(GLuint, GLsizei, const GLchar* const*, const GLint*); void glTexSubImage2D(GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const void*); void glTexImage2D(GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const void*);
 void glTexParameteri(GLenum, GLenum, GLint); void glUniform1f(GLint, GLfloat); void glUniform1i(GLint, GLint); void glUniform2f(GLint, GLfloat, GLfloat); void glUniform3f(GLint, GLfloat, GLfloat, GLfloat);

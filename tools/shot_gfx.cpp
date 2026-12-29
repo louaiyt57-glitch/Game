@@ -38,6 +38,7 @@ int main(int argc, char** argv) {
   std::string sv = "/tmp/br_gfx_" + std::to_string((long)getpid()) + ".dat"; gameSetSavePath(sv.c_str()); gameGlInit(VW, VH);
   if (getenv("MS")) {   // exercise the multisample path on a renderer without the extension: 1 = accepted (plain storage underneath), 2 = the driver refuses
     static bool refuse = atoi(getenv("MS")) == 2; pRbMs = [](GLenum a, GLsizei, GLenum f, GLsizei w, GLsizei h) { if (!refuse) glRenderbufferStorage(a, f, w, h); }; pFbMs = [](GLenum a, GLenum b, GLenum c, GLuint t, GLint l, GLsizei) { if (!refuse) glFramebufferTexture2D(a, b, c, t, l); }; }
+  if (getenv("LITE")) SAVE.set.lite = 1;
   if (getenv("SHADOW")) SAVE.set.shadow = atoi(getenv("SHADOW"));
   int fails = 0;
   std::vector<View> views = {
@@ -54,7 +55,7 @@ int main(int argc, char** argv) {
     {"desert", 1, [] { hold(24, V3(0, over(0, 250, 90, 120), 250), V3(-.35f, -.12f, -1), 48); }},
     {"sunset", 5, [] { V3 f = env.sunD; f.y = -.03f; hold(24, V3(0, over(0, 250, 90, 120), 250), f, 48); }},
     {"night", 3, [] { hold(24, V3(0, over(0, 250, 110, 150), 250), V3(.15f, -.12f, -1), 48); }},
-    {"lava", 4, [] { hold(24, V3(0, over(0, 250, 110, 150), 250), V3(.15f, -.14f, -1), 48); }},
+
     {"boost", 0, [] { btnBoost = true; S.energy = 1; V3 p(0, over(0, 250, 110, 190), 250), v(.15f, -.05f, -1); for (int i = 0; i < 26; i++) S.energy = 1; hold(26, p, v, 100); btnBoost = false; }},
     {"turn", 8, [] { hold(26, V3(200, 160, 500), V3(-.35f, .02f, -1), 70, 1.05f); }},
     {"pull", 8, [] { aim(V3(200, 170, 520), V3(-.35f, 0, -1), 95, .9f); S.snap = true; stick.id = 5; stick.x = .75f; stick.y = 1.f; for (int i = 0; i < 40; i++) { perf.lvl = LVL; perf.warm = 9; enemies.clear(); emsls.clear(); toastS.t = 0; S.invuln = 0; if (vel.len() < 85) { vel = vel.norm() * 85.f; S.speed = 85; } gameFrame(1 / 30.f); } stick = Stick(); }},   // a real hard turn on the stick

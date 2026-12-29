@@ -5,6 +5,7 @@ static void baseFind(int mi) {
   static bool have[9] = {false}; static AirBase cache[9]; if (have[mi]) { gBase = cache[mi]; return; }
   gBase = AirBase(); AirBase best; float bc = 1e9f;
   for (int cx = -5; cx <= 5; cx++) for (int cz = -3; cz <= 5; cz++) for (int ax = 0; ax < 4; ax++) {
+    if (mi == 0 && (cx != -4 || cz != -3 || ax != 0)) continue;   // Golden Highlands: the airfield keeps its place on the hillside (the rounder land has a flatter spot on top of the mountain across)
     AirBase b; b.x = cx * 70.f; b.z = 300 + cz * 66.f; b.dx = (ax & 1) ? 1.f : 0.f; b.dz = (ax & 1) ? 0.f : 1.f; b.side = (ax & 2) ? 1.f : -1.f; float s = 0, s2 = 0, wet = 0, mx = -1e9f, mn = 1e9f; int n = 0; bool ok = true;
     for (int i = -4; i <= 4 && ok; i++) for (int j = -1; j <= 3; j++) { float u = i * AB_HL / 4.f, v = j * 34.f, x = b.wx(u, v), z = b.wz(u, v); if (std::hypot(x, z - 440) < 56 || std::hypot(x, z) < 90 || std::fabs(x) > 520 || std::fabs(z) > 600) { ok = false; break; } float h = terrainH(x, z); s += std::max(h, gTP.wl - 4.f); s2 += std::max(h, gTP.wl - 4.f) * std::max(h, gTP.wl - 4.f); mx = std::max(mx, h); mn = std::min(mn, h); if (h < gTP.wl + 1) wet++; n++; }
     if (!ok) continue; float m = s / n, var = std::sqrt(std::max(0.f, s2 / n - m * m)), c = var * 3.f + (mx - mn) * .5f + wet * 3.2f + std::hypot(b.x, b.z - 420) * .02f; if (c < bc) { bc = c; best = b; best.h = std::max(m, gTP.wl + 3.5f); }
@@ -14,28 +15,41 @@ static void baseFind(int mi) {
 static bool baseNear(float x, float z, float m) { if (gBase.on) { float u, v; gBase.local(x, z, u, v); if (std::fabs(u) < AB_HL + 30 + m && v > -26 - m && v < AB_APR + 14 + m) return true; } for (const Pad& p : gPads) if (std::hypot(x - p.x, z - p.z) < p.r + m * .4f) return true; return false; }
 // ---------- roads: cheapest paths over a coarse grid (steep ground is expensive, water nearly forbidden, an existing road cheap), smoothed, then drawn into a distance map
 static const int RD_N = 512; static const float RD_X0 = -700.f, RD_Z0 = -640.f, RD_S = 1400.f, RD_R = 14.f;   // map: 512 texels over 1.4 km, stores the distance to the nearest road up to 14 m
-static std::vector<uint8_t> gRoadD; static bool roadDirty = true; static GLuint tRoad = 0; static int roadEpoch = -1; static std::vector<V3> gRoadEnds;
+static float gRdX = RD_X0, gRdZ = RD_Z0; static const std::vector<uint8_t>* gRoadPx = nullptr;   // where the map lies; ready-made pixels for it (open world)
+static bool roadDirty = true; static void roadsReset() { gRdX = RD_X0; gRdZ = RD_Z0; if (gRoadPx) { gRoadPx = nullptr; roadDirty = true; } }
+static std::vector<uint8_t> gRoadD; static GLuint tRoad = 0; static int roadEpoch = -1; static std::vector<V3> gRoadEnds;
 static bool roadNear(float x, float z, float m) { if (gRoadD.empty()) return false; int i = (int)((x - RD_X0) / RD_S * RD_N), j = (int)((z - RD_Z0) / RD_S * RD_N); return i >= 0 && j >= 0 && i < RD_N && j < RD_N && gRoadD[j * RD_N + i] < (uint8_t)std::min(254.f, m / RD_R * 255.f); }
-static void roadSeg(V3 a, V3 b) { const float t = RD_S / RD_N; int x0 = (int)((std::min(a.x, b.x) - RD_R - RD_X0) / t), x1 = (int)((std::max(a.x, b.x) + RD_R - RD_X0) / t) + 1, z0 = (int)((std::min(a.z, b.z) - RD_R - RD_Z0) / t), z1 = (int)((std::max(a.z, b.z) + RD_R - RD_Z0) / t) + 1; float dx = b.x - a.x, dz = b.z - a.z, l2 = std::max(1e-4f, dx * dx + dz * dz);
-  for (int j = std::max(0, z0); j <= std::min(RD_N - 1, z1); j++) for (int i = std::max(0, x0); i <= std::min(RD_N - 1, x1); i++) { float x = RD_X0 + (i + .5f) * t, z = RD_Z0 + (j + .5f) * t, k = clampf(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1), d = std::hypot(a.x + dx * k - x, a.z + dz * k - z) / RD_R; uint8_t v = (uint8_t)(255 * std::min(1.f, d)); uint8_t& o = gRoadD[j * RD_N + i]; o = std::min(o, v); } }
-static void buildRoads(const std::vector<V3>& ends) {
-  gRoadD.assign(RD_N * RD_N, 255); roadDirty = true; if (!gBase.on || ends.empty()) return; const int G = 54; const float C = RD_S / G; std::vector<float> H(G * G), cost(G * G); std::vector<int> from(G * G); std::vector<uint8_t> isRoad(G * G, 0);
+static void roadSeg(std::vector<uint8_t>& D, float X0, float Z0, V3 a, V3 b) { const float t = RD_S / RD_N; int x0 = (int)((std::min(a.x, b.x) - RD_R - X0) / t), x1 = (int)((std::max(a.x, b.x) + RD_R - X0) / t) + 1, z0 = (int)((std::min(a.z, b.z) - RD_R - Z0) / t), z1 = (int)((std::max(a.z, b.z) + RD_R - Z0) / t) + 1; float dx = b.x - a.x, dz = b.z - a.z, l2 = std::max(1e-4f, dx * dx + dz * dz);
+  for (int j = std::max(0, z0); j <= std::min(RD_N - 1, z1); j++) for (int i = std::max(0, x0); i <= std::min(RD_N - 1, x1); i++) { float x = X0 + (i + .5f) * t, z = Z0 + (j + .5f) * t, k = clampf(((x - a.x) * dx + (z - a.z) * dz) / l2, 0, 1), d = std::hypot(a.x + dx * k - x, a.z + dz * k - z) / RD_R; uint8_t v = (uint8_t)(255 * std::min(1.f, d)); uint8_t& o = D[j * RD_N + i]; o = std::min(o, v); } }
+static void roadsInto(std::vector<uint8_t>& gRoadD, const AirBase& gBase, float RD_X0, float RD_Z0, float wl, const std::vector<V3>& ends, const std::function<float(float, float)>& terrainH) {   // may run on a background thread
+  gRoadD.assign(RD_N * RD_N, 255); if (!gBase.on || ends.empty()) return; const int G = 54; const float C = RD_S / G; std::vector<float> H(G * G), cost(G * G); std::vector<int> from(G * G); std::vector<uint8_t> isRoad(G * G, 0);
   for (int j = 0; j < G; j++) for (int i = 0; i < G; i++) H[j * G + i] = terrainH(RD_X0 + (i + .5f) * C, RD_Z0 + (j + .5f) * C); auto cell = [&](float x, float z) { int i = std::max(0, std::min(G - 1, (int)((x - RD_X0) / C))), j = std::max(0, std::min(G - 1, (int)((z - RD_Z0) / C))); return j * G + i; };
   V3 gate(gBase.wx(-30, AB_APR + 4), 0, gBase.wz(-30, AB_APR + 4)), gate2(gBase.wx(-30, AB_APR + 40), 0, gBase.wz(-30, AB_APR + 40)); int src = cell(gate2.x, gate2.z);
   for (const V3& e : ends) { int dst = cell(e.x, e.z); std::fill(cost.begin(), cost.end(), 1e9f); std::vector<std::pair<float, int>> q; cost[src] = 0; from[src] = -1; q.push_back({0, src}); auto cmp = [](const std::pair<float, int>& a, const std::pair<float, int>& b) { return a.first > b.first; };
     while (!q.empty()) { std::pop_heap(q.begin(), q.end(), cmp); auto t = q.back(); q.pop_back(); if (t.first > cost[t.second] + 1e-3f) continue; if (t.second == dst) break; int i = t.second % G, j = t.second / G;
-      for (int k = 0; k < 8; k++) { static const int DI[8] = {1, -1, 0, 0, 1, 1, -1, -1}, DJ[8] = {0, 0, 1, -1, 1, -1, 1, -1}; int a = i + DI[k], b = j + DJ[k]; if (a < 1 || b < 1 || a >= G - 1 || b >= G - 1) continue; int c = b * G + a; float L = k < 4 ? 1.f : 1.414f, sl = std::fabs(H[c] - H[t.second]) / (C * L), w = L * (1 + 26 * sl * sl + 5 * sl); if (H[c] < gTP.wl + 2.f) w += 60; if (isRoad[c]) w *= .3f; float x = RD_X0 + (a + .5f) * C, z = RD_Z0 + (b + .5f) * C, u, v; gBase.local(x, z, u, v); if (std::fabs(u) < AB_HL + 24 && v > -40 && v < AB_APR + 8) w += 40;
+      for (int k = 0; k < 8; k++) { static const int DI[8] = {1, -1, 0, 0, 1, 1, -1, -1}, DJ[8] = {0, 0, 1, -1, 1, -1, 1, -1}; int a = i + DI[k], b = j + DJ[k]; if (a < 1 || b < 1 || a >= G - 1 || b >= G - 1) continue; int c = b * G + a; float L = k < 4 ? 1.f : 1.414f, sl = std::fabs(H[c] - H[t.second]) / (C * L), w = L * (1 + 26 * sl * sl + 5 * sl); if (H[c] < wl + 2.f) w += 60; if (isRoad[c]) w *= .3f; float x = RD_X0 + (a + .5f) * C, z = RD_Z0 + (b + .5f) * C, u, v; gBase.local(x, z, u, v); if (std::fabs(u) < AB_HL + 24 && v > -40 && v < AB_APR + 8) w += 40;
         if (cost[t.second] + w < cost[c]) { cost[c] = cost[t.second] + w; from[c] = t.second; q.push_back({cost[c], c}); std::push_heap(q.begin(), q.end(), cmp); } } }
     { bool steep = false; for (int c = dst; c >= 0 && from[c] >= 0; c = from[c]) steep |= std::fabs(H[c] - H[from[c]]) > C * .62f; if (steep) continue; }
     if (cost[dst] > 75.f) continue;   // only reachable over a cliff or through water: this outpost is supplied by air
     std::vector<V3> P; P.push_back(e); for (int c = dst; c >= 0; c = from[c]) { isRoad[c] = 1; float jx = (pfHash(c % G, c / G, 5) - .5f) * C * .5f, jz = (pfHash(c % G, c / G, 6) - .5f) * C * .5f; if (c != dst) P.push_back(V3(RD_X0 + (c % G + .5f) * C + jx, 0, RD_Z0 + (c / G + .5f) * C + jz)); } P.push_back(gate2); P.push_back(gate);
     for (int s = 0; s < 3; s++) { std::vector<V3> Q; Q.push_back(P[0]); for (size_t i = 0; i + 1 < P.size(); i++) { Q.push_back(P[i] * .75f + P[i + 1] * .25f); Q.push_back(P[i] * .25f + P[i + 1] * .75f); } Q.push_back(P.back()); P.swap(Q); }
-    for (size_t i = 0; i + 1 < P.size(); i++) roadSeg(P[i], P[i + 1]); }
+    for (size_t i = 0; i + 1 < P.size(); i++) roadSeg(gRoadD, RD_X0, RD_Z0, P[i], P[i + 1]); }
 }
-static void roadUniforms() {   // called with the ground shader bound
-  if (roadEpoch != glEpoch) { tRoad = 0; roadEpoch = glEpoch; roadDirty = true; }
-  if (roadDirty) { roadDirty = false; std::vector<uint8_t> px((size_t)RD_N * RD_N * 4, 255); if (!gRoadD.empty()) for (int i = 0; i < RD_N * RD_N; i++) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = gRoadD[i]; freeTex(tRoad); tRoad = makeTex(RD_N, RD_N, px.data(), false, false, true); }
-  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tRoad); GLuint p = progW[WV_GROUND]; glUniform1i(uLoc(p, "u_road"), 0); glUniform4f(uLoc(p, "u_rwp"), gBase.x, gBase.z, gBase.dx, gBase.dz); glUniform4f(uLoc(p, "u_rws"), gBase.on ? AB_HL : -1e6f, AB_HW, AB_APR, gBase.side);
+static void buildRoads(const std::vector<V3>& ends) { roadDirty = true; roadsInto(gRoadD, gBase, RD_X0, RD_Z0, gTP.wl, ends, [](float x, float z) { return terrainH(x, z); }); }
+static const int GB_N = 64; static uint8_t gBuiltCell[GB_N * GB_N]; static bool gBuiltAny = false;   // 22 m squares with a road in them
+static int gBuilt(float x, float z, float hx) {   // 2: runway or apron in this square, 1: a road, 0: neither (terrain.inc)
+  if (gBase.on) { float u, v; gBase.local(x, z, u, v); const float e = hx * (std::fabs(gBase.dx) + std::fabs(gBase.dz)); if (std::fabs(u) < AB_HL + 30 + e && v > -40 - e && v < AB_APR + 20 + e) return 2; }
+  if (!gBuiltAny) return 0; const float C = RD_S / GB_N; const int i0 = std::max(0, (int)std::floor((x - hx - gRdX) / C)), i1 = std::min(GB_N - 1, (int)std::floor((x + hx - gRdX) / C)), j0 = std::max(0, (int)std::floor((z - hx - gRdZ) / C)), j1 = std::min(GB_N - 1, (int)std::floor((z + hx - gRdZ) / C));
+  for (int j = j0; j <= j1; j++) for (int i = i0; i <= i1; i++) if (gBuiltCell[j * GB_N + i]) return 1; return 0;
+}
+static void roadPrepare() {   // before the land is drawn: the distance map goes to the GPU when it changed
+  if (roadEpoch != glEpoch) { tRoad = 0; roadEpoch = glEpoch; roadDirty = true; } if (!roadDirty) return; roadDirty = false; std::vector<uint8_t> px((size_t)RD_N * RD_N * 4, 255); std::memset(gBuiltCell, 0, sizeof gBuiltCell);
+  const std::vector<uint8_t>* src = gRoadPx; gBuiltAny = src || !gRoadD.empty(); if (src) px = *src;   // the open world brings its roads ready made
+  if (gBuiltAny) for (int i = 0; i < RD_N * RD_N; i++) { if (!src) px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = gRoadD[i]; if (px[i * 4] < 180) for (int e = 0; e < 4; e++) { const int x = std::max(0, std::min(RD_N - 1, i % RD_N + (e & 1 ? 1 : -1))), z = std::max(0, std::min(RD_N - 1, i / RD_N + (e & 2 ? 1 : -1))); gBuiltCell[z * GB_N / RD_N * GB_N + x * GB_N / RD_N] = 1; } }
+  freeTex(tRoad); tRoad = makeTex(RD_N, RD_N, px.data(), false, false, true);
+}
+static void roadUniforms(int v) {   // v: the ground shader that is bound
+  glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tRoad); GLuint p = progW[v]; glUniform1i(uLoc(p, "u_road"), 0); glUniform4f(uLoc(p, "u_rwp"), gBase.x, gBase.z, gBase.dx, gBase.dz); glUniform4f(uLoc(p, "u_rws"), gBase.on ? AB_HL : -1e6f, AB_HW, AB_APR, gBase.side); glUniform2f(uLoc(p, "u_rdo"), gRdX, gRdZ);
 }
 // ---------- buildings and machines, in world units, base at y = 0
 struct Bld { std::vector<Vert> v; float x, y, z, cs, sn; Bld(float X, float Y, float Z, float yaw) : x(X), y(Y), z(Z), cs(std::cos(yaw)), sn(std::sin(yaw)) {}

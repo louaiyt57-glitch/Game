@@ -1,10 +1,9 @@
-// ---- flora.inc: trees, bushes and boulders. Trees are built like real game trees: a trunk with branches, and boughs cut out of a leaf texture (made in code, below).
+// ---- flora.inc: trees and bushes. Trees are built like real game trees: a trunk with branches, and boughs cut out of a leaf texture (made in code, below).
 // Close cells draw every bough; farther away each tree is a pair of crossed pictures baked from the very same model, so a dense forest costs a few triangles per tree.
-// Rocks are weathered boulders drawn with the ground shader, so they are made of the same stone as the cliffs.
 struct PV { V3 p, n; float u = 0, v = 0, shade = 1, var = 0, snow = 0, sway = 0; };   // var: leaf colour A..B. snow: how much snow settles here
 typedef std::vector<PV> Proto;
 enum { TR_PINE, TR_BROAD, TR_BUSH, TR_N }; static const int TR_VAR = 2;   // two shapes of each kind; turning, stretching and tinting make them all look different
-struct Flora { Proto tree[TR_N][TR_VAR]; std::vector<uint8_t> tex; std::vector<V3> rockP[4]; std::vector<int> rockI[2]; bool built = false; };
+struct Flora { Proto tree[TR_N][TR_VAR]; std::vector<uint8_t> tex; bool built = false; };
 static Flora gFlora; static GLuint tFlora = 0; static int floraEpoch = -1;
 static const int FA = 512;   // atlas: (0,0) leaf cluster, (1,0) pine bough, both 256 px. (0,1) bark 128 px wide. (1,1) six baked trees, 128 px cells: pine, pine / broad, broad; bushes in the bark column's right half
 static PV pv(V3 p, V3 n, float u, float v, float shade, float var, float snow, float sway) { PV q; q.p = p; q.n = n.norm(); q.u = u; q.v = v; q.shade = shade; q.var = var; q.snow = snow; q.sway = sway; return q; }
@@ -65,17 +64,8 @@ static void bakeImp(std::vector<uint8_t>& px, const Proto& pr, int kind, int var
       zb[y * S + x] = z; float* o = &out[(y * S + x) * 4]; o[0] = t[0] * (a * q[0].shade + b * q[1].shade + c * q[2].shade); o[1] = t[1]; o[2] = t[2]; o[3] = 1; } }
   for (int y = 0; y < C; y++) for (int x = 0; x < C; x++) { float s[4] = {0, 0, 0, 0}; for (int k = 0; k < 4; k++) { const float* o = &out[((y * 2 + (k >> 1)) * S + x * 2 + (k & 1)) * 4]; if (o[3] > 0) { s[0] += o[0]; s[1] += o[1]; s[2] += o[2]; s[3] += 1; } } uint8_t* o = &px[((size_t)(cy + y) * FA + cx + x) * 4]; for (int k = 0; k < 3; k++) o[k] = s[3] > 0 ? (uint8_t)std::min(255.f, s[k] / s[3]) : 0; o[3] = (uint8_t)(255 * s[3] / 4); }
 }
-// ---------- boulders: a sphere cut by random flat planes (split faces), roughened, then weathered round at the edges
-static void buildRocks() {
-  for (int lod = 0; lod < 2; lod++) { const float g = 1.618034f; std::vector<V3> P = {V3(-1, g, 0), V3(1, g, 0), V3(-1, -g, 0), V3(1, -g, 0), V3(0, -1, g), V3(0, 1, g), V3(0, -1, -g), V3(0, 1, -g), V3(g, 0, -1), V3(g, 0, 1), V3(-g, 0, -1), V3(-g, 0, 1)}; for (V3& p : P) p = p.norm();
-    std::vector<int> I = {0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1};
-    for (int s = 0; s < (lod ? 2 : 1); s++) { std::vector<int> J; std::vector<std::pair<uint32_t, int>> mid; auto M = [&](int a, int b) { uint32_t k = (uint32_t)std::min(a, b) << 16 | (uint32_t)std::max(a, b); for (auto& m : mid) if (m.first == k) return m.second; P.push_back((P[a] + P[b]).norm()); mid.push_back({k, (int)P.size() - 1}); return (int)P.size() - 1; };
-      for (size_t t = 0; t < I.size(); t += 3) { int a = I[t], b = I[t + 1], c = I[t + 2], ab = M(a, b), bc = M(b, c), ca = M(c, a); for (int q : {a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca}) J.push_back(q); } I = J; }
-    gFlora.rockI[lod] = I; for (int v = 0; v < 2; v++) { Rng R(700 + v * 31); std::vector<V3> pl; std::vector<float> pd; for (int k = 0; k < 9; k++) { pl.push_back(V3(R() * 2 - 1, (R() * 2 - 1) * .8f, R() * 2 - 1).norm()); pd.push_back(.58f + R() * .3f); }
-      std::vector<V3>& O = gFlora.rockP[lod * 2 + v]; for (V3 d : P) { float r = 1; for (size_t k = 0; k < pl.size(); k++) { float c = d.dot(pl[k]); if (c > .05f) r = std::min(r, pd[k] / c); } r = r * .9f + .1f; r *= 1 + .16f * (tfbm(d.x * 2.6f + 9 + v * 7, d.y * 2.6f + d.z * 1.7f + 4, 3, 77) - .5f) + .10f * (tfbm(d.x * 7 + d.y * 3 + 2, d.z * 7 - d.y * 4 + v, 2, 78) - .5f); O.push_back(V3(d.x * r * .5f, d.y * r * .40f + .24f, d.z * r * .5f)); } } }
-}
 static void floraBuild() {
-  if (!gFlora.built) { gFlora.built = true; leafAtlas(gFlora.tex); for (int v = 0; v < TR_VAR; v++) { buildPine(gFlora.tree[TR_PINE][v], 101 + v * 37); buildBroad(gFlora.tree[TR_BROAD][v], 211 + v * 53); buildBush(gFlora.tree[TR_BUSH][v], 307 + v * 19); } for (int k = 0; k < TR_N; k++) for (int v = 0; v < TR_VAR; v++) bakeImp(gFlora.tex, gFlora.tree[k][v], k, v); buildRocks(); }
+  if (!gFlora.built) { gFlora.built = true; leafAtlas(gFlora.tex); for (int v = 0; v < TR_VAR; v++) { buildPine(gFlora.tree[TR_PINE][v], 101 + v * 37); buildBroad(gFlora.tree[TR_BROAD][v], 211 + v * 53); buildBush(gFlora.tree[TR_BUSH][v], 307 + v * 19); } for (int k = 0; k < TR_N; k++) for (int v = 0; v < TR_VAR; v++) bakeImp(gFlora.tex, gFlora.tree[k][v], k, v); }
   if (tFlora && floraEpoch == glEpoch) return; floraEpoch = glEpoch;
   // mip chain by hand: each level keeps the same share of leaf pixels above the cut-out threshold, so forests do not thin out in the distance; colour is spread under the transparent parts
   glGenTextures(1, &tFlora); glBindTexture(GL_TEXTURE_2D, tFlora); glPixelStorei(GL_UNPACK_ALIGNMENT, 1); std::vector<float> cur(gFlora.tex.begin(), gFlora.tex.end()); int S = FA; float cov0 = 0;
@@ -88,7 +78,7 @@ static void floraBuild() {
 }
 // ---------- forests: trees are kept as a list per 110 m cell. The far mesh always exists; the detailed one is made when you come near and dropped when you leave.
 struct TInst { V3 pos; float yaw, w, h, tint; uint8_t kind, var; V3 leafA, leafB; float snow; };
-struct TreeCell { V3 c; float r = 0; std::vector<TInst> t; Mesh far, near; bool vis = true; };
+struct TreeCell { V3 c; float r = 0; std::vector<TInst> t; Mesh far, near; bool vis = true; float fx = 0, fz = 0, nx = 0, nz = 0, born = -1e9f, snow = 0; V3 trunk; };   // open world: how far the origin moved since the far / near mesh was made; when it appeared; its own snow and bark
 static const float TCELL = 110.f; static bool treesFresh = true;   // treesFresh: a new world was just built, make all the detailed trees around you at once
 static void treeVert(std::vector<Vert>& o, const TInst& T, V3 lp, V3 n, float u, float v, V3 col, float sway, float cs, float sn) {
   V3 N(n.x * cs + n.z * sn, n.y, -n.x * sn + n.z * cs); auto b = [](float f) { return (uint8_t)(clampf(f, 0.f, 1.f) * 255.f); }; const float x = lp.x * T.w, z = lp.z * T.w; o.push_back({T.pos.x + x * cs + z * sn, T.pos.y + lp.y * T.h, T.pos.z - x * sn + z * cs, N.x, N.y, N.z, u, v, b(col.x), b(col.y), b(col.z), b(sway * .6f)});
@@ -105,11 +95,4 @@ static void treesToCells(const std::vector<TInst>& all, std::vector<TreeCell>& o
   floraBuild(); std::vector<std::pair<int64_t, int>> key; for (size_t i = 0; i < all.size(); i++) { int64_t a = (int64_t)std::floor(all[i].pos.x / TCELL) + 4096, b = (int64_t)std::floor(all[i].pos.z / TCELL) + 4096; key.push_back({a << 20 | b, (int)i}); } std::sort(key.begin(), key.end());
   for (size_t s = 0; s < key.size();) { size_t e = s; TreeCell C; V3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f); std::vector<Vert> v; while (e < key.size() && key[e].first == key[s].first) { const TInst& T = all[key[e].second]; C.t.push_back(T); stampFar(v, T); float w = T.w * .5f; lo = V3(std::min(lo.x, T.pos.x - w), std::min(lo.y, T.pos.y), std::min(lo.z, T.pos.z - w)); hi = V3(std::max(hi.x, T.pos.x + w), std::max(hi.y, T.pos.y + T.h), std::max(hi.z, T.pos.z + w)); e++; }
     C.c = (lo + hi) * .5f; C.r = (hi - lo).len() * .5f; C.far = makeMesh(v); out.push_back(std::move(C)); s = e; }
-}
-// ---------- boulder into the rock batch: colour = what grows or lies on it, alpha = how bare the stone is there (the ground shader paints the rest)
-static void stampRock(std::vector<Vert>& o, int var, int lod, V3 pos, float yaw, V3 scl, V3 cover, float coverK) {
-  const std::vector<V3>& P = gFlora.rockP[lod * 2 + var]; const std::vector<int>& I = gFlora.rockI[lod]; const float cs = std::cos(yaw), sn = std::sin(yaw), k = 1.f / WK; std::vector<V3> W(P.size()), N(P.size());
-  for (size_t i = 0; i < P.size(); i++) { float x = P[i].x * scl.x, z = P[i].z * scl.z; W[i] = V3(pos.x + x * cs + z * sn, pos.y + P[i].y * scl.y, pos.z - x * sn + z * cs); }
-  for (size_t t = 0; t < I.size(); t += 3) { V3 f = (W[I[t + 1]] - W[I[t]]).cross(W[I[t + 2]] - W[I[t]]); for (int q = 0; q < 3; q++) N[I[t + q]] += f; } auto b = [](float f) { return (uint8_t)(clampf(f, 0.f, 1.f) * 255.f); };
-  for (size_t t = 0; t < I.size(); t += 3) { V3 f = (W[I[t + 1]] - W[I[t]]).cross(W[I[t + 2]] - W[I[t]]).norm(); for (int q = 0; q < 3; q++) { int i = I[t + q]; V3 n = (N[i].norm() * .7f + f * .3f).norm(); float cv = coverK * tsm(.55f, .92f, n.y); o.push_back({W[i].x * k, W[i].y * k, W[i].z * k, n.x, n.y, n.z, 0, 0, b(cover.x), b(cover.y), b(cover.z), b(1.f - cv)}); } }
 }

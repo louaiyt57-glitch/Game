@@ -42,8 +42,8 @@ static std::vector<std::string> wrapText(const std::string& s, float maxW, float
 }
 
 // ---------- layout rects
-static Rect rLaunch() { return {5 * U, 58 * U, 46 * U, 15 * U}; }
-static Rect rHangar2() { return {5 * U, 77 * U, 14.4f * U, 14 * U}; } static Rect rUpgB() { return {20.8f * U, 77 * U, 14.4f * U, 14 * U}; } static Rect rSettingsB2() { return {36.6f * U, 77 * U, 14.4f * U, 14 * U}; }
+static Rect rLaunch() { return {5 * U, 56 * U, 46 * U, 12.6f * U}; } static Rect rFriends() { return {5 * U, 69.8f * U, 46 * U, 9.4f * U}; }
+static Rect rHangar2() { return {5 * U, 81 * U, 14.4f * U, 14 * U}; } static Rect rUpgB() { return {20.8f * U, 81 * U, 14.4f * U, 14 * U}; } static Rect rSettingsB2() { return {36.6f * U, 81 * U, 14.4f * U, 14 * U}; }
 static Rect rSel(int i) { return {60 * U, 11.f * U + i * 21.f * U, std::min(84.f * U, SW - 65.f * U), 14.f * U}; }   // the four selectors on the right: MAP, MODE, DIFFICULTY, STAGE
 static Rect rUpRow(int i) { return {5 * U, 15 * U + i * 13.f * U, SW - 10 * U, 11.6f * U}; }
 static bool upgOpen = false;
@@ -75,7 +75,7 @@ static Rect rSizeM() { return {5 * U, 55.5f * U, 10 * U, 10 * U}; }
 static Rect rSizeP() { return {28 * U, 55.5f * U, 10 * U, 10 * U}; }
 static Rect rBuy() { return {SW - 47 * U, SH - 39 * U, 42 * U, 11 * U}; }
 static Rect rCard(int i) { float w = 17.5f * U, gap = 1.4f * U, tot = RK_N * w + (RK_N - 1) * gap, x0 = (SW - tot) / 2; return {x0 + i * (w + gap), SH - 24 * U, w, 21 * U}; }
-static Rect rSetRow(int i) { int col = i / 7, row = i % 7; float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 4 * U), 19 * U + row * 9.6f * U, w, 8.6f * U}; }
+static Rect rSetRow(int i) { int col = i < 7 || i == 13 ? 0 : 1, row = i < 7 ? i : i == 13 ? 7 : i >= 14 ? i - 14 : i - 5; /* PERFORMANCE and FRAME RATE head the graphics column, FPS COUNTER ends the other */ float w = (SW - 14 * U) / 2 - U; return {5 * U + col * (w + 4 * U), 19 * U + row * 8.5f * U, w, 7.6f * U}; }
 static Rect rSetBack() { return {SW - 33 * U, SH - 12.5f * U, 28 * U, 9.5f * U}; }
 static Rect rEnd() { return {5 * U, SH - 12.5f * U, 28 * U, 9.5f * U}; }
 static Rect rEndPanel() { return {SW * .5f - 40 * U, 13 * U, 80 * U, 74 * U}; }
@@ -88,24 +88,25 @@ static const char* const L_PX[] = {"Auto", "1", "2", "3", "4", "5", "6", "7", "8
 static const char* const L_FX[] = {"Off", "Low", "High"}; static const char* const L_ONOFF[] = {"Off", "On"};
 static const char* const L_CTRL[] = {"Classic", "Sharp", "Drift", "Aim", "Free"}; static const char* const L_CAM[] = {"Chase", "Far", "Cockpit", "Top", "Orbit"};
 static const char* const L_CULL[] = {"Off", "View", "Fine"}; static const char* const L_SHADOW[] = {"Off", "Normal", "Sharp"}; static const char* const L_FOG[] = {"Off", "Light", "Thick"};
+static const char* const L_RATE[] = {"60", "Max"};
 static int sensIdx = 0;
-static Row rows[14];
+static Row rows[16];
 static void initRows() {
   Settings& s = SAVE.set; sensIdx = (s.sens - 50) / 10;
   rows[0] = {"CONTROLS", &s.ctrl, 5, L_CTRL}; rows[1] = {"SENSITIVITY", &sensIdx, 16, nullptr}; rows[2] = {"CAMERA", &s.cam, 5, L_CAM}; rows[3] = {"SOUND", &s.sound, 2, L_ONOFF};
   rows[4] = {"MUSIC", &s.music, 2, L_ONOFF}; rows[5] = {"SHAKE", &s.shake, 2, L_ONOFF}; rows[6] = {"RADAR", &s.radar, 2, L_ONOFF};
-  rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
+  rows[14] = {"PERFORMANCE", &s.lite, 2, L_ONOFF}; rows[15] = {"FRAME RATE", &s.rate, 2, L_RATE}; rows[7] = {"PIXEL SIZE", &s.px, 9, L_PX}; rows[8] = {"EFFECTS", &s.fx, 3, L_FX}; rows[9] = {"WEATHER", &s.weather, 2, L_ONOFF}; rows[10] = {"DRAW DIST", &s.cull, 3, L_CULL};
   rows[11] = {"SHADOWS", &s.shadow, 3, L_SHADOW}; rows[12] = {"FAR FOG", &s.fog, 3, L_FOG}; rows[13] = {"FPS COUNTER", &s.fps, 2, L_ONOFF};
 }
-static const int NROWS = 14;
+static const int NROWS = 16;
 
 // ---------- menu actions
 static void setMap(int i) {
-  SAVE.map = (i + MAPS_N) % MAPS_N; saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
+  SAVE.map = mapStep(i, 0); saveGame(); if (S.state == 2) { S.state = 0; shipVisible = false; } previewLevel();
 }
 static void setStage(int d) {   // pick any stage that starts right after a boss you have already beaten
   if (SAVE.mode != MD_CAMPAIGN) return; int n = (SAVE.cp - 1) / 5 + 1, i = ((SAVE.stage - 1) / 5 + d + n * 4) % n; SAVE.stage = i * 5 + 1; saveGame(); }
-static void setMode(int) { SAVE.mode = SAVE.mode == MD_FREE ? MD_CAMPAIGN : MD_FREE; saveGame(); }   // only two modes: Campaign (varied missions) and Free flight
+static void setMode(int d) { static const int M[3] = {MD_CAMPAIGN, MD_FREE, MD_OPEN}; int i = SAVE.mode == MD_OPEN ? 2 : SAVE.mode == MD_FREE ? 1 : 0; SAVE.mode = M[(i + (d < 0 ? 2 : 1)) % 3]; saveGame(); }   // three modes: Campaign (varied missions), Free flight over one map, Open world
 static void setDiff(int d) { SAVE.diff = (d + 3) % 3; saveGame(); }
 static void openHangar() {
   ensurePreview(); S.state = 3; S.hSel = SAVE.rocket; applyLookNow(S.hSel); shipPos = V3(0, 2000, 0); shipScale = .85f; shipVisible = true; shipPitch = .12f; shipYaw = .75f; shipBodyRoll = 0;
@@ -117,16 +118,18 @@ static void letGo() { stick = Stick(); btnBoost = false; btnGun = false; btnZap 
 static void throttleTick(float dt) { if (S.state != 1 || S.pause || !hasThrottle()) return; if (thrUpId >= 0) S.throttle = std::min(1.f, S.throttle + dt * .9f); if (thrDnId >= 0) S.throttle = std::max(0.f, S.throttle - dt * .9f); }
 static bool settingsOpen = false;
 static void toggleSettings(bool on) {
-  if (on) { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = true; letGo(); initRows(); settingsOpen = true; if (!settingsFromPlay) S.state = 4; }
+  if (on) { settingsFromPlay = S.state == 1; if (settingsFromPlay) S.pause = !pvOn; letGo(); initRows(); settingsOpen = true; if (!settingsFromPlay) S.state = 4; }
   else { settingsOpen = false; S.pause = false; saveGame(); if (S.state == 4) S.state = 0; }
 }
 
 // ---------- drawing
+static void owHud(std::string& tl, std::string& lb);   // openenv.inc
 static const char* hudLabel0(int mode, std::string& big, std::string& sl, std::string& tl, std::string& lb) {
   char b[48];
   switch (mode) {
+    case MD_PVP: { const int s = std::max(0, (int)std::ceil(pvTime)); big = std::to_string(pvMe >= 0 ? ST[pvMe].kills : 0) + "/" + std::to_string(pvLimit); sl = "KILLS"; std::snprintf(b, 48, "%d:%02d", s / 60, s % 60); tl = b; lb = "TIME"; return ""; }
     case MD_ENDLESS: big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string(S.kills); lb = "KILLS"; return "";
-    case MD_FREE: std::snprintf(b, 48, "%.2f KM", S.dist / 1000); big = b; sl = "DISTANCE"; tl = "FREE"; lb = "NO GOAL"; return "";
+    case MD_FREE: std::snprintf(b, 48, "%.2f KM", S.dist / 1000); big = b; sl = "DISTANCE"; if (owOn) { owHud(tl, lb); return ""; } tl = "FREE"; lb = "NO GOAL"; return "";
     case MD_HOUSES: big = padN(S.score, 6); sl = "SCORE"; tl = std::to_string((int)std::ceil(S.timeLeft)) + " S"; lb = std::to_string(S.kills) + " HOUSES"; return "";
     case MD_RACE: std::snprintf(b, 48, "%.1f S", S.raceT); big = b; sl = "TIME"; tl = std::to_string(S.ringI) + "/" + std::to_string(RACE_N); lb = "RINGS"; return "";
   }
@@ -141,7 +144,7 @@ static const char* hudLabel(int mode, std::string& big, std::string& sl, std::st
   if (mode == MD_CAMPAIGN) sl = "SCORE   STAGE " + std::to_string(S.level) + (bossStage(S.level) ? " BOSS" : "");   // the stage number sits next to the score
   return r;
 }
-static void drawCombatHud();
+static void drawCombatHud(); static void drawRivalTag(const Enemy& e, float px, float py, float s); static void drawPvHud();
 static float hudY = 12;   // running line of the blocks under the top bar, in U: ally, boss, hostiles, power-ups never cover each other
 static void drawMissionHud() {   // health of the thing you are protecting
   if (S.state != 1 || S.mode != MD_CAMPAIGN || !ally.on || ally.done) return;
@@ -166,7 +169,8 @@ static void weaponPlate(const Plate& p, const SkR& pic, float pw, const std::str
   if (level >= 0) { float bx = x + 2.2f * U, bw = p.w - 4.4f * U, yb = y + p.h - 1.55f * U; fillRect(bx, yb, bw, .8f * U, rgba(0x000000, .55f)); fillRect(bx, yb, bw * clampf(level, 0, 1), .8f * U, rgba(lc, 1)); }
   hudText(count.c_str(), x + .2f * U, y - 4.7f * U, 4.4f * U, ready ? 0xffffff : 0xffb0a0);
 }
-static void drawForm() {   // DRIVE near the ground, then RAMP on the ground and FLY in a high jump
+static void drawForm() {
+  if (pvOn) return;   // DRIVE near the ground, then RAMP on the ground and FLY in a high jump
   const Rect r = rForm(); const float beat = .5f + .5f * std::sin(S.t * 9.f); const bool bike = !VSP[SAVE.rocket % RK_N].awd;
   if (dr.st == DV_PLANE || dr.st == DV_OUT) { const char* w; const bool ok = canDrive(&w); const float h = driveClear(); keyBtn(r, bike ? IC_BIKE : IC_CAR, "DRIVE", clampf(1 - (h - DV_MAXH) / 220.f, 0, 1), ok ? 0x5fe08a : C_CYAN, ok && beat > .75f, ok); return; }
   if (dr.st == DV_IN) { keyBtn(r, bike ? IC_BIKE : IC_CAR, "DRIVE", dr.t, 0x5fe08a, true, true); return; }
@@ -192,7 +196,7 @@ static void drawControls() {
   // missiles under the wings
   { float f = ms.on ? clampf(ms.life / MSL_LIFE, 0, 1) : am > 0 ? 1 - fireCd / .9f : 1 - reloadT / (RELOAD_T * look().mRel); std::snprintf(b, 24, "%02d", am); weaponPlate(plMsl(), SK_MSL, 21.f * U, ms.on ? "DETONATE" : am ? b : "RELOAD", ms.on, ms.on || am > 0, f, ms.on || am > 0 ? C_CYAN : C_AMBER); }
   // electric cannon: a locked plate until it is bought
-  if (SAVE.elec) { float f = zapCd > 0 ? 1 - zapCd / .9f : btnZap ? zapCharge : 1.f; std::snprintf(b, 24, "%d%%", (int)std::lround(f * 100)); weaponPlate(plZap(), SK_ZAP, 21.f * U, btnZap || zapCd > 0 ? b : "ZAP", btnZap, zapCd <= 0, f, 0x6ac8ff); }
+  if (hasElec()) { float f = zapCd > 0 ? 1 - zapCd / .9f : btnZap ? zapCharge : 1.f; std::snprintf(b, 24, "%d%%", (int)std::lround(f * 100)); weaponPlate(plZap(), SK_ZAP, 21.f * U, btnZap || zapCd > 0 ? b : "ZAP", btnZap, zapCd <= 0, f, 0x6ac8ff); }
   else { Plate p = plZap(); weaponPlate(p, SK_ZAP, 21.f * U, "LOCKED", false, false, -1, 0); icon(IC_LOCK, p.cx, p.cy, 9.f * U, rgba(0xffffff, .92f)); }
   // cannon: the number is how much firing is left before it overheats
   std::snprintf(b, 24, "%d%%", (int)std::lround((1 - gunHeat) * 100)); weaponPlate(plGun(), SK_SHELL, 26.f * U, gunHot ? "OVERHEAT" : b, btnGun && !gunHot, !gunHot, 1 - gunHeat, gunHot ? C_RED : gunHeat > .7f ? C_AMBER : C_CYAN);
@@ -263,7 +267,7 @@ static void drawWorldMarks() {   // brackets, arrows and distances that sit on t
 static void drawBossHud();
 static void drawHud() {
   drawFunHud(); drawWorldMarks(); uiLayer(); hudY = 11.8f; char ro[96];
-  drawFlightData(); drawTopBar(); drawRadar(); drawMissionHud(); drawBossHud(); drawPowerTags(); drawDriveTags();
+  drawFlightData(); drawTopBar(); drawRadar(); drawMissionHud(); drawBossHud(); drawPowerTags(); drawDriveTags(); drawPvHud();
   if (S.comboT > 0 && S.combo > 1) { hudText(("COMBO x" + std::to_string(S.combo)).c_str(), SW / 2, hudY * U, 3.f * U, C_AMBER, 1); hudY += 4.2f; }
   if (ms.on) {   // missile view: crosshair and what is left of its fuel
     float cx = SW / 2.f, cy = SH / 2.f, a = 2 * U; fillRect(cx - a, cy - .15f * U, a * .8f, .3f * U, rgba(C_CYAN, 1)); fillRect(cx + a * .2f, cy - .15f * U, a * .8f, .3f * U, rgba(C_CYAN, 1)); fillRect(cx - .15f * U, cy - a, .3f * U, a * .8f, rgba(C_CYAN, 1)); fillRect(cx - .15f * U, cy + a * .2f, .3f * U, a * .8f, rgba(C_CYAN, 1)); softArc(cx, cy, 5.5f * U, .3f * U, 0, 6.2832f, rgba(C_CYAN, .6f));
@@ -272,7 +276,7 @@ static void drawHud() {
   if (toastS.t > 0) { float a = clampf(toastS.t / .25f, 0, 1), w = std::max(heavyW(toastS.a.c_str(), 3.4f * U), textW(toastS.b.c_str(), 2.4f * U)) + 9 * U, h = toastS.b.empty() ? 6.2f * U : 9.6f * U, y = std::max(hudY, 17.f) * U;   // message
     smokedBar(SW / 2 - w / 2, y, w, h, .78f * a); drawText(toastS.a.c_str(), SW / 2, y + 1.2f * U, 3.4f * U, rgba(0xffffff, a), 1, false, F_HEAVY); if (!toastS.b.empty()) drawText(toastS.b.c_str(), SW / 2, y + 5.7f * U, 2.4f * U, rgba(C_AMBER, a), 1, false); }
   if (SAVE.set.fps) { static std::string gpu; static int ep = -1; if (ep != glEpoch) { ep = glEpoch; const char* g = (const char*)glGetString(0x1F01 /* GL_RENDERER */); gpu = g ? std::string(g).substr(0, 24) : ""; }   // one line that says it all in a screenshot: speed, slowest frame of the last second, quality step, picture size, screen, GPU
-    std::snprintf(ro, 96, "%d FPS  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
+    std::snprintf(ro, 96, "%d FPS  %s  MAX %d MS  Q%d  %dx%d / %dx%d  %s", (int)std::lround(S.fps), scrNow > 1 ? (std::to_string((int)std::lround(scrNow)) + " HZ").c_str() : "", (int)fpsWorst, perf.lvl, fbW, fbH, SW, SH, gpu.c_str()); hudText(ro, SW * .5f, SH - 3.6f * U, 1.9f * U, C_LABEL, 1); }
   drawControls();
 }
 
@@ -315,15 +319,16 @@ static void drawCombatHud() {
   if (S.state != 1) return;
   const uint32_t RED = 0xff3a2a; const float t = std::max(2.f, U * .32f);
   for (const Enemy& e : enemies) {   // hostile aircraft: red brackets, or an edge arrow when they are off screen
-    if (!e.alive) continue; float px, py, ang;
-    if (hudPoint(e.p, px, py, ang)) hudBracket(px, py, clampf(hudRadius(e.p, e.R) * 1.35f, 1.6f * U, 7.f * U), t * .8f, rgba(RED, .85f)); else hudArrow(px, py, ang, rgba(RED, .85f));
+    if (!e.alive) continue; float px, py, ang; const bool rv = e.type == EN_PLAYER; const uint32_t ec = rv ? SEAT_COL[e.var] : RED;
+    if (rv && hudPoint(e.p, px, py, ang)) drawRivalTag(e, px, py, clampf(hudRadius(e.p, e.R) * 1.35f, 1.6f * U, 7.f * U));
+    if (hudPoint(e.p, px, py, ang)) hudBracket(px, py, clampf(hudRadius(e.p, e.R) * 1.35f, 1.6f * U, 7.f * U), t * .8f, rgba(ec, .85f)); else hudArrow(px, py, ang, rgba(ec, .85f));
   }
   for (const EMsl& m : emsls) {   // incoming missiles pulse amber
     if (m.life <= 0) continue; float px, py, ang, a = .5f + .5f * std::sin(S.t * 18.f);
     if (hudPoint(m.p, px, py, ang)) { float d = 1.5f * U; fillQuad(V3(px, py - d, 0), V3(px + d, py, 0), V3(px, py + d, 0), V3(px - d, py, 0), rgba(C_AMBER, .4f + .5f * a)); }
     else hudArrow(px, py, ang, rgba(C_AMBER, .5f + .5f * a));
   }
-  if (!ms.on && (hostileMode() || btnGun || lockOn)) {   // cannon reticle where the nose points
+  if (!ms.on && !pvDead && (hostileMode() || pvOn || btnGun || lockOn)) {   // cannon reticle where the nose points
     float px, py, ang; if (hudPoint(shipPos + fwdV * 420.f, px, py, ang)) {
       uint32_t c = gunHot ? rgba(RED, .95f) : rgba(0xd8ffff, btnGun ? .95f : .6f); float g = 1.6f * U, l2 = 1.3f * U, w = std::max(1.5f, U * .22f);
       fillRect(px - g - l2, py - w * .5f, l2, w, c); fillRect(px + g, py - w * .5f, l2, w, c); fillRect(px - w * .5f, py - g - l2, w, l2, c); fillRect(px - w * .5f, py + g, w, l2, c); fillRect(px - w, py - w, w * 2, w * 2, c);
@@ -352,7 +357,7 @@ static void drawBossHud() {   // boss: name, health bar with phase notches, armo
     if (!bs.dead) { std::snprintf(b, 48, "ABILITIES %d/6", std::min(6, bs.nAb + bs.phase)); drawText(b, bx + bw - .6f * U, by + bh + .5f * U, 1.9f * U, rgba(C_LABEL, 1), 2, true); if (bs.act >= 0) hudText(bsAbName(bs.id, bs.act), SW / 2.f, by + bh + .6f * U, 2.4f * U, bc, 1); }
     float px, py, ang; if (hudPoint(bs.p, px, py, ang)) hudBracket(px, py, clampf(hudRadius(bs.p, BOSSD[bs.id].R) * 1.2f, 3.f * U, 12.f * U), t, rgba(bc, .9f)); else hudArrow(px, py, ang, rgba(bc, .95f));
     hudY += 11.f;
-  } else { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES  %d", n); float w = heavyW(b, 2.4f * U) + 5.f * U; smokedBar(SW / 2.f - w / 2, hudY * U, w, 4.1f * U, .72f); drawText(b, SW / 2.f, (hudY + .8f) * U, 2.4f * U, rgba(0xff8a78, 1), 1, false, F_HEAVY); hudY += 5.3f; } }
+  } else if (!pvOn) { int n = liveEnemies(); if (n > 0) { char b[24]; std::snprintf(b, 24, "HOSTILES  %d", n); float w = heavyW(b, 2.4f * U) + 5.f * U; smokedBar(SW / 2.f - w / 2, hudY * U, w, 4.1f * U, .72f); drawText(b, SW / 2.f, (hudY + .8f) * U, 2.4f * U, rgba(0xff8a78, 1), 1, false, F_HEAVY); hudY += 5.3f; } }
 }
 static const char* const L_DIFF[3] = {"EASY", "NORMAL", "HARD"}; static const char* const L_DIFFSUB[3] = {"Fewer enemies, gentler fire", "Balanced", "More enemies, harder hits, more coins"};
 static std::string noDot(const char* s) { std::string o; for (const char* p = s; *p; p++) { if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB7) { o += "-"; p++; } else o += *p; } return o; }   // the pixel font has no middle dot
@@ -371,11 +376,11 @@ static void drawMenu() {
     radarTriC(0, 0, rgba(N, .78f), w, 0, rgba(N, 0), w, (float)SH, rgba(N, 0)); radarTriC(0, 0, rgba(N, .78f), w, (float)SH, rgba(N, 0), 0, (float)SH, rgba(N, .78f)); fillRect(0, 0, (float)SW, (float)SH, rgba(N, .16f)); }
   drawText("BREAKER", 5 * U, 7 * U, 11.f * U, rgba(0xffffff, 1), 0, true, F_HEAVY); { float w = heavyW("BREAKER", 11.f * U), y = 20.4f * U; fillRect(5.4f * U, y, w - 1.4f * U, .45f * U, rgba(C_CYAN, 1)); drawText("RUN", 5 * U, 22.4f * U, 8.f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); chevrons(5 * U + heavyW("RUN", 8.f * U) + 6.f * U, 27.f * U, 3.2f * U, 3, rgba(C_CYAN, .85f), 3); drawText("SKY ACES", 5 * U + w - .8f * U, 24.4f * U, 2.4f * U, rgba(C_LABEL, 1), 2, true); }
   coinsTag(4.5f * U, 36.5f * U, 3.f * U, 0); metal(5 * U, 44.8f * U, 46 * U, 10.f * U, PN_SLAB, .9f); drawPlaneIconAF(11.6f * U, 49.8f * U, 9.f * U, SAVE.rocket); drawText("PLANE", 18.5f * U, 46.4f * U, 2.f * U, rgba(C_LABEL, 1)); drawText(cur().name, 18.5f * U, 49.3f * U, 3.4f * U, rgba(0xffffff, 1), 0, true, F_HEAVY);
-  drawBtn(rLaunch(), "LAUNCH", PN_MAIN, false, 5.4f * U, IC_JET);
+  drawBtn(rLaunch(), "LAUNCH", PN_MAIN, false, 5.4f * U, IC_JET); drawBtn(rFriends(), "PLAY WITH FRIENDS", PN_DARK, false, 3.2f * U, IC_CLONE);
   { const Rect r[3] = {rHangar2(), rUpgB(), rSettingsB2()}; const char* n[3] = {"HANGAR", "UPGRADE", "SETTINGS"}; const int ic[3] = {IC_JET, IC_UP, IC_GEAR}; for (int i = 0; i < 3; i++) { metal(r[i].x, r[i].y, r[i].w, r[i].h); icon(ic[i], r[i].x + r[i].w * .5f, r[i].y + 5.2f * U, 7.f * U, rgba(C_CYAN, 1)); btnLabel(n[i], r[i].x + r[i].w * .5f, r[i].y + 11.2f * U, 2.5f * U, 0xffffff); } }
   const MapDef& M = MAPS[SAVE.map]; const ModeDef& D = MODES[SAVE.mode];
   bool camp = SAVE.mode == MD_CAMPAIGN; std::string stN = camp ? "Stage " + std::to_string(SAVE.stage) : std::string("-"), stS = !camp ? "Campaign only" : SAVE.cp == 1 ? "Beat the stage 5 boss to unlock more" : "Boss at stage " + std::to_string(SAVE.stage + 4) + " - tap arrows to change";
-  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const char* nm[4] = {M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()}; const bool live[4] = {true, true, true, camp && SAVE.cp > 5};
+  const char* lab[4] = {"MAP", "MODE", "DIFFICULTY", "START"}; const bool open = SAVE.mode == MD_OPEN; const char* nm[4] = {open ? "All eight lands" : M.name, D.name, L_DIFF[SAVE.diff], stN.c_str()}; const char* sb[4] = {open ? "Mixed anew every time you enter" : M.sub, D.sub, L_DIFFSUB[SAVE.diff], stS.c_str()}; const bool live[4] = {!open, true, !open, camp && SAVE.cp > 5};
   for (int i = 0; i < 4; i++) { Rect r = rSel(i); const float k = r.h; drawText(lab[i], r.x + U, r.y - 3.6f * U, 2.5f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY);
     metal(r.x + k + U, r.y, r.w - 2 * k - 2 * U, r.h, PN_SLAB); for (int s = 0; s < 2; s++) { Rect b = {s ? r.x + r.w - k : r.x, r.y, k, k}; metal(b.x, b.y, b.w, b.h, live[i] ? PN_DARK : PN_OFF); chevrons(b.x + b.w * .5f, b.y + b.h * .5f, 3.4f * U, 2 + s, rgba(live[i] ? C_CYAN : 0x66747c, 1)); }
     const std::string sub = noDot(sb[i]); inkText(nm[i], r.x + r.w / 2, r.y + 2.3f * U, 4.f * U, 0xffffff); drawText(sub.c_str(), r.x + r.w / 2, r.y + 8.6f * U, fitPx(sub.c_str(), 2.4f * U, r.w - 2 * k - 6 * U), rgba(0xc4d2d8, 1), 1); }
@@ -404,14 +409,14 @@ static void drawHangar() {   // metal side panels, the real 3D plane turns in th
   drawBtn(rBuy(), lbl.c_str(), PN_MAIN, dim, 3.4f * U, ic);
 }
 static void drawSettings() {   // also the pause screen
-  dimWorld(settingsFromPlay ? .66f : .60f); screenTitle(settingsFromPlay ? "PAUSED" : "SETTINGS");
-  { Rect a = rSetRow(0), b = rSetRow(7); drawText("GAME", a.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); drawText("GRAPHICS", b.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); }
+  dimWorld(settingsFromPlay ? .66f : .60f); screenTitle(pvOn ? "SETTINGS - THE FIGHT GOES ON" : settingsFromPlay ? "PAUSED" : "SETTINGS");
+  { Rect a = rSetRow(0), b = rSetRow(14); drawText("GAME", a.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); drawText("GRAPHICS", b.x + U, 14.6f * U, 2.6f * U, rgba(C_CYAN, 1), 0, true, F_HEAVY); }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); metal(r.x, r.y, r.w, r.h, PN_SLAB); const float cy = r.y + r.h * .5f; drawText(rows[i].name, r.x + 3 * U, cy - 1.4f * U, 2.6f * U, rgba(0xffffff, 1));
-    std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else v = rows[i].labels[*rows[i].val];
-    const bool sw = rows[i].n == 2; const float vx = r.x + r.w * .74f;
+    std::string v; if (rows[i].val == &sensIdx) v = std::to_string(50 + sensIdx * 10) + "%"; else if (rows[i].val == &SAVE.set.px && SAVE.set.px == 0) v = "AUTO (" + std::to_string(blockSize()) + ")"; else if (rows[i].val == &SAVE.set.rate && SAVE.set.rate && scrMax > 1) v = "MAX (" + std::to_string((int)std::lround(scrMax)) + ")"; else v = rows[i].labels[*rows[i].val];
+    const bool sw = rows[i].labels == L_ONOFF; const float vx = r.x + r.w * .74f;
     if (sw) { bool on = *rows[i].val; float w = 13 * U, h = 5.2f * U, x = vx - w * .5f, y = cy - h * .5f; smokedBar(x, y, w, h, .9f); float kx = on ? x + w * .5f : x; Pt p[4] = {{kx + 1.9f * U, y + .7f * U}, {kx + w * .5f - .4f * U, y + .7f * U}, {kx + w * .5f - 1.6f * U, y + h - .7f * U}, {kx + .7f * U, y + h - .7f * U}}; uint32_t c = on ? rgba(C_CYAN, 1) : rgba(0x55646c, 1); polyFill(p, 4, c, c); drawText(on ? "ON" : "OFF", on ? x + w * .27f : x + w * .73f, cy - 1.15f * U, 2.2f * U, rgba(on ? 0xffffff : C_LABEL, 1), 1, false, F_HEAVY); }
     else { chevrons(vx - r.w * .20f, cy, 2.f * U, 2, rgba(C_CYAN, 1), 1); chevrons(vx + r.w * .20f, cy, 2.f * U, 3, rgba(C_CYAN, 1), 1); drawText(v.c_str(), vx, cy - 1.4f * U, 2.6f * U, rgba(0xffffff, 1), 1, false, F_HEAVY); } }
-  if (settingsFromPlay) { drawBtn(rSetBack(), "RESUME", PN_MAIN, false, 3.2f * U, IC_PLAY); drawBtn(rEnd(), "END RUN", PN_WARN, false, 3.2f * U, IC_HOME); } else drawBtn(rSetBack(), "BACK", PN_MAIN, false, 3.2f * U);
+  if (settingsFromPlay) { drawBtn(rSetBack(), "RESUME", PN_MAIN, false, 3.2f * U, IC_PLAY); drawBtn(rEnd(), pvOn ? "LEAVE" : "END RUN", PN_WARN, false, 3.2f * U, IC_HOME); } else drawBtn(rSetBack(), "BACK", PN_MAIN, false, 3.2f * U);
 }
 
 // ---------- workshop: pick, buy and equip parts for the airframe (9 categories, ~290 parts)
@@ -522,9 +527,10 @@ static void drawResults() {
   std::snprintf(b, 64, "+%d", stBonus); line("STAR BONUS", "", b, -1);
   drawBtn(rResMenu(), "MENU", PN_DARK, false, 3.2f * U, IC_HOME); drawBtn(rResNext(), fin ? "KEEP GOING" : "NEXT STAGE", PN_MAIN, false, 3.8f * U, IC_PLAY);
 }
+#include "pvpui.inc"
 static void drawUI() {
-  if (S.state == 1 && !settingsOpen) { if (resultsOpen) drawResults(); else drawHud(); }
-  else if (S.state == 0 && !settingsOpen) { if (upgOpen) drawUpgrades(); else drawMenu(); }
+  if (S.state == 1 && !settingsOpen) { if (resultsOpen) drawResults(); else if (pvOver && pvOverT > 1.2f) drawPvEnd(); else drawHud(); }
+  else if (S.state == 0 && !settingsOpen) { if (pvScr) drawFriends(); else if (upgOpen) drawUpgrades(); else { drawMenu(); pvNoteBar(2 * U); } }
   else if (S.state == 2 && !settingsOpen && S.deadT <= 0) drawDead();
   else if (S.state == 3) { if (wsOpen) drawWorkshop(); else drawHangar(); }
   if (settingsOpen) drawSettings();
@@ -536,9 +542,9 @@ static void drawUI() {
 static int uiDownId = -1;
 static void settingsTap(float x, float y) {
   if (inRect(rSetBack(), x, y)) { toggleSettings(false); return; }
-  if (settingsFromPlay && inRect(rEnd(), x, y)) { toggleSettings(false); endRun("Run ended", "Run Over"); return; }
+  if (settingsFromPlay && inRect(rEnd(), x, y)) { toggleSettings(false); if (pvOn) pvLeave(nullptr); else endRun("Run ended", "Run Over"); return; }
   for (int i = 0; i < NROWS; i++) { Rect r = rSetRow(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .55f ? -1 : 1; int& v = *rows[i].val; v = (v + d + rows[i].n) % rows[i].n;
-    if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.px) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
+    if (rows[i].val == &sensIdx) SAVE.set.sens = 50 + sensIdx * 10; if (rows[i].val == &SAVE.set.sound) aMuted = !SAVE.set.sound; if (rows[i].val == &SAVE.set.rate) { perf.best = 1e9f; perf.warm = 1.f; } if (rows[i].val == &SAVE.set.px || rows[i].val == &SAVE.set.lite) resizeFbo(); lastCull = -1; distCull(); saveGame(); return; }
 }
 static void nextView() {   // camera button: behind, far behind, cockpit (Settings also has the top and orbit views)
   int& c = SAVE.set.cam; c = c == 0 ? 1 : c == 1 ? 2 : 0; saveGame(); S.snap = true; toast(c == 0 ? "Chase view" : c == 1 ? "Far view" : "Cockpit view", "", .9f);
@@ -548,9 +554,10 @@ static void handleTouch(int action, int id, float x, float y) {
   if (settingsOpen) { if (action == 0) settingsTap(x, y); return; }
   if (S.state == 0) {
     if (action != 0) return;
+    if (pvScr) { friendsTap(x, y); return; }
     if (upgOpen) { upgTap(x, y); return; }
-    if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rHangar2(), x, y)) openHangar(); else if (inRect(rUpgB(), x, y)) upgOpen = true; else if (inRect(rSettingsB2(), x, y)) toggleSettings(true);
-    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (i == 0) setMap(SAVE.map + d); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
+    if (inRect(rLaunch(), x, y)) startRun(); else if (inRect(rFriends(), x, y)) pvScr = 1; else if (inRect(rHangar2(), x, y)) openHangar(); else if (inRect(rUpgB(), x, y)) upgOpen = true; else if (inRect(rSettingsB2(), x, y)) toggleSettings(true);
+    else for (int i = 0; i < 4; i++) { Rect r = rSel(i); if (!inRect(r, x, y)) continue; int d = x < r.x + r.w * .5f ? -1 : 1; if (SAVE.mode == MD_OPEN && (i == 0 || i == 2)) break; if (i == 0) setMap(mapStep(SAVE.map, d)); else if (i == 1) setMode(d); else if (i == 2) setDiff(SAVE.diff + d); else setStage(d); break; }
     return;
   }
   if (S.state == 2) { if (action != 0 || S.deadT > 0) return; if (inRect(rRetry(), x, y)) startRun(); else if (inRect(rToMenu(), x, y)) { S.state = 0; shipVisible = false; previewLevel(); } return; }
@@ -566,12 +573,13 @@ static void handleTouch(int action, int id, float x, float y) {
     return;
   }
   if (S.state != 1 || S.pause) return;
+  if (pvOver) { if (action == 0) pvEndTap(x, y); return; }
   if (action == 0) {
     if (inRect({rGear().x - 1.5f * U, 0, SW - rGear().x + 1.5f * U, rCam().y - .75f * U}, x, y)) { toggleSettings(true); return; }   // the corner of the screen counts too
     if (inRect({rCam().x - 1.5f * U, rCam().y - .75f * U, SW - rCam().x + 1.5f * U, rCam().h + 1.5f * U}, x, y)) { nextView(); return; }
     if (radarTap(x, y)) return;
     const float m = .9f * U;   // a little slack round every key, less than half the gap to its neighbour
-    if (inRect(grow(rForm(), m), x, y)) { const int st = dr.st; driveButton(); if (dr.st != st) { const Stick keep = stick; letGo(); stick = keep; } return; }
+    if (!pvOn && inRect(grow(rForm(), m), x, y)) { const int st = dr.st; driveButton(); if (dr.st != st) { const Stick keep = stick; letGo(); stick = keep; } return; }
     if (driving()) { if (inPlate(plGas(), x, y, 1.5f * U)) { btnGas = true; gasId = id; return; } if (inPlate(plBrk(), x, y, 1.f * U)) { btnBrk = true; brkId = id; return; } if (inPlate(plVGun(), x, y, 1.f * U)) { btnGun = true; gunId = id; return; } }
     else {
     if (hasThrottle() && inRect(grow(rThrUp(), m), x, y)) { thrUpId = id; S.throttle = std::min(1.f, S.throttle + .04f); return; } if (hasThrottle() && inRect(grow(rThrDn(), m), x, y)) { thrDnId = id; S.throttle = std::max(0.f, S.throttle - .04f); return; }
@@ -580,7 +588,7 @@ static void handleTouch(int action, int id, float x, float y) {
     if (cur().special && inRect(grow(rSpecial(), m), x, y)) { special(); return; }
     if (inPlate(plGun(), x, y, 1.5f * U)) { btnGun = true; gunId = id; return; }
     if (inPlate(plMsl(), x, y, 1.f * U)) { fireMissile(); return; }
-    if (inPlate(plZap(), x, y, 1.f * U)) { if (SAVE.elec) { btnZap = true; zapId = id; } else toast("Electric cannon locked", "Buy it in UPGRADES", 1.4f); return; }
+    if (inPlate(plZap(), x, y, 1.f * U)) { if (hasElec()) { btnZap = true; zapId = id; } else toast("Electric cannon locked", "Buy it in UPGRADES", 1.4f); return; }
     }
     if (SAVE.set.cam == 4 && x > SW * .5f && y < SH * .6f && orbId < 0) { orbId = id; orbX = x; orbY = y; return; }
     if (stick.id < 0 && x < SW * .55f) { stick.id = id; stick.ox = stickCX(); stick.oy = stickCY(); float dx = x - stick.ox, dy = y - stick.oy, R2 = STICK_R * U, len = std::max(1e-4f, std::hypot(dx, dy)), k = std::min(1.f, len / R2); stick.x = dx / len * k; stick.y = dy / len * k; }

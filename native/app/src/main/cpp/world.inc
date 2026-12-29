@@ -12,8 +12,8 @@ static const uint32_t AF_FLAME[RK_N] = {0x8cc8ff, 0xff7a24, 0xffa340, 0xb890ff, 
 #include "parts.inc"
 
 enum { MK_STD, MK_BLOCKY, MK_METRO, MK_CITY, MK_GAUNT, MK_MAZE, MK_ISLAND, MK_LAND };   // MK_LAND: the procedural terrain worlds (every map now)
-enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_LAVA, GK_ROAD, GK_SEA };
-enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_EMBER, WX_SPRAY };
+enum { GK_NONE, GK_GRASS, GK_SAND, GK_SNOW, GK_UNUSED, GK_ROAD, GK_SEA };
+enum { WX_DUST, WX_SAND, WX_SNOW, WX_SPARK, WX_LEAF, WX_UNUSED, WX_SPRAY };
 struct MapDef { const char* name; const char* sub; int kind; uint32_t sky[5]; uint32_t fog; float fd; uint32_t hemiS, hemiG; float hemiI; uint32_t sunC; float sunI;
   uint32_t ground; int gk; uint32_t walls[4]; uint32_t conc, dark, rust, lit, wdark, tank; float mix[5]; int wx; float wr; };
 static const MapDef MAPS[] = {
@@ -21,49 +21,52 @@ static const MapDef MAPS[] = {
   {"Dune Sea", "Dunes · mesas · oasis lakes", MK_LAND, {0x2467b8, 0x8cbce4, 0xf4e2bc, 0xd8b078, 0xa07a48}, 0xe2bf8c, .0034f, 0xb4d2f0, 0x8a5c3c, .62f, 0xfff0d0, .95f, 0xd2a867, GK_SAND, {0xc9a06a, 0xb48a58, 0xd8b484, 0x9c7a50}, 0xb09270, 0x3a2e24, 0x9a4a22, 0xffe0a0, 0x2c2016, 0x6f6a45, {.14f, .58f, .76f, .88f, .93f}, WX_SAND, 40},
   {"Frostbite", "Snow peaks · frozen lakes", MK_LAND, {0x174a86, 0x5b95cf, 0xcfe2f6, 0xa8c4e0, 0x6f93b0}, 0xa9c4e0, .0040f, 0xb0cef0, 0x7a8a9c, .62f, 0xfff0d8, 1.05f, 0xc9d9ea, GK_SNOW, {0x7d8c9c, 0x4e6074, 0x93a5b6, 0xb0bcc7}, 0x8c99a6, 0x28323e, 0xb04a30, 0xffd890, 0x1b2a3a, 0x3f5f7a, {.2f, .5f, .66f, .82f, .94f}, WX_SNOW, 55},
   {"Midnight Peaks", "Moonlit ridges · dark lakes", MK_LAND, {0x060a12, 0x0e1a28, 0x3c5262, 0x1a2831, 0x070a0e}, 0x25343f, .0030f, 0x5f7188, 0x2a3136, 1.f, 0xc6d6ee, 1.10f, 0x15101f, GK_NONE, {0x2c2c60, 0x1c3a6c, 0x4a2870, 0x204c78}, 0x383566, 0x0b0918, 0xff2f8a, 0x28f0ff, 0x0a0a22, 0x6a2a9a, {.34f, .5f, .62f, .76f, .88f}, WX_DUST, 10},
-  {"Ash Caldera", "Black ash · lava lakes", MK_LAND, {0x1c1c22, 0x443a38, 0xb87e56, 0x5e4030, 0x181010}, 0x64493a, .0036f, 0xa89a92, 0x6a4432, 1.05f, 0xffbc8c, 1.3f, 0x1c1412, GK_LAVA, {0x4a403c, 0x3a3230, 0x5a4a42, 0x2e2826}, 0x4a3f3a, 0x12100f, 0xc0501c, 0xffa028, 0x140a08, 0x6a3a22, {.3f, .42f, .62f, .8f, .95f}, WX_EMBER, 22},
+  {"Golden Highlands", "Green hills · blue lakes · golden haze", MK_LAND, {0x1f5cb0, 0x74acE2, 0xe6e2d6, 0xc9bda8, 0x7a6858}, 0xccccc8, .0033f, 0x9ab4d0, 0x5a4034, .95f, 0xffca92, 1.25f, 0x34363a, GK_NONE, {0x8a8f94, 0x5a6168, 0x8f7a68, 0x65707c}, 0x7c8085, 0x1c2024, 0x9a4a28, 0xffc060, 0x1b2430, 0x58623f, {.26f, .62f, .76f, .86f, .91f}, WX_DUST, 14},   // 4: retired (MAP_GONE), a stand-in so that the numbers of the others stay
   {"Sunset Valley", "Autumn woods · wide lakes · sunset", MK_LAND, {0x2e4a72, 0x8296ae, 0xf2bc8a, 0xb48c78, 0x3c3636}, 0xb69a8c, .0032f, 0xa6b0cc, 0x4c4038, .95f, 0xffb87c, 1.32f, 0x1e2026, GK_ROAD, {0x3c4a64, 0x2c3a54, 0x5a5a78, 0x3e5068}, 0x59607a, 0x14161e, 0xb04a6a, 0xffd890, 0x10182a, 0x4a5a6a, {.6f, .76f, .88f, .95f, 1}, WX_LEAF, 12},
   {"The Gauntlet", "Winding canyon · hardest", MK_LAND, {0x34495a, 0x6a7f8e, 0xbcc8ca, 0x7e8a8e, 0x2c3436}, 0x98a4a8, .0036f, 0xaabac6, 0x3e4440, .95f, 0xffeedc, 1.02f, 0x16242a, GK_NONE, {0x424e56, 0x343e46, 0x56626a, 0x3a464e}, 0x4c585e, 0x10181c, 0xff6a1a, 0x40ffe0, 0x0a1416, 0x2a4a3a, {.5f, .6f, .7f, .8f, .9f}, WX_DUST, 16},
-  {"Razor Badlands", "Red needles · cliffs", MK_LAND, {0x2c5e9c, 0x84acd0, 0xeacfb0, 0xc29c7c, 0x704c3a}, 0xd2b496, .0032f, 0xaac0e0, 0x7e543e, .75f, 0xffe0b6, 1.15f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SAND, 20},
+  {"Razor Badlands", "Red buttes · cliffs", MK_LAND, {0x2c5e9c, 0x84acd0, 0xeacfb0, 0xc29c7c, 0x704c3a}, 0xd2b496, .0032f, 0xaac0e0, 0x7e543e, .75f, 0xffe0b6, 1.15f, 0x1a0a10, GK_NONE, {0x4c3c46, 0x3a2c36, 0x5a4a54, 0x403440}, 0x5a4a52, 0x14080c, 0xffb020, 0xff4060, 0x10060a, 0x6a2a3a, {.5f, .6f, .7f, .8f, .9f}, WX_SAND, 20},
   {"Archipelago", "Open sea · islands · coral", MK_LAND, {0x0f4aa0, 0x4a92e0, 0xd8eefa, 0x9ccaee, 0x2a6db8}, 0xb4d4ec, .0021f, 0xc4dcff, 0x4a5a3c, .78f, 0xffe6bc, 1.25f, 0x1a62ab, GK_SEA, {0xcfd6dc, 0xaab4bd, 0xe1d6c4, 0x8fa0b0}, 0x9aa0a6, 0x2a2d33, 0x7a4a30, 0xffd890, 0x1b2128, 0x4a5240, {.6f, .76f, .88f, .95f, 1}, WX_SPRAY, 14}};
-static const int MAPS_N = 9;
+static const int MAPS_N = 9, MAP_GONE = 4;   // the volcanic map was taken out at the user's wish. The numbers of the other maps stay: saves, best times and the layout of every map hang on them
+static int mapStep(int i, int d) { i = ((i + d) % MAPS_N + MAPS_N) % MAPS_N; return i == MAP_GONE ? (i + (d < 0 ? MAPS_N - 1 : 1)) % MAPS_N : i; }   // the next map in the list, over the gap
 #include "terrain.inc"
 struct ModeDef { const char* id; const char* name; const char* sub; bool inf; };
 static const ModeDef MODES[] = {{"campaign", "Campaign", "Strike, defend, escort, race · boss every 5 stages", false}, {"endless", "Endless", "Infinite map · dogfight", true}, {"free", "Free flight", "No goal · no damage", true},
-  {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}};
-static const int MODES_N = 5;
-enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE };
+  {"houses", "Camp strike", "90 s · hit the camps", true}, {"race", "Race", "10 rings · beat the clock", true}, {"open", "Open world", "Every land in one · never ends · no enemies", true}};
+static const int MODES_N = 6;
+enum { MD_CAMPAIGN, MD_ENDLESS, MD_FREE, MD_HOUSES, MD_RACE, MD_OPEN, MD_PVP };   // MD_OPEN is only chosen in the menu: while it runs S.mode is MD_FREE (no damage, no goal) and owOn is set
 enum { MS_STRIKE, MS_DEFEND, MS_ESCORT, MS_RACE };   // campaign mission kinds (mission.inc)
 
-struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1, fog = 0; };
+struct Settings { int px = 0, fx = 2, weather = 1, shake = 1, sound = 1, sens = 100, ctrl = 4, cam = 0, cull = 1, fps = 0, shadow = 1, radar = 1, music = 1, fog = 0, lite = 0, rate = 1; };   // lite: the PERFORMANCE choice; rate: 0 = 60 frames per second, 1 = as many as the screen can show
 #define BR_FOG 1
 struct Save { int coins = 0; uint32_t owned = 1; int rocket = 0, map = 0, mode = 0, diff = 1; int cp = 1, stage = 1; int size = 100; int best[3] = {0, 0, 0}; float raceBest[12] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}; Settings set;
-  int up[4] = {0, 0, 0, 0}; int elec = 0;   // shared upgrades: engine speed, boost, cannon damage, fire rate (0..5); electric cannon owned
+  std::string pname; int up[4] = {0, 0, 0, 0}; int elec = 0;   // shared upgrades: engine speed, boost, cannon damage, fire rate (0..5); electric cannon owned
   int equip[CT_N]; std::vector<uint8_t> own; Save() { for (int i = 0; i < CT_N; i++) equip[i] = -1; } };
 static bool lkDirty = true;
 static const int UP_MAX = 5, ELEC_COST = 3000;
 static int upCost(int i);
 static float upSpeedK(); static float upBoostK(); static float upDmgK(); static float upRateK();
-static Save SAVE; static std::string savePath;
+static Save SAVE; static std::string savePath; static uint32_t owCount = 0;   // open worlds entered so far
+static int landId() { return owOn ? owHere : SAVE.map; }
 static void ensureOwn() { partsInit(); if (SAVE.own.size() != PARTS.size()) SAVE.own.resize(PARTS.size(), 0); }
 static bool partOwned(int id) { ensureOwn(); return id >= 0 && id < (int)PARTS.size() && SAVE.own[id]; }
 static int upCost(int i) { int L = SAVE.up[i]; return 250 * (L + 1) * (L + 2) / 2; }   // 250, 750, 1500, 2500, 3750
-static float upSpeedK() { return 1.f + .05f * SAVE.up[0]; }   // cruise speed
-static float upBoostK() { return 1.f + .06f * SAVE.up[1]; }   // afterburner speed (and it burns less fuel)
-static float upDmgK() { return 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
-static float upRateK() { return 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
+static float upSpeedK() { return pvOn ? 1.f : 1.f + .05f * SAVE.up[0]; }   // cruise speed
+static float upBoostK() { return pvOn ? 1.f : 1.f + .06f * SAVE.up[1]; }   // afterburner speed (and it burns less fuel)
+static float upDmgK() { return pvOn ? 1.f : 1.f + .15f * SAVE.up[2]; }     // cannon and electric damage
+static float upRateK() { return pvOn ? 1.f : 1.f + .12f * SAVE.up[3]; }    // cannon rate of fire
 // adaptive quality: lvl = step on the resolution ladder (play.inc). Kept in the save file, so a phone starts every run where it settled last time.
-struct Perf { int lvl = 0; float sum = 0, top = 0, warm = 0, good = 0, upWait = 25, sinceUp = 1e9f; int n = 0; };
-static Perf perf;
+struct Perf { int lvl = 0; float sum = 0, top = 0, warm = 0, good = 0, upWait = 25, sinceUp = 1e9f, best = 1e9f; int n = 0; };   // best: the fastest window seen, tells whether the screen really runs above 60
+static Perf perf; static float scrMax = 0, scrNow = 0;   // refresh rate of the screen: the highest it offers and the one it runs at (0: not known)
 static void saveGame() {
   lkDirty = true;
   if (savePath.empty()) return;
   FILE* f = std::fopen(savePath.c_str(), "w"); if (!f) return;
-  std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
+  std::fprintf(f, "coins %d\nowned %u\nrocket %d\nmap %d\nmode %d\ndiff %d\nbest %d %d %d\n", SAVE.coins, SAVE.owned, SAVE.rocket, pvMapKeep >= 0 ? pvMapKeep : SAVE.map, SAVE.mode, SAVE.diff, SAVE.best[0], SAVE.best[1], SAVE.best[2]);
   std::fprintf(f, "stage %d %d\n", SAVE.cp, SAVE.stage); std::fprintf(f, "size %d\n", SAVE.size); std::fprintf(f, "race"); for (int i = 0; i < 12; i++) std::fprintf(f, " %.1f", SAVE.raceBest[i]);
-  const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\nfog %d\n", s.shadow, s.radar, s.music, s.fog);
-  std::fprintf(f, "perf %d\n", perf.lvl);
+  const Settings& s = SAVE.set; std::fprintf(f, "\nset %d %d %d %d %d %d %d %d %d %d\n", s.px, s.fx, s.weather, s.shake, s.sound, s.sens, s.ctrl, s.cam, s.cull, s.fps); std::fprintf(f, "gfx %d %d %d\nfog %d\nlite %d\nrate %d\n", s.shadow, s.radar, s.music, s.fog, s.lite, s.rate);
+  std::fprintf(f, "perf %d\nworlds %u\n", perf.lvl, owCount);
   std::fprintf(f, "upg %d %d %d %d %d\n", SAVE.up[0], SAVE.up[1], SAVE.up[2], SAVE.up[3], SAVE.elec);
+  if (!SAVE.pname.empty()) std::fprintf(f, "pname %s\n", [] { std::string s = SAVE.pname; for (char& c : s) if (c == ' ') c = '_'; return s; }().c_str());
   std::fprintf(f, "equip"); for (int i = 0; i < CT_N; i++) std::fprintf(f, " %d", SAVE.equip[i]);
   ensureOwn(); { int n = 0; for (uint8_t b : SAVE.own) n += b; std::fprintf(f, "\nparts %d", n); for (int i = 0; i < (int)SAVE.own.size(); i++) if (SAVE.own[i]) std::fprintf(f, " %d", i); std::fprintf(f, "\n"); }
   std::fclose(f);
@@ -82,16 +85,20 @@ static void loadGame() {
     else if (!std::strcmp(k, "stage")) std::fscanf(f, "%d %d", &SAVE.cp, &SAVE.stage);
     else if (!std::strcmp(k, "upg")) { std::fscanf(f, "%d %d %d %d %d", &SAVE.up[0], &SAVE.up[1], &SAVE.up[2], &SAVE.up[3], &SAVE.elec); for (int& u : SAVE.up) u = std::max(0, std::min(5, u)); }
     else if (!std::strcmp(k, "perf")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) perf.lvl = std::max(0, std::min(5, v)); }
+    else if (!std::strcmp(k, "worlds")) std::fscanf(f, "%u", &owCount);
+    else if (!std::strcmp(k, "pname")) { char b[16]; if (std::fscanf(f, "%15s", b) == 1) { SAVE.pname = b; for (char& c : SAVE.pname) if (c == '_') c = ' '; } }
     else if (!std::strcmp(k, "size")) std::fscanf(f, "%d", &SAVE.size);
     else if (!std::strcmp(k, "race")) { for (int i = 0; i < 12; i++) if (std::fscanf(f, "%f", &SAVE.raceBest[i]) != 1) break; }
     else if (!std::strcmp(k, "equip")) { for (int i = 0; i < CT_N; i++) if (std::fscanf(f, "%d", &SAVE.equip[i]) != 1) break; }
     else if (!std::strcmp(k, "parts")) { ensureOwn(); int n = 0; if (std::fscanf(f, "%d", &n) == 1) for (int i = 0; i < n && i < 4096; i++) { int id; if (std::fscanf(f, "%d", &id) != 1) break; if (id >= 0 && id < (int)SAVE.own.size()) SAVE.own[id] = 1; } }
+    else if (!std::strcmp(k, "rate")) { int v = 1; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.rate = v != 0; }
+    else if (!std::strcmp(k, "lite")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.lite = v != 0; }
     else if (!std::strcmp(k, "fog")) { int v = 0; if (std::fscanf(f, "%d", &v) == 1) SAVE.set.fog = std::max(0, std::min(2, v)); }
     else if (!std::strcmp(k, "gfx")) { Settings& s = SAVE.set; { int mu = 1; if (std::fscanf(f, "%d %d %d", &s.shadow, &s.radar, &mu) == 3) s.music = mu ? 1 : 0; } s.shadow = std::max(0, std::min(2, s.shadow)); s.radar = std::max(0, std::min(1, s.radar)); }
     else if (!std::strcmp(k, "set")) { Settings& s = SAVE.set; std::fscanf(f, "%d %d %d %d %d %d %d %d %d %d", &s.px, &s.fx, &s.weather, &s.shake, &s.sound, &s.sens, &s.ctrl, &s.cam, &s.cull, &s.fps); }
   }
   std::fclose(f);
-  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
+  SAVE.rocket = std::max(0, std::min(RK_N - 1, SAVE.rocket)); SAVE.map = std::max(0, std::min(MAPS_N - 1, SAVE.map)); if (SAVE.map == MAP_GONE) SAVE.map = 0; SAVE.mode = std::max(0, std::min(MODES_N - 1, SAVE.mode)); if (SAVE.mode != MD_FREE && SAVE.mode != MD_OPEN) SAVE.mode = MD_CAMPAIGN; SAVE.diff = std::max(0, std::min(2, SAVE.diff)); SAVE.owned |= 1;
   SAVE.cp = std::max(1, std::min(496, SAVE.cp - (SAVE.cp - 1) % 5)); SAVE.stage = std::max(1, std::min(SAVE.cp, SAVE.stage - (SAVE.stage - 1) % 5));   // start stages are 1, 6, 11 ... up to the last boss beaten
   ensureOwn(); for (int c = 0; c < CT_N; c++) { int e = SAVE.equip[c]; if (e < -1 || e >= (int)PARTS.size() || (e >= 0 && (PARTS[e].cat != c || !SAVE.own[e]))) SAVE.equip[c] = -1; }
   lkDirty = true; SAVE.size = std::max(50, std::min(200, SAVE.size)); SAVE.set.sens = std::max(50, std::min(200, SAVE.set.sens)); aMuted = !SAVE.set.sound;
@@ -110,7 +117,8 @@ static Look composeLook(int af, int ovCat = -1, int ovId = -1) {
   return L;
 }
 static Look LK;
-static const Look& look() { if (lkDirty) { LK = composeLook(SAVE.rocket); lkDirty = false; } return LK; }
+static bool hasElec() { return SAVE.elec || pvOn; }   // between players everybody has the same weapons
+static const Look& look() { if (pvOn) { static Look P; P.R = RK[SAVE.rocket]; return P; } if (lkDirty) { LK = composeLook(SAVE.rocket); lkDirty = false; } return LK; }
 static const Rocket& cur() { return look().R; }
 static float Q() { static const float b[3] = {0, .5f, 1}; return b[std::max(0, std::min(2, SAVE.set.fx))]; }   // effects follow the setting only: the adaptive quality never thins them out
 
@@ -119,7 +127,7 @@ static const int GRID = 7, OFFC = 3, CHK = 3, RACE_N = 10; static const float CE
 static const float CSIZE = CELL * WK * CHK;
 
 // ---- materials per generation key
-enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_ROCK, K_N };
+enum { K_W0, K_W1, K_W2, K_W3, K_CONC, K_DARK, K_RUST, K_TLEAF, K_TTRUNK, K_RMARK, K_ROOFC, K_VC, K_N };
 static Mat matK[K_N], matHaz, matTower, matHouseT, matRoofT, matGround, matCityTint[5];
 static GLuint texWallT[4] = {0, 0, 0, 0}, texConcT = 0, texHazT = 0, texGroundT = 0, texDarkT = 0, texRustT = 0; static int curMapIdx = -1;
 static Mesh tankBody, tankTurret, beaconTall, beaconSmall; static bool tankBuilt = false;
@@ -141,7 +149,7 @@ struct Target {
 };
 struct StaticMesh { Mesh m; int key; bool vis = true; };
 #include "flora.inc"
-struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; std::vector<V3> stones; };
+struct Chunk { int ci = 0, cj = 0; std::string id; std::vector<StaticMesh> meshes; std::vector<TreeCell> trees; std::vector<AABB> ob; std::vector<Target*> tg; float ox = 0, oz = 0; };   // ox, oz: how far the origin has moved since its meshes were made (open world)
 static std::vector<Chunk*> chunks; static std::vector<Target*> targets;
 static bool infActive = false; struct RaceRing { V3 pos, dir; float scl = 1; Mesh m; bool vis = false; float alpha = .5f; uint32_t col = 0x2ad0ff; };
 static std::vector<RaceRing> raceRings; static std::vector<V3> course; static Mesh ringMesh;
@@ -324,7 +332,7 @@ static void applyMap(int mi) {
     for (int i = 0; i < 4; i++) { texWallT[i] = texWall(M.walls[i], 11 + i * 13, M.lit, M.wdark); matK[K_W0 + i].tex = texWallT[i]; }
     texConcT = texConc(M.conc); matK[K_CONC].tex = texConcT; matK[K_DARK].tint = rgbV(M.dark); matK[K_RUST].tint = rgbV(M.rust);
   }
-  matK[K_VC].vc = true; matK[K_ROCK].vc = true;
+  matK[K_VC].vc = true;
   matK[K_TLEAF].tint = rgbV(0x4f9a3c); matK[K_TTRUNK].tint = rgbV(0x7a5230);
   matK[K_RMARK].tint = rgbV(0xece2b0); matK[K_RMARK].emis = rgbV(0x22200e); matK[K_ROOFC].tint = rgbV(0x5a5d62);
   matHaz = Mat(); matHaz.tex = texHazT; matHaz.emis = rgbV(0x3a2200);
@@ -341,7 +349,7 @@ static void applyMap(int mi) {
 struct Gen {
   Rng& rnd; const MapDef& M; int lv; bool blocky; int cellId = 0;
   std::vector<std::pair<int, std::vector<Vert>>> acc;   // (cell*16+key)
-  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees; std::vector<V3> stones;   // stones: boulders big enough to stop a car, as x, radius, z
+  std::vector<AABB> ob; std::vector<Target*> tg; std::vector<TInst> trees;
   Gen(Rng& r, const MapDef& m, int level) : rnd(r), M(m), lv(level), blocky(m.kind == MK_BLOCKY) { buildTreeNormals(); buildCity(); }
   std::vector<Vert>& batch(int key) {
     int k = cellId * 16 + key;
@@ -511,7 +519,7 @@ struct Gen {
   void flush(Chunk& ch) {
     for (auto& e : acc) { StaticMesh sm; sm.key = e.first % 16; sm.m = makeMesh(e.second); sm.m.c = sm.m.c * WK; sm.m.r *= WK; ch.meshes.push_back(sm); }
     for (auto& o : ob) { o.x0 *= WK; o.x1 *= WK; o.y0 *= WK; o.y1 *= WK; o.z0 *= WK; o.z1 *= WK; }
-    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob; ch.stones = stones;
+    if (!trees.empty()) treesToCells(trees, ch.trees); trees.clear(); ch.ob = ob;
     for (Target* t : tg) {
       if (!t->tank) { t->px *= WK; t->pz *= WK; t->sc = WK; t->center = t->center * WK; t->b.x0 *= WK; t->b.x1 *= WK; t->b.y0 *= WK; t->b.y1 *= WK; t->b.z0 *= WK; t->b.z1 *= WK; t->h *= WK; t->w *= WK; t->d *= WK; }
       for (auto& p : t->parts) if (p.owns) p.mesh = &p.own;

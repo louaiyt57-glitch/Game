@@ -9,6 +9,7 @@ static const int NVOICE = 16; static Voice voices[NVOICE];
 static std::mutex audMx;
 static volatile float aEngOn = 0, aEngFreq = 60, aWind = 0, aMusic = 0, aMusicBpm = 100, aBurn = 0; static volatile bool aMuted = false;   // aBurn: afterburner roar 0..1
 static volatile float aVeh = 0, aVehF = 60, aVehLoad = 0, aSkid = 0; static volatile bool aVehEl = false;   // the vehicle: engine level, firing rate in Hz, load 0..1, tyre noise 0..1, electric
+static volatile float aRain = 0; static float aRainG = 0, aRnL = 0, aRnB = 0;   // rain and blowing sand of the open world
 static float aVehG = 0, aVehFs = 60, aVPh = 0, aVPh2 = 0, aVLp = 0, aVLp2 = 0, aVHp = 0, aSkG = 0, aSkL = 0, aSkB = 0, aVLd = 0; static int aVN = 0;
 static float aPh2 = 0, aPh3 = 0, aMusLv = 0, aMusT = 0, aBassPh = 0, aArpPh = 0, aBassF = 55, aArpF = 220, aBassE = 0, aArpE = 0; static int aMusStep = -1;
 static float aBurnG = 0, aLpB = 0, aLpB2 = 0, aKickE = 0, aKickPh = 0, aHatE = 0, aHatLp = 0; static float aDly[9000]; static int aDlyI = 0;
@@ -42,6 +43,7 @@ static void sShell() { noiseHit(1200, 140, .3f, .55f, false); }
 static void sAlarm() { toneHit(1046, 1046, .11f, .2f); }   // clean warning beep (was a burst of hiss)
 static void sBossWarn() { toneHit(220, 208, .6f, .34f); toneHit(330, 311, .6f, .22f); noiseHit(300, 90, .7f, .3f, false); }   // low ominous chord + rumble
 static void sLaser() { noiseHit(2200, 900, .5f, .22f, true); toneHit(880, 330, .45f, .14f); }   // hissing beam with a falling hum
+static void sThunder(float near) { noiseHit(260 + 900 * near, 42, 2.6f + 1.4f * (1 - near), .35f + .5f * near, false); toneHit(62, 26, 1.6f, .25f + .3f * near); if (near > .6f) noiseHit(3400, 500, .4f, .35f * near, true); }
 static void sPing() { toneHit(880, 1320, .16f, .3f); }                                  // ring / pickup
 static void sWin() { toneHit(523, 523, .14f, .3f); toneHit(659, 659, .3f, .28f); toneHit(784, 784, .5f, .28f); }
 static void sFail() { toneHit(300, 90, .8f, .4f); }
@@ -66,6 +68,7 @@ static void audioMix(short* out, int n) {
       if (aVehEl) { aVPh += aVehFs / AR; if (aVPh >= 1) aVPh -= 1; aVPh2 += aVehFs * 7.03f / AR; if (aVPh2 >= 1) aVPh2 -= 1; const float a = aVPh * 6.2832f, w = aVPh2 * 6.2832f; e = std::sin(a) * .34f + std::sin(2 * a + .5f * std::sin(a)) * .20f + (std::sin(w) + .4f * std::sin(w * 1.5f + 1)) * (.05f + .09f * aVLd); }
       else { aVPh += aVehFs / AR; if (aVPh >= 1) { aVPh -= 1; aVN = (aVN + 1) & 3; } static const float cyl[4] = {1.f, .72f, .90f, .66f}; const float p = aVPh, pulse = std::exp(-p * 7.f) * (1.f - std::exp(-p * 60.f)) * cyl[aVN]; const float x = pulse * (1.5f + .7f * aVLd) + nz * pulse * (.35f + .5f * aVLd) - .19f; const float k1 = .075f + .10f * aVLd; aVLp += (x - aVLp) * k1; aVLp2 += (aVLp - aVLp2) * (k1 * 1.6f); aVHp += (aVLp2 - aVHp) * .004f; aVPh2 += aVehFs * .5f / AR; if (aVPh2 >= 1) aVPh2 -= 1; e = std::tanh((aVLp2 - aVHp) * 3.4f) * .85f + std::sin(aVPh2 * 6.2832f) * .16f; }
       s += e * aVehG * .22f; }
+    aRainG += (aRain - aRainG) * .0001f; if (aRainG > .001f) { aRnL += (nz - aRnL) * .55f; aRnB += (nz - aRnB) * .10f; s += (aRnL - aRnB) * aRainG * .16f; }
     if (aSkG > .002f) { aSkL += (nz - aSkL) * .23f; aSkB += (aSkL - aSkB) * .055f; s += (aSkL - aSkB) * aSkG * .55f; }   // tyres tearing at loose ground
     for (auto& v : voices) if (v.on) {
       float env = v.t < v.atk ? v.t / v.atk : v.t < v.hold ? 1.f : std::exp(-(v.t - v.hold) * v.dk); env *= v.gain;

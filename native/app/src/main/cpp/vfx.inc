@@ -11,7 +11,8 @@ static float fogS = 0, fogK = 0, fogFar = 1e9f;   // start (m), density per metr
 static float fogEff() { return fogK * std::exp(-std::max(0.f, camPos.y) * .0022f); }   // at the height of the camera
 static void fogSetup() {
   static const float ST[3] = {0, 420.f, 230.f}, DN[3] = {0, .0017f, .0062f}; const int f = S.state == 3 ? 0 : std::max(0, std::min(2, SAVE.set.fog)); fogS = ST[f]; fogK = DN[f]; fogFar = 1e9f;
-  if (f) fogFar = fogS + 4.6f / (fogK * std::exp(-.0022f * .5f * (std::max(0.f, camPos.y) + 300.f)));   // 99% covered, also for a 300 m peak
+  if (owOn && oe.fog > 1e-5f) { fogS = lerpf(f ? fogS : 420.f, 60.f, std::min(1.f, oe.fog / .0025f)); fogK += oe.fog; }   // fog, rain and blowing sand of the open world come on top of the setting
+  if (fogK > 0) fogFar = fogS + 4.6f / (fogK * std::exp(-.0022f * .5f * (std::max(0.f, camPos.y) + 300.f)));   // 99% covered, also for a 300 m peak
 }
 // ---------- smoke ribbons
 struct TrStyle { float life, w0, w1, a; uint32_t col; float heat, cool, rise; };   // w0: width at birth, w1: growth over its life, heat: glowing where it leaves the source, gone after cool seconds
@@ -55,7 +56,7 @@ static void throwFrags(V3 p, int n, float sp, float sz, V3 push) {
 // ---------- burn marks: a dark, ragged stain that hugs the ground
 struct Scorch { PVert v[96]; int n = 0; float t = 0; V3 c; float r = 0; }; static Scorch scorch[10];
 static void addScorch(V3 p, float r) {
-  if (Q() <= 0 || terrainH(p.x, p.z) < gTP.wl + .2f || gTPal.lava) return; Scorch* s = &scorch[0]; for (Scorch& q : scorch) if (q.t < s->t) s = &q; s->n = 0; s->t = 16.f; s->c = p; s->r = r; const uint8_t cr = SAVE.map == 2 ? 46 : 15, cg = SAVE.map == 2 ? 44 : 12, cb = SAVE.map == 2 ? 46 : 10; const int N = 4; PVert g[5][5];
+  if (Q() <= 0 || terrainH(p.x, p.z) < gTP.wl + .2f) return; Scorch* s = &scorch[0]; for (Scorch& q : scorch) if (q.t < s->t) s = &q; s->n = 0; s->t = 16.f; s->c = p; s->r = r; const uint8_t cr = landId() == 2 ? 46 : 15, cg = landId() == 2 ? 44 : 12, cb = landId() == 2 ? 46 : 10; const int N = 4; PVert g[5][5];
   for (int j = 0; j <= N; j++) for (int i = 0; i <= N; i++) { const float u = i / (float)N, w = j / (float)N, x = p.x + (u * 2 - 1) * r, z = p.z + (w * 2 - 1) * r; const bool in = i > 0 && j > 0 && i < N && j < N; g[j][i] = {x, terrainH(x, z) + .22f, z, u, w, cr, cg, cb, (uint8_t)(in ? 150 + 90 * vr() : 200)}; }
   for (int j = 0; j < N; j++) for (int i = 0; i < N; i++) for (const PVert& q : {g[j][i], g[j][i + 1], g[j + 1][i + 1], g[j][i], g[j + 1][i + 1], g[j + 1][i]}) s->v[s->n++] = q;
 }
@@ -89,8 +90,8 @@ static void drawShells() { for (const Shell& s : shells) { if (s.t >= s.life) co
 // ---------- hits and blasts
 static float expLightI = 0; static V3 expLightPos;
 static void addFlare(V3 p, float size, uint32_t col, float life = .07f, V3 v = V3());   // (defined with the enemies)
-static bool overWater(V3 p) { return !terrIce && !gTPal.lava && terrainH(p.x, p.z) < gTP.wl - .3f; }
-static uint32_t groundTint(V3 p, float k) { uint8_t c[4]; const float g = gH(p.x, p.z); terrainColor(g + 1, 1.f, 0, p.x, p.z, c); return plMix((uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], SAVE.map == 2 ? 0xeef4ff : SAVE.map == 4 ? 0x5a524c : 0xd2bc96, k); }
+static bool overWater(V3 p) { return !terrIce && terrainH(p.x, p.z) < gTP.wl - .3f; }
+static uint32_t groundTint(V3 p, float k) { uint8_t c[4]; const float g = gH(p.x, p.z); terrainColor(g + 1, 1.f, 0, p.x, p.z, c); return plMix((uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2], landId() == 2 ? 0xeef4ff : 0xd2bc96, k); }
 static void splash(V3 p, float k) {   // k: 1 = a cannon shell. A column of water, a collar round its foot, drops, and foam that spreads
   const float q = Q(); if (q <= 0) return; p.y = gTP.wl + .1f; const float s = std::sqrt(k); const int nj = std::max(2, (int)std::lround((2.f + 2.6f * s) * q));
   for (int i = 0; i < nj; i++) { const float an = vr() * 6.283f, o = i ? (1.f + 3.2f * vr()) * s : 0.f; PEmit e; e.life = (.75f + .45f * vr()) * (.75f + .3f * s); e.s0 = (.9f + .5f * vr()) * s; e.s1 = (3.4f + 1.8f * vr()) * s * (k < .5f ? .50f : 1.f); e.ease = true; e.stretch = (i ? 1.3f : 2.2f) + (k < .5f ? 1.6f : 0.f); e.c0 = 0xf2f8fc; e.c1 = 0xd4e4ee; e.a = k < .5f ? .42f : .85f; e.g = -21.f; e.drag = .35f; pSmoke.emit(p + V3(std::cos(an) * o * .25f, 0, std::sin(an) * o * .25f), std::cos(an) * o, (i ? 9.f + 7.f * vr() : 17.f) * s, std::sin(an) * o, e); }
@@ -145,13 +146,15 @@ static void updateVfx(float dt) {
 static void vfxReset() { trailsReset(); for (Frag& f : frags) f.life = 0; for (Scorch& s : scorch) s.t = 0; wave.t = 9; for (Shell& s : shells) s.t = 9 + s.life; shieldHit = 0; }
 
 // ---------- weather
+static V3 wxDrift, wxCam;
 static void drawWeather(const M4& vp) {
-  if (!SAVE.set.weather || Q() <= 0 || (S.state != 1 && S.state != 0 && S.state != 2)) return; static GLuint vb = 0; static int ep = -1; static const int NX = 1000; static V3 drift, lastCam, cv; static float lastT = 0;
+  if (!SAVE.set.weather || Q() <= 0 || (S.state != 1 && S.state != 0 && S.state != 2)) return; static GLuint vb = 0; static int ep = -1; static const int NX = 1000; static V3 cv; V3 &drift = wxDrift, &lastCam = wxCam; static float lastT = 0;
   if (ep != glEpoch || !vb) { ep = glEpoch; std::vector<float> v; Rng r(77); for (int i = 0; i < NX; i++) { const float x = r(), y = r(), z = r(), s = r(); for (const auto& c : {std::pair<float, float>{-1, -1}, {1, -1}, {1, 1}, {-1, -1}, {1, 1}, {-1, 1}}) for (float f : {x, y, z, c.first, c.second, s}) v.push_back(f); } glGenBuffers(1, &vb); glBindBuffer(GL_ARRAY_BUFFER, vb); glBufferData(GL_ARRAY_BUFFER, v.size() * 4, v.data(), GL_STATIC_DRAW); }
   struct Wx { V3 wind; float box, w, len, sway; uint32_t col; float a, glow, per; };
-  static const Wx K[7] = {{V3(3, .2f, 1.6f), 44, .040f, 1.f, 1.2f, 0xf6ecd8, .55f, 0, 30}, {V3(27, .3f, 7), 46, .045f, 1.f, .8f, 0xf6d8a8, .65f, 0, 26}, {V3(3.5f, -5.2f, 1.8f), 46, .085f, 1.f, 1.6f, 0xffffff, 1.f, 0, 27.3f}, {V3(0, 2, 0), 60, .05f, 1.f, 1.f, 0x60d0ff, .7f, .8f, 12}, {V3(4, -2.2f, 2), 46, .13f, 1.5f, 2.4f, 0xc88030, .95f, 0, 20}, {V3(2.2f, 4.2f, 1), 44, .060f, 1.f, 2.2f, 0xff8a30, 1.f, .85f, 30}, {V3(9, .4f, 4), 44, .040f, 1.f, 1.2f, 0xf6fcff, .5f, 0, 28}};
-  const Wx& w = K[MAPS[SAVE.map].wx]; const float dt = clampf(S.t - lastT, 0.f, .1f); lastT = S.t; drift += w.wind * dt; { const V3 d = camPos - lastCam; lastCam = camPos; const V3 v = d.len() > 25.f || dt <= 0 ? V3() : d * (1.f / dt); cv += (v - cv) * .35f; }
-  for (float* q : {&drift.x, &drift.y, &drift.z}) *q = std::fmod(*q, w.box); const int n = std::min(NX, (int)(MAPS[SAVE.map].wr * w.per * (Q() < 1 ? .5f : 1.f))); if (n <= 0) return;
+  static const Wx K[10] = {{V3(3, .2f, 1.6f), 44, .040f, 1.f, 1.2f, 0xf6ecd8, .55f, 0, 30}, {V3(27, .3f, 7), 46, .045f, 1.f, .8f, 0xf6d8a8, .65f, 0, 26}, {V3(3.5f, -5.2f, 1.8f), 46, .085f, 1.f, 1.6f, 0xffffff, 1.f, 0, 27.3f}, {V3(0, 2, 0), 60, .05f, 1.f, 1.f, 0x60d0ff, .7f, .8f, 12}, {V3(4, -2.2f, 2), 46, .13f, 1.5f, 2.4f, 0xc88030, .95f, 0, 20}, {V3(2.2f, 4.2f, 1), 44, .060f, 1.f, 2.2f, 0xff8a30, 1.f, .85f, 30}, {V3(9, .4f, 4), 44, .040f, 1.f, 1.2f, 0xf6fcff, .5f, 0, 28},
+    /* open world: rain, blowing sand, thick snow */ {V3(5, -36, 3), 34, .013f, 16.f, 0.f, 0xc4d4e2, .42f, 0, 25}, {V3(38, -.4f, 10), 46, .055f, 1.6f, .8f, 0xe8c48c, .80f, 0, 25}, {V3(6.5f, -5.6f, 3.2f), 40, .085f, 1.f, 1.6f, 0xffffff, 1.f, 0, 25}};
+  const Wx& w = K[owOn ? oe.wx : MAPS[SAVE.map].wx]; const float dt = clampf(S.t - lastT, 0.f, .1f); lastT = S.t; drift += w.wind * dt; { const V3 d = camPos - lastCam; lastCam = camPos; const V3 v = d.len() > 25.f || dt <= 0 ? V3() : d * (1.f / dt); cv += (v - cv) * .35f; }
+  for (float* q : {&drift.x, &drift.y, &drift.z}) *q = std::fmod(*q, w.box); const int n = std::min(NX, (int)((owOn ? oe.wxN : MAPS[SAVE.map].wr) * w.per * (Q() < 1 ? .5f : 1.f))); if (n <= 0) return;
   auto fr = [&](float a, float b) { const float x = (a - b) / w.box; return x - std::floor(x); }; const V3 st = (w.wind - cv) * .011f, lit = w.glow > 0 ? sq3(rgbV(w.col)) * 2.2f : V3(sq3(rgbV(w.col)).x * (linSun.x * .42f + linHemi.x), sq3(rgbV(w.col)).y * (linSun.y * .42f + linHemi.y), sq3(rgbV(w.col)).z * (linSun.z * .42f + linHemi.z));
   const float a = w.a / (1.f + st.len() * .30f);   // a streak spreads the same light over a longer line
   glUseProgram(progX); glUniformMatrix4fv(uLoc(progX, "u_vp"), 1, GL_FALSE, vp.m); glUniform3f(uLoc(progX, "u_cam"), camPos.x, camPos.y, camPos.z); glUniform3f(uLoc(progX, "u_o"), fr(drift.x, camPos.x), fr(drift.y, camPos.y), fr(drift.z, camPos.z)); glUniform3f(uLoc(progX, "u_v"), st.x, st.y, st.z);

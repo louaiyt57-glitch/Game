@@ -1,7 +1,8 @@
 // ---- enemy.inc: hostile jets, kamikaze drones, shooting tanks, bullets / shells / homing missiles, and the player's auto-aimed cannon.
 // Included from play.inc (after updateTargets). Enemies exist in Campaign and Endless only; the cannon works in every mode.
 
-enum { EN_JET, EN_DRONE };
+enum { EN_JET, EN_DRONE, EN_PLAYER };   // EN_PLAYER: somebody else's plane in a fight between phones (pvp.inc), var = seat
+struct Enemy; static void drawRival(const Enemy& e); static void drawRivalMissiles(); static void pvPlay(float dt); static void pvForgetGl();
 static bool enPre = false;
 struct Enemy {
   int type = EN_JET, var = 0; bool alive = true;
@@ -10,7 +11,7 @@ struct Enemy {
   float eyeK = 0, eyeP = 0, eyeV = 0, blink = 1; bool shocked = false;   // cartoon eyes (fun.inc)
   int burstN = 0, state = 0, side = 0; bool tgtAlly = false; float flank = 1, evCd = 0, atkT = 0, orbR = 170; uint32_t tr = 0;   // drones: state 0 swarm, 1 wind-up (telegraph), 2 dive, 3 pull out   // tgtAlly: goes for the friendly base / transport (mission.inc) instead of the player
 };
-struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0, tr = 0;
+struct Shot { V3 p, v; float life = 0, r = 1; int kind = 0; float age = 0, dmg = 0; uint32_t col = 0, tr = 0; bool ghost = false;   // ghost: a round another player fired; his phone decides what it hits
 #ifdef BR_DBG
   float md = 1e9f;   // closest pass to any enemy (harness)
 #endif
@@ -62,7 +63,7 @@ static int liveEnemies() { int n = 0; for (const Enemy& e : enemies) if (e.alive
 
 // ---------- damage
 static void damagePlayer(float dmg, bool heavy) {
-  if (S.state != 1 || planeSafe()) return;
+  if (S.state != 1 || pvOn || planeSafe()) return;
   if (shieldT > 0) { shieldHit = 1.f; sparkBurst(shipPos, 0, 1, 0, 4); return; }
   dmg *= .6f + .4f * earlyK();   // the first stages hit softer (60% on stage 1, full from stage 7)
   DBG_DO(gDbg.dmg[gDbgSrc] += dmg * stageDmg() * (SAVE.diff == 0 ? .7f : SAVE.diff == 2 ? 1.25f : 1.f));
@@ -82,7 +83,7 @@ static void killEnemy(Enemy& e, bool byPlayer = true) {
   if (S.mode == MD_ENDLESS && S.kills % 6 == 0) S.hull = std::min(cur().hull, S.hull + 1);
 }
 static void damageEnemy(Enemy& e, float dmg, V3 pos) {
-  if (!e.alive) return; e.hp -= dmg; e.flashT = .12f;
+  if (!e.alive) return; if (e.type == EN_PLAYER) { e.flashT = .12f; pvHit(e.var, dmg); sparkBurst(pos, frand() - .5f, frand(), frand() - .5f, 3); return; } e.hp -= dmg; e.flashT = .12f;
   if (e.hp <= 0) { killEnemy(e); return; }
   sparkBurst(pos, frand() - .5f, frand(), frand() - .5f, 3);
 }
@@ -305,7 +306,7 @@ static void updateTankGuns(float dt) {
 static void updateGun(float dt) {
   gunHeat = std::max(0.f, gunHeat - dt * (btnGun && !gunHot ? .12f : .5f));
   if (gunHot && gunHeat < .4f) gunHot = false;
-  const bool car = driving(); lockOn = false; if (ms.on || dr.st == DV_IN || dr.sinkT > 0) { prevLockOn = false; gunCd = std::min(gunCd, 0.f); return; }
+  const bool car = driving(); lockOn = false; if (pvDead || pvOver || ms.on || dr.st == DV_IN || dr.sinkT > 0) { prevLockOn = false; gunCd = std::min(gunCd, 0.f); return; }
   V3 from = car ? vehGunAt() : shipPos + fwdV * 5.f; float best = 1e9f;
   auto consider = [&](V3 pos, V3 pv, float range) {   // wide cone, and the current target is kept until it leaves a wider one (no flicker between targets)
     V3 d = pos - from; float dist = d.len(); if (dist < 12.f || dist > range) return; float cs = d.dot(fwdV) / dist;
@@ -348,6 +349,7 @@ static void updateShots(float dt) {
 #ifdef BR_DBG
     if (s.kind == 0) for (const Enemy& e : enemies) if (e.alive) { V3 ab = s.p - p0; float l2 = ab.len2(), tt = l2 > 1e-8f ? clampf((e.p - p0).dot(ab) / l2, 0.f, 1.f) : 0.f; s.md = std::min(s.md, (p0 + ab * tt - e.p).len()); }
 #endif
+    if (!dead && s.ghost && !pvDead && segSphere(p0, s.p, shipPos, pr + s.r)) { addFlare(s.p, 4.4f, 0xff7a50, .1f); dead = true; }
     if (!dead && s.p.y < gH(s.p.x, s.p.z) + .6f) { impactFx(s.p, s.kind); dead = true; }
     if (!dead) { V3 dd = s.p - p0; for (int k = 1; k <= 3 && !dead; k++) { V3 q = p0 + dd * (k / 3.f); if (boxAt(q, 0.f)) { sparkBurst(q, 0, 1, 0, 3); addFlare(q, 2.4f, s.kind == 0 ? 0xbfefff : 0xffb070, .06f); dead = true; } } }   // buildings stop rounds: use them as cover
     if (!dead && s.kind == 0) {
@@ -358,7 +360,7 @@ static void updateShots(float dt) {
       if (!dead) for (Shot& o : shots) if (o.kind == 3 && o.life > 0 && segSphere(p0, s.p, o.p, o.r + 1.f)) { o.life = 0; addFlare(o.p, 6.f, o.col, .09f); sparkBurst(o.p, 0, 1, 0, 4); dead = true; break; }
     } else if (!dead && s.kind != 0 && ally.on && ally.alive && segSphere(p0, s.p, ally.p, ally.R + s.r)) {
       addFlare(s.p, s.kind == 2 ? 9.f : 4.4f, s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); DBG_DO(gDbg.ally[s.kind == 2 ? 2 : 1] += s.kind == 2 ? 1.f : .12f); allyDamage(s.kind == 2 ? 1.f : .12f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 4); dead = true;
-    } else if (!dead && s.kind != 0) {
+    } else if (!dead && s.kind != 0 && !s.ghost) {
       if (segSphere(p0, s.p, shipPos, pr + s.r)) { float dm = s.dmg > 0 ? s.dmg : (s.kind == 2 ? 1.f : .2f); addFlare(s.p, s.kind == 3 ? 7.f : s.kind == 2 ? 9.f : 4.4f, s.kind == 3 ? s.col : s.kind == 2 ? 0xffc070 : 0xff7a50, .1f); DBG_DO(gDbgSrc = s.kind == 2 ? 1 : s.kind == 3 ? 2 : 0); damagePlayer(dm, dm >= .9f); sparkBurst(s.p, -s.v.x, -s.v.y, -s.v.z, 6); dead = true; }
       else if (s.kind == 2 && Q() > 0) { trailFeed(s.tr, TS_SHELL, s.p - s.v.norm() * 2.f, V3()); }
     }
@@ -370,7 +372,7 @@ static void updateShots(float dt) {
   }
 }
 static void updateEMsls(float dt) {
-  mslWarn = false; const float pr = plHitR();
+  if (pvOn) return; mslWarn = false; const float pr = plHitR();
   for (size_t i = emsls.size(); i-- > 0;) {
     EMsl& m = emsls[i]; bool boom = m.life <= 0, hit = false;
     if (!boom) {
@@ -396,10 +398,10 @@ static void updateEMsls(float dt) {
 #include "zap.inc"
 static void updateCombat(float dt) {
   if (S.state != 1 || S.pause) return;
-  updateGun(dt);
+  updateGun(dt); if (pvOn) pvPlay(dt); if (S.state != 1) return;
   if (hostileMode()) { updateWaves(dt); updateTankGuns(dt); }
   for (size_t i = 0; i < enemies.size(); i++) {
-    Enemy& e = enemies[i]; if (!e.alive) continue;
+    Enemy& e = enemies[i]; if (!e.alive || e.type == EN_PLAYER) continue;
     if (e.type == EN_JET) updateJet(e, dt); else updateDrone(e, dt);
     if (S.state != 1) return;
   }
@@ -440,7 +442,7 @@ static void buildEnemyMeshes() {
     W.m[WP_MID] = makeMesh(turn(vb)); W.c[WP_MID] = V3(); static const int id[4] = {WP_NOSE, WP_TAIL, WP_WL, WP_WR}; for (int k = 0; k < 4; k++) { const float sx = (k & 1) ? 2.4f : -2.4f, sz = (k & 2) ? 2.4f : -2.4f; std::vector<Vert> v; for (Vert q : vt) { q.x += sx; q.y += .68f; q.z += sz; v.push_back(q); } emitCyl(v, .34f, .34f, .5f, 8, SK, true, mTrans(sx, .4f, sz)); emitBoxXf(v, .38f, .26f, 1.5f, mul(mTrans(sx * .72f, .15f, sz * .72f), mRotY(std::atan2(sx, sz))), MD); W.m[id[k]] = makeMesh(turn(v)); W.c[id[k]] = V3(sx, -sz, .5f); } }
   enDroneBody = makeMesh(vb); enDroneGlow = makeMesh(vg); enRotor = makeMesh(vt);
 }
-static void enemyForgetGl() { wreckForgetGl(); for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
+static void enemyForgetGl() { pvForgetGl(); wreckForgetGl(); for (int i = 0; i < 3; i++) enJet[i] = EnMesh(); enDroneBody = enDroneGlow = enRotor = Mesh(); enBuilt = false; eyeMesh = Mesh(); eyeBuilt = false; shotVbo = 0; bossForgetGl(); enemies.clear(); shots.clear(); emsls.clear(); flares.clear(); }
 
 static void wreckEnemy(const Enemy& e) {
   buildEnemyMeshes(); const bool jet = e.type == EN_JET; const float sc = jet ? SHIP_S * (e.var == 2 ? 1.2f : .95f) : 1.15f; const M4 m = mul(mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd)), mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
@@ -451,11 +453,11 @@ static void drawEnemies() {
 #ifdef BR_DBG
   if (dbgScene) dbgScene();
 #endif
-  if (enPre && S.state == 1) { enPre = false; wreckShipBuild(); vehPrepare(SAVE.rocket % RK_N); if (hostileMode()) buildEnemyMeshes(); }   // on the first frame of a run, not in the middle of the first fight
+  if (enPre && S.state == 1) { enPre = false; wreckShipBuild(); if (!pvOn) vehPrepare(SAVE.rocket % RK_N); if (hostileMode()) buildEnemyMeshes(); }   // on the first frame of a run, not in the middle of the first fight
   drawBoss(); if (S.state == 1) drawPowerUps();
-  if ((S.state != 1 && S.state != 2) || enemies.empty()) return; buildEnemyMeshes();
+  if ((S.state != 1 && S.state != 2) || enemies.empty()) return; if (!pvOn) buildEnemyMeshes();
   for (Enemy& e : enemies) {
-    if (!e.alive || !clipVisible(e.p, 16.f)) continue;
+    if (!e.alive || !clipVisible(e.p, 16.f)) continue; if (e.type == EN_PLAYER) { drawRival(e); continue; }
     M4 B = mul(mTrans(e.p.x, e.p.y, e.p.z), basisM(e.rgt, e.up, e.fwd));
     if (e.type == EN_JET) {
       const float sc = SHIP_S * (e.var == 2 ? 1.2f : .95f); M4 m = mul(B, mul(mScale(sc, sc, sc), mRotX(-PI_ / 2)));
