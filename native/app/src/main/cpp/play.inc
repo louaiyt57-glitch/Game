@@ -1,6 +1,6 @@
 // ---- gameplay: ship, effects, damage, abilities, physics, camera, perf, scene rendering
 static const float SHIP_S = 1.9f, FL0 = -5.15f;   // the plane is big
-static float shipK() { return std::max(.5f, std::min(2.f, SAVE.size / 100.f)); }   // player-chosen rocket size
+static float shipK() { return pvOn ? 1.f : std::max(.5f, std::min(2.f, SAVE.size / 100.f)); }   // player-chosen rocket size
 struct Toast { std::string a, b; float t = 0, dur = 0; };
 static Toast toastS; static uint32_t flashCol = 0; static float flashA = 0;
 static int gMission = MS_STRIKE; static void missionTick(float dt);
@@ -123,12 +123,13 @@ static const float RELOAD_T = 4.f;
 static int ammoLeft() { return (mount[0] ? 1 : 0) + (mount[1] ? 1 : 0); }
 static const float MSL_LIFE = 7.f, MSL_CD = 3.5f, PL_SPD = 1.45f;   // PL_SPD: the plane is faster than the old rocket
 static V3 focusPos() { return ms.on ? ms.p : shipPos; }
-static bool planeSafe() { return S.invuln > 0 || S.mode == MD_FREE || ms.on; }
+static bool planeSafe() { return pvOn || S.invuln > 0 || S.mode == MD_FREE || ms.on; }
 
 // ---------- clones (replicator)
-struct Clone { V3 p, d; float life; uint32_t tr = 0; };
+struct Clone { V3 p, d; float life; uint32_t tr = 0; bool ghost = false; int from = -1; };   // ghost: another player's, only for show
+static bool cloneHunt(Clone& c, float dt); static void pvEvent(int type, V3 p);   // pvp.inc
 static std::vector<Clone> clones;
-static int livePlay() { return S.state == 1 && !S.pause; }
+static int livePlay() { return S.state == 1 && !S.pause && !pvDead && !pvOver; }
 
 static void award(int pts) { int c = (int)(pts / 5 * (SAVE.diff == 0 ? .8f : SAVE.diff == 2 ? 1.25f : 1.f)); SAVE.coins += c; S.runCoins += c; saveGame(); }
 static bool hitTarget(Target* t, V3 p, float R) {
@@ -190,12 +191,12 @@ static void special() {
     for (float off : {-.3f, 0.f, .3f}) {
       V3 d = rotAxis(fwdV, upV, off); if (off == 0.f) d = rotAxis(d, rgtV, .06f); clones.push_back({shipPos + fwdV * 2, d, 6});
     }
-    sWhoosh(); toast("Clones away", "3 homing rockets", 1.2f);
+    sWhoosh(); toast("Clones away", "3 homing rockets", 1.2f); pvEvent(EV_CLONES, shipPos);
   } else if (R.special == SP_NOVA) {
     addShell(shipPos, 6.f, 130.f, .85f, 0xff4fa4, .95f); for (int i = 0; i < 2; i++) { PEmit e; e.life = .6f + .25f * i; e.s0 = 6; e.s1 = 210 - 60 * i; e.ease = true; e.c0 = 0xff8ac8; e.c1 = 0xff1f80; e.a = .75f - .2f * i; e.pw = 1.3f; pRing.emit(shipPos, 0, 0, 0, e); } addWave(shipPos, 120.f, .7f, .030f); for (int i = 0; i < (int)(46 * Q()); i++) { const V3 d = vDir(); PEmit e; e.life = .45f + .5f * vr(); e.s0 = .5f; e.s1 = .15f; e.stretch = .05f; e.c0 = 0xffd0ea; e.c1 = 0xff2f8a; e.a = 1; e.drag = .8f; const float sp = 60 + 90 * vr(); pGlow.emit(shipPos + d * 6.f, d.x * sp, d.y * sp, d.z * sp, e); }
     explode(shipPos, 1.5f); flash(0xff3f9a, .35f); enemyBlast(shipPos, 150, 12);
     for (Target* t : targets) { if (!t->alive) continue; float d = t->center.dist(shipPos); if (d < (t->tank ? 170 : 130)) delayed.push_back({(40 + d * 6) / 1000.f, 0, t, t->center, 0}); }
-    toast("Nova", "Shockwave", 1.f);
+    toast("Nova", "Shockwave", 1.f); pvEvent(EV_NOVA, shipPos);
   } else if (R.special == SP_WARP) { S.warpT = 2.5f; S.invuln = std::max(S.invuln, 2.7f); sWhoosh(); flash(0x9ad0ff, .4f); toast("Light speed", "Nothing can touch you", 1.3f); }
 }
 static void updateDelayed(float dt) {
@@ -209,10 +210,11 @@ static void updateClones(float dt) {
   for (size_t i = clones.size(); i-- > 0;) {
     Clone& c = clones[i]; c.life -= dt; Target* best = nullptr; float bd = 420;
     for (Target* t : targets) { if (!t->alive) continue; float dd = t->center.dist(c.p); if (dd < bd) { bd = dd; best = t; } }
+    const bool struck = pvOn && cloneHunt(c, dt);
     if (best) { V3 tr = (best->center - c.p).norm(); float k = 1 - std::exp(-dt * 2.4f); c.d = (c.d * (1 - k) + tr * k).norm(); }
     c.p += c.d * (72 * dt);
     if (Q() > 0) { trailFeed(c.tr, TS_CLONE, c.p - c.d * 3.f, V3()); PEmit e; e.life = .07f; e.s0 = 3.0f; e.s1 = 2.2f; e.c0 = 0xbfffd8; e.c1 = 0x2fd08a; e.a = .8f; pGlow.emit(c.p - c.d * 2.4f, 0, 0, 0, e); }
-    bool dead = false;
+    bool dead = struck;
     for (Target* t : targets) if (t->alive && hitTarget(t, c.p, 2.4f)) { damageTarget(t, 2, c.p); dead = true; break; }
     if (!dead) for (Chunk* ch : chunks) { for (auto& b : ch->ob) if (c.p.x > b.x0 - 1 && c.p.x < b.x1 + 1 && c.p.y > b.y0 - 1 && c.p.y < b.y1 + 1 && c.p.z > b.z0 - 1 && c.p.z < b.z1 + 1) { dead = true; break; } if (dead) break; }
     if (!dead && (c.p.y < gH(c.p.x, c.p.z) + 1 || c.life <= 0)) dead = true;
@@ -304,11 +306,11 @@ static void hitObstacle(float nx, float ny, float nz) {
     V3 n(nx, ny, nz); float vn = -vel.dot(n);
     if (vn > 0) vel += n * (vn * 1.35f);
     if (vn < 12) { if (vn > 4) sparkBurst(shipPos, nx, ny, nz, 4); return; }
-    knockV = n * 10; sparkBurst(shipPos, nx, ny, nz, 18);
+    knockV = n * 10; sparkBurst(shipPos, nx, ny, nz, 18); if (pvOn) { pvCrash(vn); return; }
     if (planeSafe()) return;
     S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) die(); return;
   }
-  knockV = V3(nx, ny, nz) * 26; S.speed *= .5f; vel = vel * .55f; sparkBurst(shipPos, nx, ny, nz, 18);
+  knockV = V3(nx, ny, nz) * 26; S.speed *= .5f; vel = vel * .55f; sparkBurst(shipPos, nx, ny, nz, 18); if (pvOn) { pvCrash(45); return; }
   if (planeSafe()) return;
   S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud();
   if (S.hull <= 0) die();
@@ -393,6 +395,7 @@ static void nextLevel();
 static float lockDist = 0; static bool btnGun = false, btnZap = false, lockOn = false; static V3 lockPos, lockVel;   // the gun's aim (enemy.inc) and the fire keys
 #include "drive.inc"
 static void updatePlay(float dt) {
+  if (pvDead) { S.boostOn = false; return; }
   if (driving()) { drivePlay(dt); return; } if (dr.st == DV_OUT) { dr.t += dt / DV_TOUT; if (dr.t >= 1) { dr.st = DV_PLANE; dr.t = 0; } }
   const Rocket& R = cur(); float sens = SAVE.set.sens / 100.f; int ci = SAVE.set.ctrl; const CtrlP& CT = CTRL[ci]; bool aim = ci == 3;
   const float vSp = R.speed * PL_SPD * upSpeedK(), vBo = R.boost * PL_SPD * upBoostK() * upSpeedK();
@@ -453,7 +456,7 @@ static void updatePlay(float dt) {
   if (ci == 4 && p.y < gnd) {   // landing: gentle touchdown rests on the ground, hard impact hurts
     p.y = gnd; { float pn = ci == 4 ? std::asin(clampf(fwdV.y, -1.f, 1.f)) : S.pitch; if (pn < -.1f) { liftNose(-.1f - pn); if (S.pitchV < 0) S.pitchV = 0; } }   // cannot dig the nose into the ground
     float imp = -vel.dot(tn); if (imp > 0) vel += tn * imp;   // slide along the slope; flying into a hillside hurts
-    if (imp > 24 && !warping) { sparkBurst(p, 0, 1, 0, 18); if (!planeSafe()) { S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) { die(); return; } } }
+    if (imp > 24 && !warping) { sparkBurst(p, 0, 1, 0, 18); if (pvOn) pvCrash(imp); if (!planeSafe()) { S.hull--; S.invuln = 1.5f; if (SAVE.set.shake) S.shake = std::min(1.8f, S.shake + .9f); flash(0xe23b2e, .55f); sThud(); if (S.hull <= 0) { die(); return; } } }
     float fr = std::exp(-(S.throttle < .3f ? 2.4f : .5f) * dt); vel.x *= fr; vel.z *= fr; S.grounded = S.throttle < .3f || vel.y <= 0;
     if (S.throttle < .12f && vel.len() < 6) liftNose(-S.pitch * std::min(1.f, dt * .6f));
     if (imp > 6) sparkBurst(p, 0, 1, 0, 3);
@@ -514,6 +517,7 @@ static void updateTargets(float dt) {
 }
 
 #include "enemy.inc"
+#include "pvp.inc"
 
 // ---------- camera
 static float menuT = 0;
@@ -897,7 +901,7 @@ static void renderScene() {
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, skyMesh.ibo); glDrawElements(GL_TRIANGLES, skyMesh.n, GL_UNSIGNED_SHORT, (void*)0); glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0); glDepthMask(GL_TRUE); glEnableVertexAttribArray(2); glEnableVertexAttribArray(3); useW(WV_OBJECT); }
   if (vehShown() || (ramp.on && S.state == 1)) drawRamp();
   { const GLuint lm = gShadowOn && lmCur >= 0 ? lmap[lmCur].t : tWhite; glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, lm); drawWater(camPos, fogFar); if (owOn) owUnbind(); glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, gShadowOn ? shMap.t : tWhite); glActiveTexture(GL_TEXTURE0); }
-  if (fogK > 0) fogScale(.30f); drawEnemies(); drawEnemyMissiles(); if (fogK > 0) { useW(WV_OBJECT); fogScale(1.f); }
+  if (fogK > 0) fogScale(.30f); drawEnemies(); drawEnemyMissiles(); if (pvOn && S.state == 1) drawRivalMissiles(); if (fogK > 0) { useW(WV_OBJECT); fogScale(1.f); }
   // ship, clones, debris
   if (shipVisible && (S.state == 1 || S.state == 3 || S.state == 2)) {
     M4 sb = shipModelM();

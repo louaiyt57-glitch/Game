@@ -120,7 +120,7 @@ static void drawRadar() {
   // aircraft
   for (const Enemy& e : enemies) {
     if (!e.alive) continue; float x, y; bool in = place(e.p, x, y); float g = glow(x, y) * (in ? 1.f : .7f), s = (in ? 1.15f : .8f) * U * (e.type == EN_DRONE ? .78f : 1.f);
-    float ha = e.fwd.dot(rH), hb = e.fwd.dot(fH); radarTri(x, y, ha, -hb, s + .38f * U, rgba(NAVY, .9f)); radarTri(x, y, ha, -hb, s, rgba(RED, .7f + .3f * g));
+    float ha = e.fwd.dot(rH), hb = e.fwd.dot(fH); radarTri(x, y, ha, -hb, s + .38f * U, rgba(NAVY, .9f)); radarTri(x, y, ha, -hb, s, rgba(e.type == EN_PLAYER ? SEAT_COL[e.var] : RED, .7f + .3f * g));
     float dy = e.p.y - P.y; if (in && std::fabs(dy) > 70.f) { float by = y + (dy > 0 ? -s * 2.0f : s * 1.7f); rRect(x - .55f * U, by - .05f * U, 1.1f * U, .42f * U, .2f * U, rgba(NAVY, .85f)); rRect(x - .45f * U, by + .04f * U, .9f * U, .24f * U, .12f * U, rgba(RED, g)); }   // small bar above / below: higher or lower than you
   }
   if (bs.on && !bs.dead) { float x, y; bool in = place(bs.p, x, y); float pulse = .6f + .4f * std::sin(S.t * 6.f), s = (in ? 2.1f : 1.4f) * U;

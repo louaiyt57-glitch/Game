@@ -19,6 +19,13 @@
 #include <atomic>
 #include <condition_variable>
 #include <thread>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <net/if.h>
+#include <ifaddrs.h>
+#include <unistd.h>
+#include <cerrno>
 
 namespace {
 #include "base.inc"
@@ -27,6 +34,7 @@ namespace {
 #include "font.inc"
 #include "gfx.inc"
 #include "audio.inc"
+#include "net.inc"
 #include "world.inc"
 #include "play.inc"
 #include "ui.inc"

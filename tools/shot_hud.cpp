@@ -75,6 +75,7 @@ int main(int argc, char** argv) {
   if (want("play_missile")) { SAVE.elec = 1; stage(0, 4, 0); fly(V3(0, 0, -1), 80, 6); fireMissile(); frames(12); toastS.t = 0; frames(1); save("play_missile"); ms.on = false; }
   if (want("play_cockpit")) { SAVE.elec = 1; stage(8, 4, 1); fly(V3(0, 0, -1), 80, 6); foes(); SAVE.set.cam = 2; S.snap = true; frames(6); toastS.t = 0; frames(1); save("play_cockpit"); SAVE.set.cam = 0; }
   if (want("menu")) { S.state = 0; setMap(0); frames(3); save("menu"); }
+  if (want("friends")) { S.state = 0; setMap(0); SAVE.pname = "LOUAI"; pvScr = 1; frames(2); save("friends"); pvScr = 3; frames(2); save("friends_none"); nIf.push_back({htonl(0xc0a82b4d), htonl(0xffffff00), 0, false}); frames(2); save("friends_search"); pvKeyboard(true, 1); frames(2); save("friends_name"); pvKeyboard(false, 3); frames(2); save("friends_addr"); pvScr = 0; nIf.clear(); }
   if (want("menu_free")) { S.state = 0; SAVE.mode = MD_FREE; setMap(3); frames(3); save("menu_free"); SAVE.mode = MD_CAMPAIGN; }
   if (want("menu_open")) { S.state = 0; SAVE.mode = MD_OPEN; setMap(0); frames(3); save("menu_open"); SAVE.mode = MD_CAMPAIGN; }
   if (want("settings")) { S.state = 0; setMap(1); frames(2); toggleSettings(true); frames(2); save("settings"); toggleSettings(false); }

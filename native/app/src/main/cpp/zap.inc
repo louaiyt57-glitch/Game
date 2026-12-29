@@ -24,13 +24,14 @@ static void fireZap(float c) {
     }
   }
   for (auto& b : bolts) if (b.t == 0) b.seed = (uint32_t)(frand() * 1e6f);
+  if (pvOn) pvEvent(EV_ZAP, hit ? hitP : from + fwdV * 260.f);
   sZap(c); hitMarkT = hit ? .14f : 0; hitMarkP = hitP; flash(0x9ad8ff, .08f + .12f * c);
   zapCd = .9f;
 }
 static void updateZap(float dt) {
   zapCd = std::max(0.f, zapCd - dt);
   for (auto& b : bolts) b.t += dt; bolts.erase(std::remove_if(bolts.begin(), bolts.end(), [](const Bolt& b) { return b.t > BOLT_T; }), bolts.end());
-  if (!SAVE.elec || S.state != 1) { zapCharge = 0; return; }
+  if (!hasElec() || S.state != 1 || pvDead || pvOver) { zapCharge = 0; return; }
   if (btnZap && zapCd <= 0) { zapCharge = std::min(1.f, zapCharge + dt / 1.2f); }
   else if (!btnZap && zapCharge > 0) { fireZap(std::max(.15f, zapCharge)); zapCharge = 0; }
 }

@@ -41,6 +41,7 @@ static V3 hdR(float h) { return V3(std::cos(h), 0, -std::sin(h)); }
 
 static float driveClear() { return shipPos.y - gH(shipPos.x, shipPos.z); }
 static bool canDrive(const char** why = nullptr) {
+  if (pvOn) { if (why) *why = ""; return false; }   // between players everybody stays a plane
   const char* w = nullptr; const float h = driveClear(); V3 q = shipPos + V3(vel.x, 0, vel.z) * std::min(1.f, 60.f / std::max(30.f, vel.len()));
   if (dr.st != DV_PLANE || !livePlay() || ms.on || S.warpT > 0) w = ""; else if (h > DV_MAXH) w = "Fly lower"; else if (!dryAt(shipPos.x, shipPos.z) || !dryAt(q.x, q.z)) w = "Needs dry land"; if (why) *why = w; return !w; }
 static bool canFly() { return dr.st == DV_ON && dr.air && dr.airT > .12f && dr.sinkT <= 0 && dr.p.y - gH(dr.p.x, dr.p.z) > DV_FLYH; }
